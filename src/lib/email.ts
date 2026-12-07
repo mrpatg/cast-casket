@@ -6,6 +6,7 @@
  */
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
+import { count } from './usage';
 
 export interface EmailMessage {
   to: string;
@@ -49,6 +50,7 @@ export async function sendEmail(msg: EmailMessage): Promise<EmailResult> {
       console.error(`Resend error ${res.status}: ${body.message ?? 'unknown'}`);
       return { ok: false, error: body.message ?? `Resend returned ${res.status}` };
     }
+    count('email');
     return { ok: true, id: body.id };
   } catch (err) {
     console.error('Email send failed', err);

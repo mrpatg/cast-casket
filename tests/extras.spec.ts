@@ -72,3 +72,28 @@ test('status page and API', async ({ page, request }) => {
   await expect(page.locator('[data-last-run]')).toContainText('Followed people checked');
   await expect(page.getByRole('contentinfo').getByRole('link', { name: 'Status' })).toBeVisible();
 });
+
+test('owner usage and cost report: token only, Cloudflare usage priced, own counters', async ({ request }) => {
+  expect((await request.get('/api/v1/admin/usage')).status()).toBe(404);
+  expect((await request.get('/api/v1/admin/usage', { headers: { authorization: 'Bearer wrong' } })).status()).toBe(404);
+
+  const auth = { authorization: 'Bearer test-admin-token' };
+  const r = await (await request.get('/api/v1/admin/usage', { headers: auth })).json();
+  expect(r).toMatchObject({ site: 'CastCasket', version: 1, currency: 'USD', warnings: [] });
+  expect(r.period.month).toBe(new Date().toISOString().slice(0, 7));
+  const line = (p: string, s: string) => r.lines.find((l: { provider: string; service: string }) => l.provider === p && l.service === s);
+  // Fake Cloudflare: 12M requests (2M over at $0.30/M) and 40M CPU ms (10M over at $0.02/M) = $0.80.
+  expect(line('cloudflare', 'workers')).toMatchObject({ usage: { requests: 12_000_000, cpuMs: 40_000_000 }, estimatedUsd: 0.8 });
+  // 60M rows written (10M over at $1/M) = $10.
+  expect(line('cloudflare', 'd1')).toMatchObject({ usage: { rowsWritten: 60_000_000, storageBytes: 2_000_000 }, estimatedUsd: 10 });
+  // Earlier tests looked titles up, sent emails and drew share images.
+  expect(line('tmdb', 'api').usage.calls).toBeGreaterThan(0);
+  expect(line('wikidata', 'sparql').usage.queries).toBeGreaterThan(0);
+  expect(line('resend', 'email').usage.emails).toBeGreaterThan(0);
+  expect(line('castcasket', 'share-images').usage.drawn).toBeGreaterThan(0);
+  expect(r.fixed.map((f: { name: string }) => f.name)).toEqual(['Cloudflare Workers Paid', 'castcasket.com domain']);
+  expect(r.totals).toMatchObject({ usageUsd: 10.8, fixedUsd: 5.87, estimatedUsd: 16.67 });
+  expect(r.totals.projectedUsd).toBeGreaterThanOrEqual(r.totals.estimatedUsd);
+
+  expect((await (await request.get('/api/v1/admin/usage?month=2026-01', { headers: auth })).json()).period).toMatchObject({ start: '2026-01-01', end: '2026-01-31', current: false });
+});

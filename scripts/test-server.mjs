@@ -20,6 +20,10 @@ const vars = {
   TMDB_BASE_URL: `${MOCK}/3`,
   RESEND_API_KEY: 're_test',
   RESEND_BASE_URL: MOCK,
+  ADMIN_TOKEN: 'test-admin-token',
+  CF_API_TOKEN: 'cf-test',
+  CF_ACCOUNT_ID: 'acct-test',
+  CF_GRAPHQL_URL: `${MOCK}/graphql`,
   WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
 };
 const args = ['wrangler', 'dev', '--port', PORT, '--persist-to', STATE, '--log-level', 'warn'];

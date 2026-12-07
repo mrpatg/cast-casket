@@ -71,6 +71,27 @@ export const site = {
     emailsPerRun: 10,
     recentDays: 60,
   },
+  /**
+   * What this site costs (src/lib/usage.ts, GET /api/v1/admin/usage).
+   * Cloudflare list prices for the Workers Paid plan (checked Dec 2026,
+   * developers.cloudflare.com/workers/platform/pricing). Allowances and the
+   * $5 base are per Cloudflare account, shared by every Worker on it.
+   * `fixed` is anything billed outside the APIs: edit amounts to match bills.
+   */
+  costs: {
+    workersPlan: 'paid' as 'paid' | 'free',
+    cloudflare: {
+      baseMonthly: 5,
+      requests: { included: 10_000_000, perMillion: 0.3 },
+      cpuMs: { included: 30_000_000, perMillion: 0.02 },
+      d1RowsRead: { included: 25_000_000_000, perMillion: 0.001 },
+      d1RowsWritten: { included: 50_000_000, perMillion: 1 },
+      d1StorageGb: { included: 5, perGbMonth: 0.75 },
+    },
+    /** Free tiers: TMDB and Wikidata cost nothing; Resend's free plan covers 3,000 emails a month. */
+    resend: { plan: 'free', monthly: 0, includedEmails: 3000 },
+    fixed: [{ name: 'castcasket.com domain', yearly: 10.44 }] as { name: string; yearly?: number; monthly?: number }[],
+  },
   email: {
     from: 'CastCasket <hello@castcasket.com>',
     replyTo: '',

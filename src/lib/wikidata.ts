@@ -5,6 +5,7 @@
  * asks for a descriptive User-Agent.
  */
 import { env } from 'cloudflare:workers';
+import { count } from './usage';
 
 export type Precision = 'day' | 'month' | 'year';
 
@@ -60,6 +61,7 @@ export async function wikidataPeople(tmdbIds: number[]): Promise<Map<number, Wik
   const found = new Map<number, WikidataPerson>();
   for (let i = 0; i < tmdbIds.length; i += BATCH) {
     const part = tmdbIds.slice(i, i + BATCH);
+    count('wikidata');
     const res = await fetch(endpoint(), {
       method: 'POST',
       headers: {

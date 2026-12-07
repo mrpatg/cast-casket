@@ -14,3 +14,10 @@ BETTER_AUTH_SECRET=
 # resend.com → API Keys. The sender (site.email.from) must be on a domain
 # verified in Resend. Without it, emails are skipped and logged.
 RESEND_API_KEY=
+
+# Owner-only usage and cost report (GET /api/v1/admin/usage).
+# ADMIN_TOKEN: any long random string, sent as "Authorization: Bearer <token>".
+# CF_API_TOKEN: Cloudflare API token with Account Analytics Read.
+ADMIN_TOKEN=
+CF_ACCOUNT_ID=
+CF_API_TOKEN=

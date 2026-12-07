@@ -12,6 +12,7 @@ import regular from '../assets/og/open-sans-400.bin';
 import bold from '../assets/og/open-sans-700.bin';
 import { site } from '../config/site';
 import { escapeHtml as esc } from './email';
+import { count } from './usage';
 import type { CastStats } from './titles';
 
 export const OG_WIDTH = 1200;
@@ -110,6 +111,7 @@ function frame(inner: string, left: number) {
 
 async function png(svg: string): Promise<Uint8Array> {
   await init();
+  count('og');
   const r = new Resvg(svg, {
     fitTo: { mode: 'width', value: OG_WIDTH },
     font: { fontBuffers: [new Uint8Array(regular), new Uint8Array(bold)], loadSystemFonts: false, defaultFontFamily: 'Open Sans' },

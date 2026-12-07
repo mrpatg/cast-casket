@@ -35,6 +35,7 @@ src/
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
   lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
   lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
+  lib/usage.ts          # owner usage + cost report (/api/v1/admin/usage): own counters, Cloudflare GraphQL, site.costs prices
   lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
@@ -80,6 +81,11 @@ src/
 - **Share images.** Hand-laid-out SVG + resvg, no satori (newer satori
   compiles wasm at runtime, which Workers forbid). Fonts are TTF in
   `src/assets/og` imported as `.bin`; wasm is imported with `?module`.
+- **Usage and cost.** Every outside call that costs or is limited goes
+  through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og). The
+  report is owner only (`ADMIN_TOKEN` bearer, 404 otherwise) and keeps the
+  same `version: 1` shape on every site for a central dashboard. Keep
+  `site.costs` in step with Cloudflare's and Resend's price pages.
 - **Accounts are API first.** Every account feature is a `/api/v1/me/*`
   endpoint (docs/api.md); web pages call the same endpoints from the
   browser. `withUser()` in `lib/api.ts` checks the session (cookie or
@@ -94,11 +100,11 @@ src/
   No raw Tailwind colors (they break dark mode). Light/dark follows the
   device unless picked with `ThemeSwitch` (cookie, `/theme`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
-- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET` and `RESEND_API_KEY`: `.dev.vars` locally,
+- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`: `.dev.vars` locally,
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
   Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,
-  `WIKIDATA_SPARQL_URL` and `RESEND_BASE_URL` exist only so tests can point at fakes.
+  `WIKIDATA_SPARQL_URL`, `RESEND_BASE_URL` and `CF_GRAPHQL_URL` exist only so tests can point at fakes.
 - **Tests** (`tests/*.spec.ts`; the fake also takes Resend emails, read back at `/__emails`): `npm test` builds, starts the site on
   an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
   `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,

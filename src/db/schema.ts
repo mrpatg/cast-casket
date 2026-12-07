@@ -240,3 +240,19 @@ export const alertSent = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.userId, t.personId] })],
 );
+
+/**
+ * Our own count of paid-or-limited outside calls per UTC day (src/lib/usage.ts):
+ * tmdb, wikidata, email, og (share images drawn). Cloudflare's own usage
+ * (requests, CPU, D1) comes from its analytics API instead.
+ */
+export const usageCounter = sqliteTable(
+  'usage_counter',
+  {
+    /** YYYY-MM-DD (UTC). */
+    day: text('day').notNull(),
+    key: text('key').notNull(),
+    count: integer('count').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.key] })],
+);

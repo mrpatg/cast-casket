@@ -42,6 +42,22 @@ createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   if (url.pathname === '/__calls') return send(res, 200, calls);
   if (url.pathname === '/__emails') return send(res, 200, emails);
+  // Cloudflare GraphQL Analytics (usage report): fixed numbers per dataset.
+  if (url.pathname === '/graphql' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      if (req.headers.authorization !== 'Bearer cf-test') return send(res, 200, { data: null, errors: [{ message: 'Authentication error' }] });
+      const q = JSON.parse(body).query;
+      const account = q.includes('workersInvocationsAdaptive')
+        ? { workersInvocationsAdaptive: [{ sum: { requests: 12_000_000, errors: 3, subrequests: 900, cpuTimeUs: 40_000_000_000 } }] }
+        : q.includes('d1AnalyticsAdaptiveGroups')
+          ? { d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 1_000_000, rowsWritten: 60_000_000, readQueries: 500, writeQueries: 200 } }] }
+          : { d1StorageAdaptiveGroups: [{ max: { databaseSizeBytes: 2_000_000 } }] };
+      send(res, 200, { data: { viewer: { accounts: [account] } }, errors: null });
+    });
+    return;
+  }
   if (url.pathname === '/emails' && req.method === 'POST') {
     if (req.headers.authorization !== 'Bearer re_test') return send(res, 401, { message: 'Invalid API key' });
     let body = '';
