@@ -2,7 +2,7 @@ import "bootstrap";
 
 import "../scss/index.scss";
 
-const api_key = "ba8159941b16e12958a2898e29ca82b1";
+const api_key = "";
 const resultsContainer = $("#results-container");
 const totalResults = $("#totalresults");
 const castContainer = $("#castcontainer");
