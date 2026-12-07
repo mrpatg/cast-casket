@@ -3,7 +3,11 @@
   "name": "castcasket",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1, "invocation_logs": true, "persist": true },
+    "traces": { "enabled": false, "head_sampling_rate": 1, "persist": true }
+  },
   "vars": {
     // Custom domains that serve the site, comma-separated. localhost and *.workers.dev always work.
     "SITE_HOSTS": "castcasket.com,www.castcasket.com",
@@ -30,20 +34,4 @@
       "simple": { "limit": 120, "period": 60 }
     }
   ]
-},
-"observability": {
-    "logs": {
-      "enabled": true,
-      "head_sampling_rate": 1,
-      "invocation_logs": true,
-      "persist": true
-    },
-    "traces": {
-      "enabled": false,
-      "head_sampling_rate": 1,
-      "persist": true
-    },
-    "issue_detection": {
-      "enabled": false
-    }
-  }
+}
