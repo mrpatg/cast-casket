@@ -18,7 +18,7 @@
       "database_name": "castcasket-db",
       // Replace with the id printed by `npx wrangler d1 create castcasket-db`.
       // Local dev works without a real id.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "bcdb0942-f96e-4aa5-982a-5a98f8d683ef",
       "migrations_dir": "migrations"
     }
   ],
