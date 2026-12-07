@@ -1,0 +1,25 @@
+---
+/** Star toggle for a favorite. Wired up by src/scripts/account.ts; signed out, it goes to sign in. */
+interface Props {
+  kind: 'movie' | 'tv' | 'person';
+  id: number;
+  name: string;
+  /** Show the word "Favorite" next to the star. */
+  label?: boolean;
+  class?: string;
+}
+const { kind, id, name, label = false, class: extra = '' } = Astro.props;
+---
+
+<button
+  type="button"
+  data-fav-kind={kind}
+  data-fav-id={id}
+  aria-pressed="false"
+  aria-label={`Favorite ${name}`}
+  title="Favorite"
+  class={`group inline-flex items-center gap-1 rounded-lg text-muted hover:text-primary aria-pressed:text-primary ${label ? 'bg-surface px-2.5 py-1 text-sm font-semibold ring-1 ring-line hover:bg-primary-soft' : 'p-0.5'} ${extra}`}
+>
+  <svg class="h-4 w-4 group-aria-pressed:fill-current" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"></path></svg>
+  {label && <span>Favorite</span>}
+</button>

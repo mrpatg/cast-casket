@@ -1,0 +1,139 @@
+/**
+ * Favorites and picks buttons on every page. Talks only to the JSON API
+ * (/api/v1/me/...), the same one the Android app uses. Signed out, the
+ * buttons send you to sign in and come back.
+ */
+type Summary = { id: string; name: string; count: number; path: string };
+type Me = { user: { name: string }; favorites: { kind: string; id: number }[]; picks: Summary[] };
+
+const signedIn = document.body.dataset.signedIn === 'true';
+let me: Me | null = null;
+
+const toSignIn = () => {
+  location.href = `/signin?next=${encodeURIComponent(location.pathname + location.search)}`;
+};
+
+async function api(method: string, path: string, body?: unknown) {
+  const res = await fetch(path, {
+    method,
+    headers: body === undefined ? {} : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) toSignIn();
+  if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong.');
+  return data;
+}
+
+export function toast(text: string, link?: { href: string; label: string }) {
+  const el = document.getElementById('toast');
+  if (!el) return;
+  el.replaceChildren(document.createTextNode(text));
+  if (link) {
+    const a = document.createElement('a');
+    a.href = link.href;
+    a.textContent = link.label;
+    a.className = 'ml-2 font-semibold underline';
+    el.appendChild(a);
+  }
+  el.hidden = false;
+  clearTimeout(Number(el.dataset.timer));
+  el.dataset.timer = String(setTimeout(() => (el.hidden = true), 4000));
+}
+
+function markFavorites() {
+  const keys = new Set((me?.favorites ?? []).map((f) => `${f.kind}:${f.id}`));
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-fav-kind]')) {
+    b.setAttribute('aria-pressed', String(keys.has(`${b.dataset.favKind}:${b.dataset.favId}`)));
+  }
+}
+
+document.addEventListener('click', async (e) => {
+  const fav = (e.target as Element).closest<HTMLButtonElement>('[data-fav-kind]');
+  if (fav) {
+    e.preventDefault();
+    if (!signedIn) return toSignIn();
+    const on = fav.getAttribute('aria-pressed') === 'true';
+    const kind = fav.dataset.favKind!;
+    const id = Number(fav.dataset.favId);
+    fav.setAttribute('aria-pressed', String(!on));
+    try {
+      if (on) await api('DELETE', `/api/v1/me/favorites/${kind}/${id}`);
+      else await api('POST', '/api/v1/me/favorites', { kind, id });
+      if (me) me.favorites = on ? me.favorites.filter((f) => !(f.kind === kind && f.id === id)) : [...me.favorites, { kind, id }];
+      markFavorites();
+      toast(on ? 'Removed from favorites.' : 'Added to favorites.', on ? undefined : { href: '/account', label: 'See favorites' });
+    } catch (err) {
+      fav.setAttribute('aria-pressed', String(on));
+      toast((err as Error).message);
+    }
+    return;
+  }
+  const pick = (e.target as Element).closest<HTMLButtonElement>('[data-pick-person]');
+  if (pick) {
+    e.preventDefault();
+    if (!signedIn) return toSignIn();
+    openPickDialog(pick);
+  }
+});
+
+function openPickDialog(button: HTMLButtonElement) {
+  const dialog = document.getElementById('pick-dialog') as HTMLDialogElement | null;
+  if (!dialog) return;
+  const personId = Number(button.dataset.pickPerson);
+  dialog.querySelector('[data-pick-who]')!.textContent = button.dataset.pickName ?? '';
+  const list = dialog.querySelector('[data-pick-lists]')!;
+  list.replaceChildren(
+    ...(me?.picks ?? []).map((p) => {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'flex w-full items-center justify-between rounded-xl px-3 py-2 text-left ring-1 ring-line hover:bg-primary-soft disabled:opacity-50';
+      b.disabled = p.count >= 20;
+      b.innerHTML = '<span class="font-semibold"></span><span class="text-xs text-muted"></span>';
+      b.children[0].textContent = p.name;
+      b.children[1].textContent = `${p.count}/20`;
+      b.addEventListener('click', () => addTo(p, personId, button, dialog));
+      li.appendChild(b);
+      return li;
+    }),
+  );
+  const form = dialog.querySelector<HTMLFormElement>('[data-pick-new]')!;
+  form.onsubmit = async (ev) => {
+    ev.preventDefault();
+    const name = (form.elements.namedItem('name') as HTMLInputElement).value.trim();
+    if (!name) return;
+    try {
+      const created = (await api('POST', '/api/v1/me/picks', { name })) as Summary & { people: unknown[] };
+      const summary = { id: created.id, name: created.name, count: 0, path: `/picks/${created.id}` };
+      me?.picks.unshift(summary);
+      form.reset();
+      await addTo(summary, personId, button, dialog);
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  };
+  dialog.showModal();
+}
+
+async function addTo(list: Summary, personId: number, button: HTMLButtonElement, dialog: HTMLDialogElement) {
+  try {
+    await api('POST', `/api/v1/me/picks/${list.id}/people`, { personId, note: button.dataset.pickNote || undefined });
+    list.count += 1;
+    button.dataset.picked = '';
+    dialog.close();
+    toast(`Added to ${list.name}.`, { href: list.path, label: 'See picks' });
+  } catch (err) {
+    toast((err as Error).message);
+  }
+}
+
+if (signedIn && document.querySelector('[data-fav-kind], [data-pick-person], [data-needs-me]')) {
+  api('GET', '/api/v1/me')
+    .then((data) => {
+      me = data as Me;
+      markFavorites();
+      document.dispatchEvent(new CustomEvent('castcasket:me', { detail: me }));
+    })
+    .catch(() => {});
+}

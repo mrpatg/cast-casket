@@ -77,3 +77,36 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 
 Credit TMDB in any app that shows this data: "This product uses the TMDB API
 but is not endorsed or certified by TMDB."
+
+## People
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /people/search?q={query}` | `{ query, results: [{ id, name, photo, knownFor, path }] }` |
+| `GET /person/{id}` | `PersonPage`: status, dates, photo, links, `knownFor` (top 24 credits). See `src/lib/person.ts` |
+
+## Accounts (for the app)
+
+Accounts use [Better Auth](https://www.better-auth.com/) at `/api/auth/*`, with email and password.
+
+1. **Sign up:** `POST /api/auth/sign-up/email` with `{ "name", "email", "password" }`. **Sign in:** `POST /api/auth/sign-in/email` with `{ "email", "password" }`.
+2. Read the **`set-auth-token`** response header, then send `Authorization: Bearer <token>` on every request. Sessions last 60 days.
+3. **Sign out:** `POST /api/auth/sign-out`. **Current session:** `GET /api/auth/get-session`.
+
+Everything under `/me` needs a session (`401` without one). Changes must send `content-type: application/json` (`415` otherwise). A list that isn't yours answers `404`.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /me` | `{ user, favorites: [{kind, id}], picks: [PickListSummary] }` |
+| `GET /me/favorites` | `{ items: [Favorite] }`, people with current `status`, `born`, `died`, `age` |
+| `POST /me/favorites` | `{ "kind": "movie" \| "tv" \| "person", "id": tmdbId }` adds one (names come from TMDB) |
+| `DELETE /me/favorites/{kind}/{id}` | removes one |
+| `GET /me/picks` | `{ items: [PickListSummary] }` |
+| `POST /me/picks` | `{ "name", "note"? }` creates a list and returns the `PickList` |
+| `PATCH /me/picks/{id}` | `{ "name"?, "note"?, "order"?: [personId, …] }` returns the `PickList` |
+| `DELETE /me/picks/{id}` | deletes the list |
+| `POST /me/picks/{id}/people` | `{ "personId", "note"? }` adds a person (max 20; adding twice does nothing) and returns the `PickList` |
+| `DELETE /me/picks/{id}/people/{personId}` | removes a person and returns the `PickList` |
+| `GET /picks/{id}` | public: anyone with the link. `mine` is true for the owner |
+
+A `PickList` (`src/lib/picks.ts`) has `id`, `name`, `note`, `owner.name`, `mine`, `path`, `shareUrl`, `people` (each with `status`, `born`, `died`, `age`, `photo`, `links`, `note`, `position`), `stats` (same as a title's), and `headline` (for example "14 of 20 still alive").

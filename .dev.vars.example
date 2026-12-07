@@ -5,3 +5,7 @@
 # TMDB (search, titles, cast, photos). Free: themoviedb.org → Settings → API.
 # Either the "API Key" (v3) or the "API Read Access Token" (v4) works.
 TMDB_API_KEY=
+
+# Accounts (sign in, favorites, picks). Generate with: openssl rand -base64 32
+# Without it the site works but accounts are switched off.
+BETTER_AUTH_SECRET=

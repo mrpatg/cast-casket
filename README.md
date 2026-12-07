@@ -37,6 +37,7 @@ Paste the `database_id` into `wrangler.jsonc` (replacing the zeros), commit it, 
 ```bash
 npm run db:migrate:remote
 npx wrangler secret put TMDB_API_KEY           # paste the key when asked (never commit it)
+npx wrangler secret put BETTER_AUTH_SECRET     # for accounts: paste the output of `openssl rand -base64 32`
 ```
 
 Connect the repo in the Cloudflare dashboard (Workers & Pages → the Worker →

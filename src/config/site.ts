@@ -50,6 +50,12 @@ export const site = {
     /** Re-check a saved title after this many seconds. */
     staleAfter: 60 * 60 * 24 * 3,
   },
+  /** Who made it: shown in the footer and on /about. */
+  creator: {
+    name: 'Patrick Godbey',
+    url: 'https://patrickgodbey.com',
+    github: 'https://github.com/mrpatg/cast-casket',
+  },
   /** Public site address, for the sitemap and structured data. */
   url: 'https://castcasket.com',
   /** Cloudflare Web Analytics token (cookie-free). Empty to leave it off. */

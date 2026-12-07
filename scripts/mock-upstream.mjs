@@ -6,7 +6,7 @@
  * can check the D1 cache.
  */
 import { createServer } from 'node:http';
-import { people, tmdb } from '../tests/fixtures/data.mjs';
+import { people, searchPeople, tmdb } from '../tests/fixtures/data.mjs';
 
 const PORT = Number(process.env.MOCK_UPSTREAM_PORT ?? 8799);
 const calls = {};
@@ -58,6 +58,7 @@ createServer((req, res) => {
       const results = data.results.filter((r) => (r.title ?? r.name).toLowerCase().includes(q) || q === 'all');
       return send(res, 200, { ...data, results, total_results: results.length });
     }
+    if (path === '/search/person') return send(res, 200, searchPeople(url.searchParams.get('query') ?? ''));
     return tmdb[path] ? send(res, 200, tmdb[path]) : send(res, 404, { status_message: 'Not found' });
   }
   send(res, 404, { error: 'unknown mock route' });

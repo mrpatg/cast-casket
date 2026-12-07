@@ -6,7 +6,7 @@ import { apiError } from './lib/api';
 
 /**
  * Every request: redirect other custom domains to PRIMARY_HOST, limit
- * lookups per IP, and add standard security headers.
+ * lookups and sign-in attempts per IP, and add standard security headers.
  */
 function secure(response: Response, url: URL): Response {
   try {
@@ -30,7 +30,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const canonical = canonicalRedirect(url, request.method, String(env.PRIMARY_HOST ?? ''), String(env.SITE_HOSTS ?? '').split(','));
   if (canonical) return context.redirect(canonical, 301);
 
-  if (request.method === 'GET' && LIMITED_PREFIXES.some((p) => url.pathname.startsWith(p)) && (await overLimit(request))) {
+  const limited =
+    (request.method === 'GET' && LIMITED_PREFIXES.some((p) => url.pathname.startsWith(p))) ||
+    (request.method === 'POST' && url.pathname.startsWith('/api/auth/'));
+  if (limited && (await overLimit(request))) {
     const response = url.pathname.startsWith('/api/')
       ? apiError('Too many lookups. Please wait a minute and try again.', 429)
       : new Response('Too many lookups. Please wait a minute and try again.', { status: 429, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '60' } });

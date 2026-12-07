@@ -8,7 +8,8 @@ CastCasket: search a movie or TV show, open it, and see a summary (years,
 episodes, how much of the cast has died) and the cast with alive/dead status,
 age, a photo and Wikipedia/IMDb links. Works for whole shows, seasons and
 single episodes. The website and a public JSON API (`/api/v1`, for the
-Android app) share the same code. No accounts.
+Android app) share the same code. Optional accounts (Better Auth) let people
+save favorites and share "picks": a named lineup of up to 20 cast members.
 
 Same stack and deploy setup as `mrpatg/personal-saas`: Astro 7 SSR on
 Cloudflare Workers (`@astrojs/cloudflare`), TypeScript strict, Tailwind 4, D1
@@ -27,6 +28,11 @@ src/
   lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries, sitemap
   lib/refresh.ts        # scheduled job: adds popular titles (TMDB trending/top rated), re-checks stale ones
   lib/seo.ts            # <title>, answer sentence (meta description), schema.org JSON-LD
+  lib/auth.ts           # Better Auth (email/password, bearer tokens for the app), currentUser(), looksSignedIn()
+  lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
+  lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList()
+  lib/person.ts         # person search and person pages (/person/{id}, "Is X still alive?")
+  scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
   lib/rate-limit.ts     # per-IP limit via the LOOKUP_LIMITER binding
@@ -55,6 +61,12 @@ src/
 - **SEO.** Title pages use `seoTitle()`, `answer()` (also shown on the page
   with the checked date) and `jsonLd()`. Only day-precision dates go in
   JSON-LD. New public pages go in `sitemap.xml.ts`.
+- **Accounts are API first.** Every account feature is a `/api/v1/me/*`
+  endpoint (docs/api.md); web pages call the same endpoints from the
+  browser. `withUser()` in `lib/api.ts` checks the session (cookie or
+  bearer) and requires JSON for changes (CSRF guard). Pages never look up
+  the session just to draw the header: `looksSignedIn()` checks the cookie.
+  Never trust names or photos from the client: look them up on TMDB.
 - **API stability.** The Android app depends on `src/lib/titles.ts` shapes.
   Add fields freely; renaming or removing one needs `/api/v2`. Update
   `docs/api.md` with any change.
@@ -63,8 +75,9 @@ src/
   No raw Tailwind colors (they break dark mode). Light/dark follows the
   device unless picked with `ThemeSwitch` (cookie, `/theme`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
-- **Secrets.** `TMDB_API_KEY` only: `.dev.vars` locally,
-  `npx wrangler secret put TMDB_API_KEY` in production. Never commit it.
+- **Secrets.** `TMDB_API_KEY` and `BETTER_AUTH_SECRET`: `.dev.vars` locally,
+  `npx wrangler secret put <NAME>` in production. Without
+  `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
   `TMDB_BASE_URL` and `WIKIDATA_SPARQL_URL` exist only so tests can point at fakes.
 - **Tests** (`tests/castcasket.spec.ts`): `npm test` builds, starts the site on
   an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
@@ -87,6 +100,7 @@ src/
 
 ## Ideas
 
-- [ ] Person pages (filmography with who's still alive among co-stars)
+- [ ] Password reset by email (needs an email sender such as Resend)
+- [ ] Google sign-in for the app
 - [ ] "Last surviving cast member" callouts
 - [ ] Android app on top of `/api/v1`

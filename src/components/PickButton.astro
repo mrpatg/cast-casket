@@ -1,0 +1,24 @@
+---
+/** "+ Pick" for a person: adds them to one of your pick lists (src/scripts/account.ts). */
+interface Props {
+  personId: number;
+  name: string;
+  /** What they're picked for, e.g. "Sam Malone in Cheers". */
+  note?: string;
+  label?: boolean;
+}
+const { personId, name, note = '', label = false } = Astro.props;
+---
+
+<button
+  type="button"
+  data-pick-person={personId}
+  data-pick-name={name}
+  data-pick-note={note}
+  aria-label={`Add ${name} to your picks`}
+  title="Add to your picks"
+  class={`inline-flex items-center gap-1 rounded-lg font-semibold text-muted hover:text-primary data-[picked]:text-alive ${label ? 'bg-surface px-2.5 py-1 text-sm ring-1 ring-line hover:bg-primary-soft' : 'text-xs'}`}
+>
+  <svg class="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+  <span>{label ? 'Add to picks' : 'Pick'}</span>
+</button>

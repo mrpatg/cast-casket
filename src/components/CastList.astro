@@ -36,7 +36,7 @@ const tabs = [
   </div>
   {page.cast.length ? (
     <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-      {page.cast.map((p) => <CastCard person={p} />)}
+      {page.cast.map((p) => <CastCard person={p} context={page.show?.title ?? page.title} />)}
     </ul>
   ) : (
     <p class="mt-4 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line">TMDB has no cast listed for this yet.</p>

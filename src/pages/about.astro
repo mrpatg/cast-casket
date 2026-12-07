@@ -8,6 +8,21 @@ import { site } from '../config/site';
   <article class="mx-auto max-w-prose pt-8 leading-relaxed [&_h2]:mt-6 [&_h2]:font-display [&_h2]:text-xl [&_p]:mt-2">
     <h1 class="font-display text-3xl">About {site.name}</h1>
     <p>{site.tagline}</p>
+    <h2>How it started</h2>
+    <p>
+      It started on the couch. I'd be watching an old show and wonder whether one of the actors was still alive, so I'd grab my phone and look them up. Then the next
+      one, and the next. Before long I was googling half the cast one by one, every episode.
+    </p>
+    <p>
+      So I built CastCasket to do it in one place: search a show or movie and see the whole cast at once, who's still with us, who has passed, and how old everyone is.
+      The first version went up around the time of COVID, when there was plenty of TV being watched.
+    </p>
+    <p>
+      In 2026 I brought it back as a project for building with AI, rebuilt from scratch with lists, picks you can share, and an API for a mobile app. It's back!
+    </p>
+    <p>
+      Made by <a class="text-primary underline" href={site.creator.url}>{site.creator.name}</a>. The code is on <a class="text-primary underline" href={site.creator.github}>GitHub</a>.
+    </p>
     <h2>Where the data comes from</h2>
     <p>
       Titles, cast lists and photos come from <a class="text-primary underline" href="https://www.themoviedb.org/">The Movie Database (TMDB)</a>. Birth and death dates and

@@ -16,6 +16,7 @@ execSync(`npx wrangler d1 migrations apply DB --local --persist-to ${STATE}`, { 
 
 const vars = {
   TMDB_API_KEY: 'test-key',
+  BETTER_AUTH_SECRET: 'test-only-secret-not-used-anywhere-else-0123456789',
   TMDB_BASE_URL: `${MOCK}/3`,
   WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
 };

@@ -9,6 +9,7 @@ import { themeChoice, themeCss } from '../lib/theme';
 import Logo from '../components/Logo.astro';
 import SearchBox from '../components/SearchBox.astro';
 import ThemeSwitch from '../components/ThemeSwitch.astro';
+import { looksSignedIn } from '../lib/auth';
 
 interface Props {
   title?: string;
@@ -30,6 +31,8 @@ const hidden = noindex || Astro.url.hostname.endsWith('.workers.dev');
 const canonical = new URL(Astro.url.pathname, Astro.url.origin).href;
 const choice = themeChoice(Astro.cookies);
 const analyticsToken = !hidden ? site.analyticsToken.trim() : '';
+// Cookie check only (no database lookup); pages that need the user ask /api/v1/me.
+const signedIn = looksSignedIn(Astro.request);
 ---
 
 <!doctype html>
@@ -54,12 +57,13 @@ const analyticsToken = !hidden ? site.analyticsToken.trim() : '';
     <slot name="head" />
     {analyticsToken && <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: analyticsToken })}></script>}
   </head>
-  <body class="flex min-h-dvh flex-col bg-canvas font-sans text-ink antialiased selection:bg-primary/25">
+  <body class="flex min-h-dvh flex-col bg-canvas font-sans text-ink antialiased selection:bg-primary/25" data-signed-in={String(signedIn)}>
     <header class="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur">
       <div class="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
         <Logo />
         <div class="min-w-0 flex-1">{!hideSearch && <SearchBox compact value={query} />}</div>
-        <ThemeSwitch />
+        <a href={signedIn ? '/account' : '/signin'} class="shrink-0 rounded-lg px-2 py-1 text-sm font-semibold text-primary hover:bg-primary-soft" data-account-link>{signedIn ? 'My picks' : 'Sign in'}</a>
+        <ThemeSwitch class="hidden sm:block" />
       </div>
     </header>
     <main class="mx-auto w-full max-w-6xl flex-1 px-4 pb-16">
@@ -67,16 +71,40 @@ const analyticsToken = !hidden ? site.analyticsToken.trim() : '';
     </main>
     <footer class="border-t border-line">
       <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
+        <div class="grid gap-1">
+        <p class="text-sm text-ink">
+          Made by <a class="font-semibold text-primary hover:underline" href={site.creator.url} rel="author">{site.creator.name}</a>, for everyone who's ever paused a rerun to ask “wait, is he still alive?”
+        </p>
         <p>
           Cast and titles from <a class="underline hover:text-ink" href="https://www.themoviedb.org/" rel="noopener">TMDB</a>; birth and death dates from{' '}
           <a class="underline hover:text-ink" href="https://www.wikidata.org/" rel="noopener">Wikidata</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.
         </p>
-        <nav class="flex shrink-0 gap-4">
+        </div>
+        <nav class="flex shrink-0 flex-wrap items-center gap-4">
+          <ThemeSwitch class="sm:hidden" />
           <a class="hover:text-ink" href="/lists">Lists</a>
           <a class="hover:text-ink" href="/about">About</a>
           <a class="hover:text-ink" href="/api/v1">API</a>
+          <a class="hover:text-ink" href={site.creator.github} rel="noopener">GitHub</a>
+          <a class="hover:text-ink" href={site.creator.url}>patrickgodbey.com</a>
         </nav>
       </div>
     </footer>
+    <dialog id="pick-dialog" class="m-auto w-[min(26rem,calc(100vw-2rem))] rounded-3xl bg-surface p-5 text-ink shadow-lift ring-1 ring-line backdrop:bg-ink/40">
+      <form method="dialog" class="flex items-start justify-between gap-3">
+        <h2 class="font-display text-lg">Add <span data-pick-who></span> to…</h2>
+        <button class="rounded-lg px-2 text-muted hover:text-ink" aria-label="Close">✕</button>
+      </form>
+      <ul class="mt-3 grid max-h-72 gap-2 overflow-y-auto" data-pick-lists></ul>
+      <form class="mt-4 flex gap-2" data-pick-new>
+        <label class="sr-only" for="new-pick-name">New pick list name</label>
+        <input id="new-pick-name" name="name" maxlength="80" required placeholder="New list, e.g. My dream sitcom" class="min-w-0 flex-1 rounded-2xl bg-canvas px-3 py-2 text-sm ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
+        <button class="rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Create</button>
+      </form>
+    </dialog>
+    <div id="toast" hidden role="status" class="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-sm rounded-2xl bg-ink px-4 py-3 text-sm text-canvas shadow-lift"></div>
+    <script>
+      import '../scripts/account';
+    </script>
   </body>
 </html>

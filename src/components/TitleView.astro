@@ -5,6 +5,7 @@ import { formatDate } from '../lib/format';
 import { answer } from '../lib/seo';
 import StatsPanel from './StatsPanel.astro';
 import CastList from './CastList.astro';
+import FavButton from './FavButton.astro';
 interface Props {
   page: TitlePage;
 }
@@ -47,8 +48,9 @@ const links = [
       <p class="mt-2 font-semibold" data-summary>{page.summary}</p>
       {page.genres.length > 0 && <p class="mt-1 text-sm text-muted">{page.genres.join(', ')}</p>}
       {page.overview && <p class="mt-3 max-w-prose text-sm leading-relaxed">{page.overview}</p>}
-      {links.length > 0 && (
+      {(
         <p class="mt-3 flex flex-wrap gap-2">
+          <FavButton kind={page.kind === 'movie' ? 'movie' : 'tv'} id={page.id} name={page.show?.title ?? page.title} label />
           {links.map((l) => (
             <a href={l.href} target="_blank" rel="noopener" class="rounded-lg bg-surface px-2.5 py-1 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft">{l.label}</a>
           ))}
