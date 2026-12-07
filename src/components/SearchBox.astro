@@ -1,0 +1,127 @@
+---
+/**
+ * Search form. Works without JavaScript (submits to /search); with it,
+ * suggestions appear as you type, from /api/v1/search.
+ */
+import { site } from '../config/site';
+interface Props {
+  value?: string;
+  /** Small version for the header. */
+  compact?: boolean;
+  autofocus?: boolean;
+}
+const { value = '', compact = false, autofocus = false } = Astro.props;
+---
+
+<form method="get" action="/search" role="search" class="relative" data-search>
+  <label class="sr-only" for={compact ? 'q-header' : 'q-main'}>{site.home.placeholder}</label>
+  <div class={`flex items-center gap-2 rounded-2xl bg-surface ring-1 ring-line focus-within:ring-2 focus-within:ring-primary ${compact ? 'px-3 py-1.5' : 'px-4 py-3 shadow-soft'}`}>
+    <svg class={`${compact ? 'h-4 w-4' : 'h-5 w-5'} shrink-0 text-muted`} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+    <input
+      id={compact ? 'q-header' : 'q-main'}
+      name="q"
+      type="search"
+      value={value}
+      placeholder={site.home.placeholder}
+      autocomplete="off"
+      autofocus={autofocus}
+      enterkeyhint="search"
+      class={`w-full min-w-0 bg-transparent text-ink placeholder:text-muted focus:outline-none ${compact ? 'text-sm' : 'text-lg'}`}
+      data-search-input
+    />
+    {!compact && <button type="submit" class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90">Search</button>}
+  </div>
+  <ul class="absolute inset-x-0 top-full z-40 mt-2 hidden overflow-hidden rounded-2xl bg-surface shadow-lift ring-1 ring-line" role="listbox" data-search-list></ul>
+</form>
+
+<script>
+  type Hit = { kind: 'movie' | 'tv'; title: string; year: number | null; poster: string | null; path: string };
+
+  for (const form of document.querySelectorAll<HTMLFormElement>('[data-search]')) {
+    const input = form.querySelector<HTMLInputElement>('[data-search-input]')!;
+    const list = form.querySelector<HTMLUListElement>('[data-search-list]')!;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let latest = 0;
+    let active = -1;
+
+    const close = () => {
+      list.classList.add('hidden');
+      list.replaceChildren();
+      active = -1;
+    };
+
+    const render = (hits: Hit[]) => {
+      list.replaceChildren(
+        ...hits.slice(0, 7).map((h) => {
+          const li = document.createElement('li');
+          const a = document.createElement('a');
+          a.href = h.path;
+          a.className = 'flex items-center gap-3 px-3 py-2 hover:bg-primary-soft focus:bg-primary-soft focus:outline-none';
+          const img = document.createElement(h.poster ? 'img' : 'div');
+          img.className = 'h-12 w-8 shrink-0 rounded-md bg-ink/10 object-cover';
+          if (h.poster && img instanceof HTMLImageElement) {
+            img.src = h.poster;
+            img.alt = '';
+            img.loading = 'lazy';
+          }
+          const text = document.createElement('div');
+          text.className = 'min-w-0';
+          const t = document.createElement('div');
+          t.className = 'truncate text-sm font-semibold text-ink';
+          t.textContent = h.title;
+          const meta = document.createElement('div');
+          meta.className = 'text-xs text-muted';
+          meta.textContent = [h.kind === 'tv' ? 'TV show' : 'Movie', h.year].filter(Boolean).join(' · ');
+          text.appendChild(t);
+          text.appendChild(meta);
+          a.appendChild(img);
+          a.appendChild(text);
+          li.appendChild(a);
+          return li;
+        }),
+      );
+      list.classList.toggle('hidden', hits.length === 0);
+      active = -1;
+    };
+
+    input.addEventListener('input', () => {
+      clearTimeout(timer);
+      const q = input.value.trim();
+      if (q.length < 2) return close();
+      timer = setTimeout(async () => {
+        const id = ++latest;
+        try {
+          const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}`);
+          if (!res.ok || id !== latest) return;
+          const data = (await res.json()) as { results: Hit[] };
+          if (id === latest) render(data.results);
+        } catch {
+          /* Suggestions are optional; the form still submits. */
+        }
+      }, 250);
+    });
+
+    input.addEventListener('keydown', (e) => {
+      const links = [...list.querySelectorAll('a')];
+      if (e.key === 'Escape') return close();
+      if (!links.length || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp')) return;
+      e.preventDefault();
+      active = (active + (e.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length;
+      links[active].focus();
+    });
+    list.addEventListener('keydown', (e) => {
+      const links = [...list.querySelectorAll('a')];
+      if (e.key === 'Escape') {
+        close();
+        input.focus();
+      } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + links.length) % links.length;
+        links[active].focus();
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (!form.contains(e.target as Node)) close();
+    });
+  }
+</script>

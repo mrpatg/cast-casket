@@ -1,0 +1,78 @@
+---
+/**
+ * Page shell: <head>, theme, header (logo, search, theme switch) and footer
+ * with the TMDB and Wikidata credits TMDB's terms require.
+ */
+import '../styles/global.css';
+import { site } from '../config/site';
+import { themeChoice, themeCss } from '../lib/theme';
+import Logo from '../components/Logo.astro';
+import SearchBox from '../components/SearchBox.astro';
+import ThemeSwitch from '../components/ThemeSwitch.astro';
+
+interface Props {
+  title?: string;
+  description?: string;
+  noindex?: boolean;
+  /** Social preview image (e.g. the poster). */
+  image?: string | null;
+  /** Hide the header search (the home page has its own big one). */
+  hideSearch?: boolean;
+  /** Prefill the header search. */
+  query?: string;
+}
+
+const { title, description = site.tagline, noindex = false, image, hideSearch = false, query = '' } = Astro.props;
+const fullTitle = title ? `${title} · ${site.name}` : `${site.name}: ${site.home.heading}`;
+const hidden = noindex || Astro.url.hostname.endsWith('.workers.dev');
+const canonical = new URL(Astro.url.pathname, Astro.url.origin).href;
+const choice = themeChoice(Astro.cookies);
+const analyticsToken = !hidden ? site.analyticsToken.trim() : '';
+---
+
+<!doctype html>
+<html lang="en" data-theme={choice === 'system' ? undefined : choice}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="description" content={description} />
+    <style is:inline set:html={themeCss()}></style>
+    <meta name="theme-color" content={choice === 'dark' ? site.colors.dark.canvas : site.colors.light.canvas} media={choice === 'system' ? '(prefers-color-scheme: light)' : undefined} />
+    {choice === 'system' && <meta name="theme-color" content={site.colors.dark.canvas} media="(prefers-color-scheme: dark)" />}
+    {hidden ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={site.name} />
+    <meta property="og:title" content={fullTitle} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    {image && <meta property="og:image" content={image} />}
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="preconnect" href="https://image.tmdb.org" />
+    <title>{fullTitle}</title>
+    {analyticsToken && <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: analyticsToken })}></script>}
+  </head>
+  <body class="flex min-h-dvh flex-col bg-canvas font-sans text-ink antialiased selection:bg-primary/25">
+    <header class="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur">
+      <div class="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
+        <Logo />
+        <div class="min-w-0 flex-1">{!hideSearch && <SearchBox compact value={query} />}</div>
+        <ThemeSwitch />
+      </div>
+    </header>
+    <main class="mx-auto w-full max-w-6xl flex-1 px-4 pb-16">
+      <slot />
+    </main>
+    <footer class="border-t border-line">
+      <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-6 text-xs text-muted sm:flex-row sm:items-center sm:justify-between">
+        <p>
+          Cast and titles from <a class="underline hover:text-ink" href="https://www.themoviedb.org/" rel="noopener">TMDB</a>; birth and death dates from{' '}
+          <a class="underline hover:text-ink" href="https://www.wikidata.org/" rel="noopener">Wikidata</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.
+        </p>
+        <nav class="flex shrink-0 gap-4">
+          <a class="hover:text-ink" href="/about">About</a>
+          <a class="hover:text-ink" href="/api/v1">API</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>

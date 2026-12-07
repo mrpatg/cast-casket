@@ -1,0 +1,27 @@
+---
+import Layout from '../layouts/Layout.astro';
+import SearchBox from '../components/SearchBox.astro';
+import { site } from '../config/site';
+---
+
+<Layout hideSearch>
+  <section class="mx-auto max-w-2xl pt-16 text-center sm:pt-24">
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary">{site.name}</p>
+    <h1 class="mt-2 font-display text-4xl sm:text-5xl">{site.home.heading}</h1>
+    <p class="mx-auto mt-3 max-w-lg text-muted">{site.home.subheading}</p>
+    <div class="mt-8 text-left">
+      <SearchBox autofocus />
+    </div>
+    <p class="mt-5 flex flex-wrap justify-center gap-2 text-sm">
+      <span class="text-muted">Try</span>
+      {site.home.examples.map((q) => (
+        <a href={`/search?q=${encodeURIComponent(q)}`} class="rounded-lg bg-surface px-2.5 py-1 ring-1 ring-line hover:bg-primary-soft">{q}</a>
+      ))}
+    </p>
+    <div class="mx-auto mt-14 flex max-w-sm items-center justify-center gap-6 text-sm text-muted">
+      <span class="flex items-center gap-2"><span class="h-3 w-3 rounded-full bg-alive"></span>Alive</span>
+      <span class="flex items-center gap-2"><span class="h-3 w-3 rounded-full bg-dead"></span>Passed away</span>
+      <span class="flex items-center gap-2"><span class="h-3 w-3 rounded-full bg-ink/25"></span>Unknown</span>
+    </div>
+  </section>
+</Layout>

@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "castcasket",
+  "compatibility_date": "2026-11-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  "vars": {
+    // Custom domains that serve the site, comma-separated. localhost and *.workers.dev always work.
+    "SITE_HOSTS": "castcasket.com,www.castcasket.com",
+    // The main domain. Page visits on the other SITE_HOSTS redirect here (src/lib/canonical.ts).
+    // Leave empty to serve every domain as-is.
+    "PRIMARY_HOST": "castcasket.com"
+  },
+  "d1_databases": [
+    {
+      // Code reads the database as env.DB. It holds the lookup cache (src/lib/cache.ts).
+      "binding": "DB",
+      "database_name": "castcasket-db",
+      // Replace with the id printed by `npx wrangler d1 create castcasket-db`.
+      // Local dev works without a real id.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Per-IP limit on lookups, so nobody can burn through the TMDB quota (src/lib/rate-limit.ts).
+  "ratelimits": [
+    {
+      "name": "LOOKUP_LIMITER",
+      "namespace_id": "1001",
+      "simple": { "limit": 120, "period": 60 }
+    }
+  ]
+}

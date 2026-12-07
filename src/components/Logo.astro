@@ -1,0 +1,17 @@
+---
+/** The CastCasket wordmark with its casket mark. */
+import { site } from '../config/site';
+interface Props {
+  class?: string;
+}
+const { class: extra = '' } = Astro.props;
+---
+
+<a href="/" class={`inline-flex items-center gap-2 font-display text-lg text-ink ${extra}`} aria-label={`${site.name} home`}>
+  <svg class="h-7 w-7 shrink-0" viewBox="0 0 32 32" aria-hidden="true">
+    <rect width="32" height="32" rx="7" class="fill-primary" />
+    <path d="M12 5h8l4 7-3 15H11L8 12z" fill="none" class="stroke-primary-foreground" stroke-width="2" stroke-linejoin="round" />
+    <path d="M16 10v9M13 13h6" class="stroke-primary-foreground" stroke-width="2" stroke-linecap="round" />
+  </svg>
+  <span>Cast<span class="text-primary">Casket</span></span>
+</a>

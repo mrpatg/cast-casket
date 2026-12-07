@@ -1,0 +1,71 @@
+---
+/**
+ * One cast member. Alive: full-color photo with a green edge. Dead: the photo
+ * fades to grey, a violet edge and the † with their dates. Unknown: neutral.
+ */
+import type { CastMember } from '../lib/titles';
+import { formatDate, yearOf } from '../lib/format';
+interface Props {
+  person: CastMember;
+}
+const { person: p } = Astro.props;
+const edge = { alive: 'border-l-alive', dead: 'border-l-dead', unknown: 'border-l-line' }[p.status];
+const approx = p.ageApproximate ? 'about ' : '';
+let line: string;
+if (p.status === 'dead') {
+  const span = [p.born ? yearOf(p.born) : '?', yearOf(p.died)].join('–');
+  line = `Died ${formatDate(p.died, p.diedPrecision)}${p.age !== null ? ` at ${approx}${p.age}` : ''} · ${span}`;
+} else if (p.status === 'alive') {
+  line = `Age ${approx}${p.age} · born ${formatDate(p.born, p.bornPrecision)}`;
+} else {
+  line = p.born ? `Born ${formatDate(p.born, p.bornPrecision)}, no death record` : 'No birth or death record found';
+}
+const links = [
+  { label: 'Wikipedia', href: p.links.wikipedia },
+  { label: 'IMDb', href: p.links.imdb },
+  { label: 'TMDB', href: p.links.tmdb },
+].filter((l) => l.href);
+---
+
+<li class={`flex gap-3 rounded-2xl border-l-4 bg-surface p-3 shadow-soft ring-1 ring-line ${edge}`} data-status={p.status} data-person={p.id}>
+  <a href={p.photo?.large ?? p.links.wikipedia ?? p.links.tmdb ?? '#'} target="_blank" rel="noopener" class="shrink-0" aria-label={`Photo of ${p.name}`}>
+    {p.photo ? (
+      <img
+        src={p.photo.small}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        width="64"
+        height="96"
+        class={`h-24 w-16 rounded-lg bg-ink/10 object-cover ${p.status === 'dead' ? 'grayscale-[85%] sepia-[15%]' : ''}`}
+      />
+    ) : (
+      <div class="flex h-24 w-16 items-center justify-center rounded-lg bg-ink/10 font-display text-lg text-muted" aria-hidden="true">
+        {p.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('')}
+      </div>
+    )}
+  </a>
+  <div class="min-w-0 flex-1">
+    <div class="flex items-start justify-between gap-2">
+      <h3 class="font-semibold leading-snug">
+        {p.status === 'dead' && <span class="text-dead" aria-hidden="true">† </span>}
+        <a href={p.links.wikipedia ?? p.links.tmdb ?? '#'} target="_blank" rel="noopener" class="hover:underline">{p.name}</a>
+      </h3>
+      <span
+        class={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
+          p.status === 'alive' ? 'bg-alive/12 text-alive' : p.status === 'dead' ? 'bg-dead/12 text-dead' : 'bg-ink/8 text-muted'
+        }`}
+        data-badge
+      >
+        {p.status === 'alive' ? 'Alive' : p.status === 'dead' ? 'Dead' : 'Unknown'}
+      </span>
+    </div>
+    {p.character && <p class="truncate text-sm text-muted" title={p.character}>as {p.character}</p>}
+    <p class="mt-1 text-sm">{line}</p>
+    <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      {p.episodeCount !== null && <span class="text-muted">{p.episodeCount} ep{p.episodeCount === 1 ? '' : 's'}</span>}
+      {p.guest && <span class="text-muted">Guest star</span>}
+      {links.map((l) => <a href={l.href} target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">{l.label}</a>)}
+    </p>
+  </div>
+</li>

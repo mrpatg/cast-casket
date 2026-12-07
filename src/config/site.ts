@@ -1,0 +1,48 @@
+/**
+ * Site configuration: name, copy and colors live here, not in pages.
+ */
+
+export interface Palette {
+  /** Main brand color: buttons, links, logo. Keep it readable on `canvas`. */
+  primary: string;
+  /** Text shown on top of the primary color. */
+  primaryForeground: string;
+  /** Page background. */
+  canvas: string;
+  /** Cards and panels. */
+  surface: string;
+  /** Main text color. */
+  ink: string;
+}
+
+export const site = {
+  name: 'CastCasket',
+  /** Short monogram used as the favicon. */
+  monogram: 'CC',
+  tagline: "Who's still with us? Look up any movie or show and see which of its cast are alive and who has passed.",
+  /** Home page heading and search box copy. */
+  home: {
+    heading: 'Who from the cast is still alive?',
+    subheading: 'Search a movie or TV show to see its cast, who has died, and how the cast has aged.',
+    placeholder: 'Search movies and TV shows',
+    examples: ['The Godfather', 'Cheers', 'The Golden Girls', 'Casablanca'],
+  },
+  colors: {
+    light: { primary: '#8a3b2e', primaryForeground: '#ffffff', canvas: '#f6f2ee', surface: '#ffffff', ink: '#1e1a1d' },
+    dark: { primary: '#e48c74', primaryForeground: '#1c1416', canvas: '#141114', surface: '#1f1a1e', ink: '#efe9e6' },
+  } satisfies { light: Palette; dark: Palette },
+  /** How long lookups are cached in D1, in seconds (src/lib/cache.ts). */
+  cache: {
+    search: 60 * 60 * 6,
+    title: 60 * 60 * 24,
+    /** A living person is re-checked daily; a death date rarely changes. */
+    personAlive: 60 * 60 * 24,
+    personDead: 60 * 60 * 24 * 30,
+  },
+  /** Most cast members listed for a whole TV series (aggregate credits can run to thousands). */
+  maxSeriesCast: 150,
+  /** Cast members missing from Wikidata are looked up one by one on TMDB, up to this many per title. */
+  maxPersonFallbacks: 15,
+  /** Cloudflare Web Analytics token (cookie-free). Empty to leave it off. */
+  analyticsToken: '',
+};

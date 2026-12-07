@@ -1,0 +1,27 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { MAX_PLAUSIBLE_AGE } from '../lib/people';
+import { site } from '../config/site';
+---
+
+<Layout title="About">
+  <article class="mx-auto max-w-prose pt-8 leading-relaxed [&_h2]:mt-6 [&_h2]:font-display [&_h2]:text-xl [&_p]:mt-2">
+    <h1 class="font-display text-3xl">About {site.name}</h1>
+    <p>{site.tagline}</p>
+    <h2>Where the data comes from</h2>
+    <p>
+      Titles, cast lists and photos come from <a class="text-primary underline" href="https://www.themoviedb.org/">The Movie Database (TMDB)</a>. Birth and death dates and
+      Wikipedia links come from <a class="text-primary underline" href="https://www.wikidata.org/">Wikidata</a>, with TMDB as a backup. Photos without a TMDB picture come from
+      Wikimedia Commons.
+    </p>
+    <h2>How alive or dead is decided</h2>
+    <p>
+      Someone is <strong class="text-dead">dead</strong> when a death date is on record. They're <strong class="text-alive">alive</strong> when we know when they were born, there's no
+      death date, and they'd be {MAX_PLAUSIBLE_AGE} or younger. Anyone else is <strong class="text-muted">unknown</strong>, and the percentage leaves them out. Records can lag
+      behind the news by a day or so.
+    </p>
+    <h2>API</h2>
+    <p>The same data is available as JSON at <a class="text-primary underline" href="/api/v1">/api/v1</a>.</p>
+    <p class="text-sm text-muted">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+  </article>
+</Layout>

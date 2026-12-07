@@ -1,0 +1,77 @@
+# CLAUDE.md
+
+Guidance for AI assistants (and humans) working in this repo.
+
+## What this is
+
+CastCasket: search a movie or TV show, open it, and see a summary (years,
+episodes, how much of the cast has died) and the cast with alive/dead status,
+age, a photo and Wikipedia/IMDb links. Works for whole shows, seasons and
+single episodes. The website and a public JSON API (`/api/v1`, for the
+Android app) share the same code. No accounts.
+
+Same stack and deploy setup as `mrpatg/personal-saas`: Astro 7 SSR on
+Cloudflare Workers (`@astrojs/cloudflare`), TypeScript strict, Tailwind 4, D1
+with Drizzle, Playwright tests, Workers Builds deploying `master`.
+
+## How it works
+
+```
+src/
+  config/site.ts        # name, copy, colors, cache times, caps
+  lib/tmdb.ts           # TMDB client (TMDB_API_KEY, v3 key or v4 token), response types, image URLs
+  lib/wikidata.ts       # batched SPARQL lookup by TMDB person id (P4985): dates + precision, enwiki, IMDb, Commons photo
+  lib/people.ts         # person records: D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
+  lib/titles.ts         # search(), moviePage(), tvPage(), seasonPage(), episodePage(): THE API CONTRACT (TitlePage, CastMember, CastStats)
+  lib/cache.ts          # D1 key/value cache with expiry (table `cache`); never throws
+  lib/api.ts            # JSON responses, CORS, error mapping
+  lib/rate-limit.ts     # per-IP limit via the LOOKUP_LIMITER binding
+  middleware.ts         # canonical host redirect, rate limit, security headers
+  pages/api/v1/…        # JSON endpoints (docs/api.md)
+  pages/movie, pages/tv # web pages; /movie/603 redirects to /movie/603-the-matrix
+  components/           # TitleView, StatsPanel, CastList, CastCard, SearchBox (live suggestions), …
+```
+
+- **Alive/dead rules** (`lifeOf` in `src/lib/people.ts`): dead = death date on
+  record; alive = birth date, no death date, age ≤ `MAX_PLAUSIBLE_AGE` (105);
+  otherwise unknown. Percentages leave unknowns out. Keep `/about` in step.
+- **Request budget.** A title costs one TMDB call, one Wikidata query per 200
+  people, and at most `site.maxPersonFallbacks` TMDB person calls; whole
+  series are capped at `site.maxSeriesCast`. Workers limit subrequests, so
+  don't add per-person calls without a cap.
+- **Caching.** TMDB responses and person records live in D1 with TTLs from
+  `site.cache` (dead people 30 days, living 1 day). Never cache failures.
+- **API stability.** The Android app depends on `src/lib/titles.ts` shapes.
+  Add fields freely; renaming or removing one needs `/api/v2`. Update
+  `docs/api.md` with any change.
+- **Colors.** Use theme tokens: `primary`, `canvas`, `surface`, `ink`, `muted`,
+  `line`, plus `alive` (green) and `dead` (mourning violet) for cast status.
+  No raw Tailwind colors (they break dark mode). Light/dark follows the
+  device unless picked with `ThemeSwitch` (cookie, `/theme`).
+- **Attribution.** TMDB's terms require the footer notice; keep it.
+- **Secrets.** `TMDB_API_KEY` only: `.dev.vars` locally,
+  `npx wrangler secret put TMDB_API_KEY` in production. Never commit it.
+  `TMDB_BASE_URL` and `WIKIDATA_SPARQL_URL` exist only so tests can point at fakes.
+- **Tests** (`tests/castcasket.spec.ts`): `npm test` builds, starts the site on
+  an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
+  `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,
+  caching and 375px dark mode. Add a test for every feature. In a sandbox
+  with its own Chrome, set `PW_CHROMIUM_PATH`.
+- Every schema change gets a migration (`npm run db:generate`).
+- Run `npm run check` before committing.
+
+## Deploy
+
+- Workers Builds on `master`: build `npm run build`, deploy `npm run deploy:ci`
+  (applies D1 migrations, then deploys). `scripts/deploy-guard.mjs` refuses
+  other branches, and local deploys from anything but a clean, up-to-date
+  `master`.
+- `/health` returns `version` (the commit), D1 status and whether
+  `TMDB_API_KEY` is set.
+- Custom domains: `SITE_HOSTS` and `PRIMARY_HOST` in `wrangler.jsonc`.
+
+## Ideas
+
+- [ ] Person pages (filmography with who's still alive among co-stars)
+- [ ] "Last surviving cast member" callouts
+- [ ] Android app on top of `/api/v1`

@@ -1,1 +1,61 @@
-# cast-casket
+# CastCasket
+
+Search a movie or TV show and see its cast: who is alive, who has died, their
+ages, a photo, and links to Wikipedia and IMDb. Down to the season and the
+episode (guest stars included). A JSON API at `/api/v1` serves the same data
+to the Android app (see [docs/api.md](docs/api.md)).
+
+**Stack:** Astro (SSR) · Cloudflare Workers · D1 + Drizzle ORM (lookup cache) · TypeScript · Tailwind CSS
+**Data:** [TMDB](https://www.themoviedb.org/) (titles, cast, photos) and [Wikidata](https://www.wikidata.org/) (birth/death dates, Wikipedia and IMDb links)
+
+## Prerequisites
+
+- Node.js 22.23.4 or newer (pinned in `.node-version`)
+- A free TMDB API key: themoviedb.org → Settings → API. The v3 "API Key" or the v4 "API Read Access Token" both work.
+- A Cloudflare account (only to deploy)
+
+## Local setup
+
+```bash
+npm install
+cp .dev.vars.example .dev.vars     # then paste your TMDB key into TMDB_API_KEY
+npm run db:migrate:local           # creates the local D1 cache table
+npm run dev                        # http://localhost:4321
+```
+
+`http://localhost:4321/health` should return `{"status":"ok","db":"ok","migrated":true,"tmdb":"configured",…}`.
+
+## First deploy (one time)
+
+```bash
+npx wrangler login
+npx wrangler d1 create castcasket-db           # prints a database_id
+```
+
+Paste the `database_id` into `wrangler.jsonc` (replacing the zeros), commit it, then:
+
+```bash
+npm run db:migrate:remote
+npx wrangler secret put TMDB_API_KEY           # paste the key when asked (never commit it)
+```
+
+Connect the repo in the Cloudflare dashboard (Workers & Pages → the Worker →
+Settings → Build): production branch `master`, build command `npm run build`,
+deploy command `npm run deploy:ci`. Every push to `master` then deploys.
+
+**Domain:** with castcasket.com on Cloudflare DNS, go to the Worker →
+Settings → Domains & Routes → Add → Custom domain, and add `castcasket.com`
+and `www.castcasket.com`. Cloudflare creates the DNS records and certificate.
+`www` redirects to the bare domain (`PRIMARY_HOST` in `wrangler.jsonc`).
+
+## Day-to-day
+
+| Task | Command |
+| --- | --- |
+| Dev server | `npm run dev` |
+| Type check | `npm run check` |
+| Tests (build, fake TMDB/Wikidata, real browser) | `npm test` |
+| Change the database | edit `src/db/schema.ts`, then `npm run db:generate` |
+| Deploy by hand (from an up-to-date `master` only) | `npm run deploy` |
+
+See [CLAUDE.md](CLAUDE.md) for how it fits together.
