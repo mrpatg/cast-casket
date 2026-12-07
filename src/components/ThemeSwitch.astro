@@ -1,0 +1,41 @@
+---
+/**
+ * Light / Dark / System switch. Posts to /theme, which remembers the choice
+ * in a cookie and comes back to this page (works without JavaScript).
+ * "System" follows the device's setting and is the default.
+ */
+import { themeChoice, type ThemeChoice } from '../lib/theme';
+
+interface Props {
+  class?: string;
+}
+const { class: extra = '' } = Astro.props;
+const current = themeChoice(Astro.cookies);
+const next = Astro.url.pathname + Astro.url.search;
+const options: { value: ThemeChoice; label: string; icon: string }[] = [
+  { value: 'light', label: 'Light', icon: 'M12 3v1.5M12 19.5V21M4.6 4.6l1.1 1.1M18.3 18.3l1.1 1.1M3 12h1.5M19.5 12H21M4.6 19.4l1.1-1.1M18.3 5.7l1.1-1.1M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z' },
+  { value: 'dark', label: 'Dark', icon: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z' },
+  { value: 'system', label: 'Match device', icon: 'M4 5h16v11H4zM9 20h6M12 16v4' },
+];
+---
+
+<form method="post" action="/theme" class={`print:hidden ${extra}`} data-theme-switch>
+  <input type="hidden" name="next" value={next} />
+  <div class="flex items-center gap-0.5 rounded-xl bg-ink/5 p-0.5 ring-1 ring-line" role="group" aria-label="Color theme">
+    {options.map((o) => (
+      <button
+        type="submit"
+        name="theme"
+        value={o.value}
+        title={o.label}
+        aria-label={o.label}
+        aria-pressed={current === o.value ? 'true' : 'false'}
+        class={`flex h-7 w-7 items-center justify-center rounded-lg transition ${
+          current === o.value ? 'bg-surface text-ink shadow-soft ring-1 ring-line' : 'text-muted hover:text-ink'
+        }`}
+      >
+        <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={o.icon} /></svg>
+      </button>
+    ))}
+  </div>
+</form>

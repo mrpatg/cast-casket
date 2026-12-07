@@ -1,0 +1,56 @@
+---
+/** The headline verdict: share of the cast that has died, the split, main cast and the latest death. */
+import type { TitlePage } from '../lib/titles';
+import { formatDate } from '../lib/format';
+import StatusBar from './StatusBar.astro';
+interface Props {
+  page: TitlePage;
+}
+const { page } = Astro.props;
+const { stats, mainCastStats, latestDeath } = page;
+const toneText = { alive: 'text-alive', dead: 'text-dead', mixed: 'text-ink', unknown: 'text-muted' }[stats.tone];
+const toneRing = { alive: 'ring-alive/30', dead: 'ring-dead/30', mixed: 'ring-line', unknown: 'ring-line' }[stats.tone];
+---
+
+<section class={`rounded-3xl bg-surface p-5 shadow-soft ring-1 ${toneRing}`} aria-labelledby="verdict" data-stats>
+  <div class="flex items-end justify-between gap-4">
+    <div>
+      <p class="text-xs font-semibold uppercase tracking-wider text-muted">The verdict</p>
+      <h2 id="verdict" class={`font-display text-2xl ${toneText}`} data-verdict>{stats.verdict}</h2>
+    </div>
+    {stats.percentDead !== null && (
+      <p class="text-right">
+        <span class={`font-display text-4xl leading-none ${toneText}`} data-percent-dead>{stats.percentDead}%</span>
+        <span class="block text-xs text-muted">of the cast has died</span>
+      </p>
+    )}
+  </div>
+  <StatusBar stats={stats} class="mt-4" />
+  <dl class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
+    <div class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-alive"></span><dt class="sr-only">Alive</dt><dd><strong data-count-alive>{stats.alive}</strong> alive</dd></div>
+    <div class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-dead"></span><dt class="sr-only">Dead</dt><dd><strong data-count-dead>{stats.dead}</strong> dead</dd></div>
+    {stats.unknown > 0 && <div class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-ink/25"></span><dt class="sr-only">Unknown</dt><dd><strong>{stats.unknown}</strong> unknown</dd></div>}
+  </dl>
+  {(mainCastStats || latestDeath) && (
+    <div class="mt-4 grid gap-3 border-t border-line pt-4 text-sm sm:grid-cols-2">
+      {mainCastStats && (
+        <div>
+          <p class="text-muted">Top-billed {mainCastStats.total}</p>
+          <p class="font-semibold">
+            {mainCastStats.verdict}
+            {mainCastStats.percentDead !== null && <span class="font-normal text-muted"> · {mainCastStats.dead} of {mainCastStats.alive + mainCastStats.dead} gone</span>}
+          </p>
+        </div>
+      )}
+      {latestDeath && (
+        <div>
+          <p class="text-muted">Most recent death</p>
+          <p class="font-semibold">
+            {latestDeath.name}
+            <span class="font-normal text-muted"> · {formatDate(latestDeath.died)}{latestDeath.age !== null && `, aged ${latestDeath.age}`}</span>
+          </p>
+        </div>
+      )}
+    </div>
+  )}
+</section>

@@ -1,0 +1,15 @@
+---
+/** Friendly message when a lookup fails (not found, TMDB down, key missing). */
+interface Props {
+  title: string;
+  message: string;
+}
+const { title, message } = Astro.props;
+---
+
+<div class="mx-auto mt-16 max-w-md rounded-3xl bg-surface p-8 text-center shadow-soft ring-1 ring-line" data-error>
+  <p class="font-display text-5xl text-dead" aria-hidden="true">†</p>
+  <h1 class="mt-2 font-display text-2xl">{title}</h1>
+  <p class="mt-2 text-muted">{message}</p>
+  <a href="/" class="mt-5 inline-block rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Search again</a>
+</div>

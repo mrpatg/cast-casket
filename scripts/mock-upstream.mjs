@@ -1,0 +1,64 @@
+#!/usr/bin/env node
+/**
+ * Fake TMDB and Wikidata for the regression tests (tests/fixtures/data.mjs).
+ * TMDB: GET /3/<path>, needs api_key=test-key. Wikidata: POST /sparql.
+ * GET /__calls lists how many times each TMDB path was requested, so tests
+ * can check the D1 cache.
+ */
+import { createServer } from 'node:http';
+import { people, tmdb } from '../tests/fixtures/data.mjs';
+
+const PORT = Number(process.env.MOCK_UPSTREAM_PORT ?? 8799);
+const calls = {};
+
+const send = (res, status, body) => {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+};
+
+function sparql(query) {
+  const ids = [...(query.match(/VALUES \?tmdb \{([^}]*)\}/)?.[1] ?? '').matchAll(/"(\d+)"/g)].map((m) => m[1]);
+  const t = (d, p = 11) => (d ? { dob: { value: `${d}T00:00:00Z` }, dobp: { value: String(p) } } : {});
+  const bindings = [];
+  for (const id of ids) {
+    const w = people[id]?.wd;
+    if (!w) continue;
+    bindings.push({
+      tmdb: { value: id },
+      item: { value: `http://www.wikidata.org/entity/Q${8000000 + Number(id)}` },
+      ...t(w.born, w.bornP),
+      ...(w.died ? { dod: { value: `${w.died}T00:00:00Z` }, dodp: { value: String(w.diedP ?? 11) } } : {}),
+      ...(w.article ? { article: { value: w.article } } : {}),
+      ...(w.imdb ? { imdb: { value: w.imdb } } : {}),
+      ...(w.image ? { image: { value: w.image } } : {}),
+    });
+  }
+  return { head: { vars: [] }, results: { bindings } };
+}
+
+createServer((req, res) => {
+  const url = new URL(req.url, `http://localhost:${PORT}`);
+  if (url.pathname === '/__calls') return send(res, 200, calls);
+  if (url.pathname === '/sparql' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      calls['/sparql'] = (calls['/sparql'] ?? 0) + 1;
+      send(res, 200, sparql(new URLSearchParams(body).get('query') ?? ''));
+    });
+    return;
+  }
+  if (url.pathname.startsWith('/3/')) {
+    if (url.searchParams.get('api_key') !== 'test-key') return send(res, 401, { status_message: 'Invalid API key' });
+    const path = url.pathname.slice(2);
+    calls[path] = (calls[path] ?? 0) + 1;
+    if (path === '/search/multi') {
+      const q = (url.searchParams.get('query') ?? '').toLowerCase();
+      const data = tmdb[path];
+      const results = data.results.filter((r) => (r.title ?? r.name).toLowerCase().includes(q) || q === 'all');
+      return send(res, 200, { ...data, results, total_results: results.length });
+    }
+    return tmdb[path] ? send(res, 200, tmdb[path]) : send(res, 404, { status_message: 'Not found' });
+  }
+  send(res, 404, { error: 'unknown mock route' });
+}).listen(PORT, () => console.log(`mock upstream on ${PORT}`));

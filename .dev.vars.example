@@ -1,0 +1,7 @@
+# Local secrets for `npm run dev` / `wrangler dev`.
+# Copy this file to .dev.vars (which git ignores) and fill in real values.
+# In production, set each one with: npx wrangler secret put <NAME>
+#
+# TMDB (search, titles, cast, photos). Free: themoviedb.org → Settings → API.
+# Either the "API Key" (v3) or the "API Read Access Token" (v4) works.
+TMDB_API_KEY=

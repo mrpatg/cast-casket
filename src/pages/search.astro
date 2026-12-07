@@ -1,0 +1,51 @@
+---
+import Layout from '../layouts/Layout.astro';
+import ErrorState from '../components/ErrorState.astro';
+import { load } from '../lib/page-load';
+import { search } from '../lib/titles';
+
+const q = Astro.url.searchParams.get('q')?.trim() ?? '';
+const page = Math.min(Math.max(Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1, 1), 500);
+if (!q) return Astro.redirect('/', 302);
+const result = await load(() => search(q, page));
+if (!result.ok) Astro.response.status = result.status;
+const more = (p: number) => `/search?q=${encodeURIComponent(q)}&page=${p}`;
+---
+
+<Layout title={`Search: ${q}`} query={q} noindex>
+  {result.ok ? (
+    <section class="pt-6">
+      <h1 class="font-display text-2xl">Results for “{q}”</h1>
+      {result.data.results.length ? (
+        <ul class="mt-4 grid gap-3 sm:grid-cols-2" data-results>
+          {result.data.results.map((r) => (
+            <li>
+              <a href={r.path} class="flex gap-3 rounded-2xl bg-surface p-3 shadow-soft ring-1 ring-line hover:ring-primary">
+                {r.poster ? <img src={r.poster} alt="" loading="lazy" width="64" height="96" class="h-24 w-16 shrink-0 rounded-lg object-cover" /> : <span class="h-24 w-16 shrink-0 rounded-lg bg-ink/10"></span>}
+                <span class="min-w-0">
+                  <span class="block font-semibold">{r.title}</span>
+                  <span class="mt-0.5 flex items-center gap-2 text-xs text-muted">
+                    <span class={`rounded-md px-1.5 py-0.5 font-semibold uppercase tracking-wide ${r.kind === 'tv' ? 'bg-primary-soft text-primary' : 'bg-ink/8 text-ink'}`}>{r.kind === 'tv' ? 'TV' : 'Movie'}</span>
+                    {r.year}
+                  </span>
+                  {r.overview && <span class="mt-1 line-clamp-2 block text-sm text-muted">{r.overview}</span>}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="mt-4 text-muted">No movies or shows matched. Check the spelling or try fewer words.</p>
+      )}
+      {result.data.totalPages > 1 && (
+        <nav class="mt-6 flex items-center justify-between text-sm" aria-label="More results">
+          {page > 1 ? <a class="font-semibold text-primary" href={more(page - 1)}>← Previous</a> : <span></span>}
+          <span class="text-muted">Page {page} of {result.data.totalPages}</span>
+          {page < result.data.totalPages ? <a class="font-semibold text-primary" href={more(page + 1)}>Next →</a> : <span></span>}
+        </nav>
+      )}
+    </section>
+  ) : (
+    <ErrorState title={result.title} message={result.message} />
+  )}
+</Layout>

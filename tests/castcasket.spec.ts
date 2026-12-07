@@ -1,0 +1,174 @@
+/**
+ * Walks through CastCasket against fake TMDB and Wikidata data
+ * (tests/fixtures/data.mjs): search, movie, show, season and episode pages,
+ * the alive/dead verdicts, the cast filter, the JSON API and the cache.
+ */
+import { expect, test } from '@playwright/test';
+
+const MOCK = `http://127.0.0.1:${process.env.MOCK_UPSTREAM_PORT ?? '8799'}`;
+
+test('health reports the database and TMDB key', async ({ request }) => {
+  const res = await request.get('/health');
+  expect(res.status()).toBe(200);
+  expect(await res.json()).toMatchObject({ status: 'ok', db: 'ok', migrated: true, tmdb: 'configured' });
+});
+
+test('search from the home page lists movies and shows, not people', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('still alive');
+  await page.locator('#q-main').fill('all');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await expect(page).toHaveURL(/\/search\?q=all/);
+  const results = page.locator('[data-results] li');
+  await expect(results).toHaveCount(2);
+  await expect(results.nth(0)).toContainText('Midnight Ferry');
+  await expect(results.nth(0)).toContainText('1958');
+  await expect(results.nth(1)).toContainText('Harbor Lights');
+  await expect(page.getByText('Somebody')).toHaveCount(0);
+});
+
+test('suggestions appear while typing', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#q-main').pressSequentially('harb');
+  const suggestion = page.locator('[data-search-list] a').first();
+  await expect(suggestion).toContainText('Harbor Lights');
+  await expect(suggestion).toContainText('TV show');
+  await suggestion.click();
+  await expect(page).toHaveURL(/\/tv\/9100-harbor-lights$/);
+});
+
+test('movie page: summary, verdict, cast statuses and links', async ({ page }) => {
+  const res = await page.goto('/movie/9001');
+  expect(res?.status()).toBe(200);
+  await expect(page).toHaveURL(/\/movie\/9001-midnight-ferry$/);
+  await expect(page.locator('[data-title]')).toHaveText('Midnight Ferry');
+  await expect(page.locator('[data-summary]')).toHaveText('Released in 1958 · 94 min · 12 cast members');
+  await expect(page.locator('[data-verdict]')).toHaveText('About half and half');
+  await expect(page.locator('[data-percent-dead]')).toHaveText('50%');
+  await expect(page.locator('[data-count-alive]')).toHaveText('5');
+  await expect(page.locator('[data-count-dead]')).toHaveText('5');
+  await expect(page.getByText('Top-billed 10')).toBeVisible();
+  await expect(page.getByText('More gone than here')).toBeVisible();
+  await expect(page.getByText('Most recent death')).toBeVisible();
+  await expect(page.locator('[data-stats]')).toContainText('Elsie Marchetti');
+
+  const ada = page.locator('[data-person="1"]');
+  await expect(ada).toHaveAttribute('data-status', 'dead');
+  await expect(ada).toContainText('Died May 3, 1990 at 70');
+  await expect(ada.getByRole('link', { name: 'Wikipedia' })).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Ada_Whitlock');
+  await expect(ada.getByRole('link', { name: 'IMDb' })).toHaveAttribute('href', 'https://www.imdb.com/name/nm9000001/');
+
+  // Year-only dates show as years with an approximate age.
+  await expect(page.locator('[data-person="2"]')).toContainText('Died 2001 at about 76');
+  await expect(page.locator('[data-person="3"]')).toHaveAttribute('data-status', 'alive');
+  // Born 1890 with no death record is unknown, not alive.
+  await expect(page.locator('[data-person="6"]')).toHaveAttribute('data-status', 'unknown');
+  // Not in Wikidata: TMDB's person record fills in.
+  const gus = page.locator('[data-person="7"]');
+  await expect(gus).toHaveAttribute('data-status', 'dead');
+  await expect(gus.getByRole('link', { name: 'IMDb' })).toHaveAttribute('href', 'https://www.imdb.com/name/nm9000007/');
+  await expect(page.locator('[data-person="8"]')).toHaveAttribute('data-status', 'unknown');
+
+  await expect(page.getByRole('link', { name: 'IMDb' }).first()).toHaveAttribute('href', 'https://www.imdb.com/title/tt9000001/');
+});
+
+test('cast filter shows only the chosen status', async ({ page }) => {
+  await page.goto('/movie/9001-midnight-ferry');
+  await page.getByRole('button', { name: /^Dead/ }).click();
+  await expect(page.locator('[data-status]:visible')).toHaveCount(5);
+  await expect(page.locator('[data-status="alive"]:visible')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Unknown/ }).click();
+  await expect(page.locator('[data-status]:visible')).toHaveCount(2);
+  await page.getByRole('button', { name: /^All/ }).click();
+  await expect(page.locator('[data-status]:visible')).toHaveCount(12);
+});
+
+test('show, season and episode pages', async ({ page }) => {
+  await page.goto('/tv/9100');
+  await expect(page).toHaveURL(/\/tv\/9100-harbor-lights$/);
+  await expect(page.locator('[data-summary]')).toHaveText('Ran 1975–1982 · 140 episodes · 2 seasons · 6 cast members');
+  await expect(page.locator('[data-verdict]')).toHaveText('Nearly everyone is still here');
+  await expect(page.locator('[data-percent-dead]')).toHaveText('17%');
+  await expect(page.locator('[data-person="3"]')).toContainText('140 eps');
+
+  await page.getByRole('link', { name: /Season 1/ }).click();
+  await expect(page).toHaveURL(/\/tv\/9100-harbor-lights\/season\/1$/);
+  await expect(page.locator('[data-title]')).toHaveText('Season 1');
+  await expect(page.locator('[data-summary]')).toHaveText('Aired in 1975 · 3 episodes · 3 cast members');
+
+  await page.getByRole('link', { name: /2\. The Storm/ }).click();
+  await expect(page).toHaveURL(/\/season\/1\/episode\/2$/);
+  await expect(page.locator('[data-title]')).toHaveText('S1 E2 · The Storm');
+  const otto = page.locator('[data-person="22"]');
+  await expect(otto).toContainText('Guest star');
+  await expect(otto).toHaveAttribute('data-status', 'dead');
+  // No TMDB photo: the Wikimedia Commons one is used.
+  await expect(otto.locator('img')).toHaveAttribute('src', /commons\.wikimedia\.org.*width=300/);
+  await expect(page.getByRole('link', { name: 'Season 1' })).toBeVisible();
+});
+
+test('unknown titles get a 404 page', async ({ page }) => {
+  const res = await page.goto('/movie/123456');
+  expect(res?.status()).toBe(404);
+  await expect(page.locator('[data-error]')).toContainText('Nothing here');
+  expect((await page.goto('/tv/not-a-number'))?.status()).toBe(404);
+});
+
+test('API: search, movie, show, season, episode', async ({ request }) => {
+  const index = await request.get('/api/v1');
+  expect((await index.json()).endpoints.movie).toBe('/api/v1/movie/{tmdbId}');
+
+  const noQuery = await request.get('/api/v1/search');
+  expect(noQuery.status()).toBe(400);
+
+  const search = await request.get('/api/v1/search?q=midnight');
+  expect(search.headers()['access-control-allow-origin']).toBe('*');
+  const s = await search.json();
+  expect(s.results).toEqual([expect.objectContaining({ kind: 'movie', id: 9001, title: 'Midnight Ferry', year: 1958, path: '/movie/9001-midnight-ferry' })]);
+
+  const movie = await (await request.get('/api/v1/movie/9001')).json();
+  expect(movie).toMatchObject({
+    kind: 'movie',
+    id: 9001,
+    released: '1958-04-02',
+    stats: { total: 12, alive: 5, dead: 5, unknown: 2, percentDead: 50, verdict: 'About half and half', tone: 'mixed' },
+    latestDeath: { id: 5, name: 'Elsie Marchetti', died: '2024-11-20', age: 94 },
+    links: { imdb: 'https://www.imdb.com/title/tt9000001/', wikipedia: 'https://www.wikidata.org/wiki/Special:GoToLinkedPage/enwiki/Q9000001' },
+  });
+  const ada = movie.cast.find((c: { id: number }) => c.id === 1);
+  expect(ada).toMatchObject({ status: 'dead', born: '1920-02-11', died: '1990-05-03', age: 70, character: 'Role 1', photo: { source: 'tmdb' } });
+
+  const tv = await (await request.get('/api/v1/tv/9100')).json();
+  expect(tv).toMatchObject({ kind: 'tv', years: { start: 1975, end: 1982, running: false }, episodeCount: 140, seasonCount: 2 });
+  expect(tv.seasons.map((x: { path: string }) => x.path)).toEqual(['/tv/9100-harbor-lights/season/1', '/tv/9100-harbor-lights/season/2']);
+
+  const season = await (await request.get('/api/v1/tv/9100/season/1')).json();
+  expect(season).toMatchObject({ kind: 'season', seasonNumber: 1, show: { id: 9100, title: 'Harbor Lights' } });
+  expect(season.episodes).toHaveLength(3);
+
+  const episode = await (await request.get('/api/v1/tv/9100/season/1/episode/2')).json();
+  expect(episode).toMatchObject({ kind: 'episode', seasonNumber: 1, episodeNumber: 2, stats: { total: 3 } });
+  expect(episode.cast.find((c: { id: number }) => c.id === 22)).toMatchObject({ guest: true, photo: { source: 'wikimedia' } });
+
+  const missing = await request.get('/api/v1/movie/123456');
+  expect(missing.status()).toBe(404);
+  expect(await missing.json()).toEqual({ error: 'Not found on TMDB.' });
+});
+
+test('lookups are cached in D1', async ({ request }) => {
+  await request.get('/api/v1/movie/9001');
+  await request.get('/movie/9001-midnight-ferry');
+  const calls = await (await request.get(`${MOCK}/__calls`)).json();
+  expect(calls['/movie/9001']).toBe(1);
+  expect(calls['/person/7']).toBe(1);
+});
+
+test('works at 375px wide in dark mode', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  for (const path of ['/', '/search?q=all', '/movie/9001-midnight-ferry', '/tv/9100-harbor-lights/season/1']) {
+    await page.goto(path);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, path).toBeLessThanOrEqual(0);
+  }
+});

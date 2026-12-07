@@ -1,8 +1,29 @@
-# Node.js related files
-node_modules/
-package-lock.json
+# build output
+dist/
+.astro/
 
-# OS generated files
+# dependencies
+node_modules/
+
+# logs
+npm-debug.log*
+*.log
+
+# local secrets — never commit these (use .dev.vars.example as the template)
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+
+# Wrangler local state (local D1 database, caches)
+.wrangler/
+
+# OS / editor
 .DS_Store
-.Trashes
-Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+test-results/
+playwright-report/

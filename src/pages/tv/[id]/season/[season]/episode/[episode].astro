@@ -1,0 +1,18 @@
+---
+import TitleRoute from '../../../../../../components/TitleRoute.astro';
+import { parseId } from '../../../../../../lib/http';
+import { load, type Loaded } from '../../../../../../lib/page-load';
+import { episodePage, type TitlePage } from '../../../../../../lib/titles';
+
+const id = parseId(Astro.params.id);
+const season = Astro.params.season === '0' ? 0 : parseId(Astro.params.season);
+const episode = parseId(Astro.params.episode);
+const result: Loaded<TitlePage> =
+  id && season !== null && episode
+    ? await load(() => episodePage(id, season, episode))
+    : { ok: false, status: 404, title: 'Nothing here', message: "That isn't an episode we know." };
+if (result.ok && decodeURI(Astro.url.pathname) !== result.data.path) return Astro.redirect(result.data.path, 301);
+if (!result.ok) Astro.response.status = result.status;
+---
+
+<TitleRoute result={result} />

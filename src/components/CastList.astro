@@ -1,0 +1,56 @@
+---
+/** Cast grid with All / Alive / Dead / Unknown filters (CSS-only filtering; all shown without JavaScript). */
+import type { TitlePage } from '../lib/titles';
+import CastCard from './CastCard.astro';
+interface Props {
+  page: TitlePage;
+}
+const { page } = Astro.props;
+const { stats } = page;
+const tabs = [
+  { value: 'all', label: 'All', count: stats.total },
+  { value: 'alive', label: 'Alive', count: stats.alive },
+  { value: 'dead', label: 'Dead', count: stats.dead },
+  { value: 'unknown', label: 'Unknown', count: stats.unknown },
+].filter((t) => t.value === 'all' || t.count > 0);
+---
+
+<section class="mt-8" data-cast data-filter="all" aria-labelledby="cast-heading">
+  <div class="flex flex-wrap items-end justify-between gap-3">
+    <h2 id="cast-heading" class="font-display text-xl">
+      Cast
+      {page.castTotal > page.cast.length && <span class="text-sm font-normal text-muted"> · top {page.cast.length} of {page.castTotal}</span>}
+    </h2>
+    <div class="flex gap-1 rounded-xl bg-ink/5 p-1 ring-1 ring-line" role="group" aria-label="Filter the cast">
+      {tabs.map((t) => (
+        <button
+          type="button"
+          data-filter-button={t.value}
+          aria-pressed={t.value === 'all' ? 'true' : 'false'}
+          class="rounded-lg px-2.5 py-1 text-sm text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-soft"
+        >
+          {t.label} <span class="text-xs">{t.count}</span>
+        </button>
+      ))}
+    </div>
+  </div>
+  {page.cast.length ? (
+    <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {page.cast.map((p) => <CastCard person={p} />)}
+    </ul>
+  ) : (
+    <p class="mt-4 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line">TMDB has no cast listed for this yet.</p>
+  )}
+</section>
+
+<script>
+  for (const section of document.querySelectorAll<HTMLElement>('[data-cast]')) {
+    const buttons = section.querySelectorAll<HTMLButtonElement>('[data-filter-button]');
+    for (const b of buttons) {
+      b.addEventListener('click', () => {
+        section.dataset.filter = b.dataset.filterButton;
+        for (const other of buttons) other.setAttribute('aria-pressed', String(other === b));
+      });
+    }
+  }
+</script>

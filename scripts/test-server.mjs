@@ -1,0 +1,26 @@
+/**
+ * Starts the built site on a throwaway local database for the regression
+ * tests (see playwright.config.ts), pointed at the fake TMDB and Wikidata in
+ * scripts/mock-upstream.mjs instead of the real ones.
+ */
+import { execSync, spawn } from 'node:child_process';
+import { rmSync } from 'node:fs';
+
+const STATE = '.wrangler/test-state';
+const PORT = process.env.TEST_PORT ?? '8788';
+const MOCK = `http://127.0.0.1:${process.env.MOCK_UPSTREAM_PORT ?? '8799'}`;
+
+rmSync(STATE, { recursive: true, force: true });
+execSync(`npx wrangler d1 migrations apply DB --local --persist-to ${STATE}`, { stdio: 'inherit' });
+
+const vars = {
+  TMDB_API_KEY: 'test-key',
+  TMDB_BASE_URL: `${MOCK}/3`,
+  WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
+};
+const args = ['wrangler', 'dev', '--port', PORT, '--persist-to', STATE, '--log-level', 'warn'];
+for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${v}`);
+
+const child = spawn('npx', args, { stdio: 'inherit' });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => child.kill(sig));
+child.on('exit', (code) => process.exit(code ?? 0));

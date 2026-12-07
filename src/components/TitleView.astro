@@ -1,0 +1,109 @@
+---
+/** Everything on a movie, show, season or episode page. */
+import type { TitlePage } from '../lib/titles';
+import { formatDate } from '../lib/format';
+import StatsPanel from './StatsPanel.astro';
+import CastList from './CastList.astro';
+interface Props {
+  page: TitlePage;
+}
+const { page } = Astro.props;
+const kindLabel = { movie: 'Movie', tv: 'TV show', season: 'Season', episode: 'Episode' }[page.kind];
+const links = [
+  { label: 'Wikipedia', href: page.links.wikipedia },
+  { label: 'IMDb', href: page.links.imdb },
+  { label: 'TMDB', href: page.links.tmdb },
+].filter((l) => l.href);
+---
+
+<div class="relative -mx-4 overflow-hidden">
+  {page.backdrop && (
+    <div class="absolute inset-0 -z-10" aria-hidden="true">
+      <img src={page.backdrop} alt="" class="h-full w-full object-cover opacity-20 blur-sm" />
+      <div class="absolute inset-0 bg-gradient-to-b from-canvas/40 to-canvas"></div>
+    </div>
+  )}
+  <div class="flex gap-4 px-4 pt-6 sm:gap-5">
+    {page.poster && <img src={page.poster} alt={`${page.title} poster`} width="160" height="240" class="h-36 w-24 shrink-0 self-start rounded-2xl bg-ink/10 object-cover shadow-lift sm:h-60 sm:w-40" />}
+    <div class="min-w-0 flex-1">
+      <nav class="text-sm text-muted" aria-label="Breadcrumb">
+        {page.show ? (
+          <>
+            <a class="hover:text-ink hover:underline" href={page.show.path}>{page.show.title}</a>
+            {page.kind === 'episode' && page.seasonNumber !== null && (
+              <>
+                <span aria-hidden="true"> / </span>
+                <a class="hover:text-ink hover:underline" href={`${page.show.path}/season/${page.seasonNumber}`}>Season {page.seasonNumber}</a>
+              </>
+            )}
+          </>
+        ) : (
+          <span>{kindLabel}</span>
+        )}
+      </nav>
+      <h1 class="font-display text-2xl sm:text-4xl" data-title>{page.subtitle ?? page.title}</h1>
+      {page.subtitle && <p class="text-lg text-muted">{page.title}</p>}
+      <p class="mt-2 font-semibold" data-summary>{page.summary}</p>
+      {page.genres.length > 0 && <p class="mt-1 text-sm text-muted">{page.genres.join(', ')}</p>}
+      {page.overview && <p class="mt-3 max-w-prose text-sm leading-relaxed">{page.overview}</p>}
+      {links.length > 0 && (
+        <p class="mt-3 flex flex-wrap gap-2">
+          {links.map((l) => (
+            <a href={l.href} target="_blank" rel="noopener" class="rounded-lg bg-surface px-2.5 py-1 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft">{l.label}</a>
+          ))}
+        </p>
+      )}
+    </div>
+  </div>
+</div>
+
+{page.warnings.length > 0 && (
+  <div class="mt-5 rounded-2xl bg-warning/10 p-3 text-sm text-warning ring-1 ring-warning/30" role="status">
+    {page.warnings.map((w) => <p>{w}</p>)}
+  </div>
+)}
+
+<div class="mt-6">
+  <StatsPanel page={page} />
+</div>
+
+{page.seasons.length > 0 && (
+  <section class="mt-8" aria-labelledby="seasons-heading">
+    <h2 id="seasons-heading" class="font-display text-xl">Seasons</h2>
+    <p class="text-sm text-muted">Pick a season to see who was in it, then an episode for its guest stars.</p>
+    <ul class="mt-3 flex flex-wrap gap-2">
+      {page.seasons.map((s) => (
+        <li>
+          <a
+            href={s.path}
+            aria-current={page.seasonNumber === s.number ? 'page' : undefined}
+            class="block rounded-lg bg-surface px-3 py-1.5 text-sm ring-1 ring-line hover:bg-primary-soft aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground"
+          >
+            {s.name} <span class="text-xs opacity-70">{s.episodeCount} ep</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+)}
+
+{page.episodes.length > 0 && (
+  <section class="mt-8" aria-labelledby="episodes-heading">
+    <h2 id="episodes-heading" class="font-display text-xl">Episodes</h2>
+    <ol class="mt-3 grid gap-2 sm:grid-cols-2">
+      {page.episodes.map((e) => (
+        <li>
+          <a href={e.path} class="flex items-center gap-3 rounded-2xl bg-surface p-2 ring-1 ring-line hover:bg-primary-soft">
+            {e.still ? <img src={e.still} alt="" loading="lazy" class="h-12 w-20 shrink-0 rounded-lg object-cover" /> : <span class="h-12 w-20 shrink-0 rounded-lg bg-ink/10"></span>}
+            <span class="min-w-0">
+              <span class="block truncate text-sm font-semibold">{e.number}. {e.name}</span>
+              {e.airDate && <span class="block text-xs text-muted">{formatDate(e.airDate)}</span>}
+            </span>
+          </a>
+        </li>
+      ))}
+    </ol>
+  </section>
+)}
+
+<CastList page={page} />

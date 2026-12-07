@@ -1,0 +1,40 @@
+import { defineMiddleware } from 'astro:middleware';
+import { env } from 'cloudflare:workers';
+import { canonicalRedirect } from './lib/canonical';
+import { LIMITED_PREFIXES, overLimit } from './lib/rate-limit';
+import { apiError } from './lib/api';
+
+/**
+ * Every request: redirect other custom domains to PRIMARY_HOST, limit
+ * lookups per IP, and add standard security headers.
+ */
+function secure(response: Response, url: URL): Response {
+  try {
+    const h = response.headers;
+    h.set('x-content-type-options', 'nosniff');
+    h.set('referrer-policy', 'strict-origin-when-cross-origin');
+    h.set('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    if (!url.pathname.startsWith('/api/')) {
+      h.set('x-frame-options', 'DENY');
+      h.set('content-security-policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
+    }
+    if (url.protocol === 'https:') h.set('strict-transport-security', 'max-age=31536000; includeSubDomains');
+  } catch {
+    // Some responses have read-only headers; they're served as they are.
+  }
+  return response;
+}
+
+export const onRequest = defineMiddleware(async (context, next) => {
+  const { url, request } = context;
+  const canonical = canonicalRedirect(url, request.method, String(env.PRIMARY_HOST ?? ''), String(env.SITE_HOSTS ?? '').split(','));
+  if (canonical) return context.redirect(canonical, 301);
+
+  if (request.method === 'GET' && LIMITED_PREFIXES.some((p) => url.pathname.startsWith(p)) && (await overLimit(request))) {
+    const response = url.pathname.startsWith('/api/')
+      ? apiError('Too many lookups. Please wait a minute and try again.', 429)
+      : new Response('Too many lookups. Please wait a minute and try again.', { status: 429, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '60' } });
+    return secure(response, url);
+  }
+  return secure(await next(), url);
+});
