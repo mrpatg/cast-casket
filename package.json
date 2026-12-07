@@ -27,6 +27,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@playwright/test": "^1.63.0",
+    "@types/node": "^24.19.4",
     "drizzle-kit": "^0.31.11",
     "typescript": "^5.9.3",
     "wrangler": "^4.167.0"
