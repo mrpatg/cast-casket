@@ -24,11 +24,16 @@ src/
   lib/people.ts         # person records: D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
   lib/titles.ts         # search(), moviePage(), tvPage(), seasonPage(), episodePage(): THE API CONTRACT (TitlePage, CastMember, CastStats)
   lib/cache.ts          # D1 key/value cache with expiry (table `cache`); never throws
+  lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries, sitemap
+  lib/refresh.ts        # scheduled job: adds popular titles (TMDB trending/top rated), re-checks stale ones
+  lib/seo.ts            # <title>, answer sentence (meta description), schema.org JSON-LD
+  worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
   lib/rate-limit.ts     # per-IP limit via the LOOKUP_LIMITER binding
   middleware.ts         # canonical host redirect, rate limit, security headers
   pages/api/v1/…        # JSON endpoints (docs/api.md)
   pages/movie, pages/tv # web pages; /movie/603 redirects to /movie/603-the-matrix
+  pages/lists           # /lists and /lists/{recent-losses,recent-deaths,most-gone,still-here}; sitemap.xml.ts
   components/           # TitleView, StatsPanel, CastList, CastCard, SearchBox (live suggestions), …
 ```
 
@@ -41,6 +46,15 @@ src/
   don't add per-person calls without a cap.
 - **Caching.** TMDB responses and person records live in D1 with TTLs from
   `site.cache` (dead people 30 days, living 1 day). Never cache failures.
+- **Saved titles and lists.** `moviePage()`/`tvPage()` save the page with
+  `waitUntil(saveTitle())` (at most hourly per title). The cron job
+  (`*/10 * * * *`) adds one popular unsaved title and re-checks one stale
+  one per run (`site.refresh`), staying inside the subrequest limit. Lists,
+  the home page sections and the sitemap read only D1, never TMDB. Every
+  list is also at `/api/v1/lists/{name}`.
+- **SEO.** Title pages use `seoTitle()`, `answer()` (also shown on the page
+  with the checked date) and `jsonLd()`. Only day-precision dates go in
+  JSON-LD. New public pages go in `sitemap.xml.ts`.
 - **API stability.** The Android app depends on `src/lib/titles.ts` shapes.
   Add fields freely; renaming or removing one needs `/api/v2`. Update
   `docs/api.md` with any change.
@@ -55,7 +69,8 @@ src/
 - **Tests** (`tests/castcasket.spec.ts`): `npm test` builds, starts the site on
   an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
   `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,
-  caching and 375px dark mode. Add a test for every feature. In a sandbox
+  caching, lists, sitemap, JSON-LD, the cron job
+  (`GET /cdn-cgi/handler/scheduled`) and 375px dark mode. Add a test for every feature. In a sandbox
   with its own Chrome, set `PW_CHROMIUM_PATH`.
 - Every schema change gets a migration (`npm run db:generate`).
 - Run `npm run check` before committing.

@@ -1,0 +1,42 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import TitleTile from '../../components/TitleTile.astro';
+import DeathRow from '../../components/DeathRow.astro';
+import ErrorState from '../../components/ErrorState.astro';
+import { LISTS, isListName, list, type ListDeath, type ListTitle } from '../../lib/lists';
+
+const name = Astro.params.name;
+if (!isListName(name)) {
+  Astro.response.status = 404;
+}
+const meta = isListName(name) ? LISTS[name] : null;
+let items: ListTitle[] | ListDeath[] = [];
+try {
+  if (isListName(name)) items = await list(name, name === 'recent-deaths' ? 60 : 50);
+} catch (err) {
+  console.error('list failed', name, err);
+}
+const others = Object.entries(LISTS).filter(([k]) => k !== name);
+---
+
+<Layout title={meta?.heading ?? 'Not found'} description={meta?.description} noindex={!meta}>
+  {meta ? (
+    <section class="pt-8">
+      <p class="text-sm font-semibold uppercase tracking-widest text-primary"><a href="/lists" class="hover:underline">Lists</a></p>
+      <h1 class="mt-1 font-display text-3xl">{meta.heading}</h1>
+      <p class="mt-2 max-w-prose text-muted">{meta.description} Updated as titles are looked up and re-checked every few days.</p>
+      {items.length === 0 ? (
+        <p class="mt-6 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line">Nothing here yet. It fills in as titles are looked up.</p>
+      ) : name === 'recent-deaths' ? (
+        <ul class="mt-6 grid gap-3 sm:grid-cols-2" data-list>{(items as ListDeath[]).map((p) => <DeathRow person={p} />)}</ul>
+      ) : (
+        <ol class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-list>{(items as ListTitle[]).map((t, i) => <TitleTile item={t} rank={i + 1} />)}</ol>
+      )}
+      <nav class="mt-10 flex flex-wrap gap-2 text-sm" aria-label="Other lists">
+        {others.map(([k, v]) => <a href={`/lists/${k}`} class="rounded-lg bg-surface px-3 py-1.5 ring-1 ring-line hover:bg-primary-soft">{v.short}</a>)}
+      </nav>
+    </section>
+  ) : (
+    <ErrorState title="Nothing here" message="That list doesn't exist." />
+  )}
+</Layout>

@@ -1,6 +1,8 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "castcasket",
+  // Astro plus the scheduled refresh (src/worker.ts).
+  "main": "./src/worker.ts",
   "compatibility_date": "2026-11-01",
   "compatibility_flags": ["nodejs_compat"],
   "observability": {
@@ -26,6 +28,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Every 10 minutes: look up one new popular title and re-check one stale one (src/lib/refresh.ts).
+  "triggers": { "crons": ["*/10 * * * *"] },
   // Per-IP limit on lookups, so nobody can burn through the TMDB quota (src/lib/rate-limit.ts).
   "ratelimits": [
     {

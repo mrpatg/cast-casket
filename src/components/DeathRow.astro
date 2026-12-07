@@ -1,0 +1,31 @@
+---
+/** A person who died recently, with the titles they were in. */
+import type { ListDeath } from '../lib/lists';
+import { formatDate } from '../lib/format';
+interface Props {
+  person: ListDeath;
+}
+const { person: p } = Astro.props;
+---
+
+<li class="flex gap-3 rounded-2xl border-l-4 border-l-dead bg-surface p-3 shadow-soft ring-1 ring-line" data-death={p.id}>
+  {p.photo ? <img src={p.photo} alt="" loading="lazy" width="56" height="84" class="h-20 w-14 shrink-0 rounded-lg bg-ink/10 object-cover grayscale-[85%]" /> : <span class="h-20 w-14 shrink-0 rounded-lg bg-ink/10"></span>}
+  <div class="min-w-0">
+    <p class="font-semibold">
+      <span class="text-dead" aria-hidden="true">† </span>
+      {p.wikipedia ? <a class="hover:underline" href={p.wikipedia} target="_blank" rel="noopener">{p.name}</a> : p.name}
+    </p>
+    <p class="text-sm">Died {formatDate(p.died, p.diedPrecision)}{p.age !== null && `, aged ${p.age}`}</p>
+    {p.titles.length > 0 && (
+      <p class="mt-1 text-sm text-muted">
+        {p.titles.map((t, i) => (
+          <>
+            {i > 0 && ', '}
+            <a class="font-semibold text-primary hover:underline" href={t.path}>{t.title}</a>
+            {t.character && <span> as {t.character}</span>}
+          </>
+        ))}
+      </p>
+    )}
+  </div>
+</li>

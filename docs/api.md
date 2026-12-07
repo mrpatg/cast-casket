@@ -17,6 +17,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /tv/{id}` | `TitlePage` with `kind: "tv"`: whole-series cast (top 150 by episodes), `seasons` |
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
+| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone` or `still-here` (items are `ListTitle`), or `recent-deaths` (items are `ListDeath`). See `src/lib/lists.ts` |
 
 ## Example
 
@@ -56,7 +57,8 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
   "castTotal": 58,
   "seasons": [],
   "episodes": [],
-  "warnings": []
+  "warnings": [],
+  "checkedAt": "2026-12-07T22:30:00.000Z"
 }
 ```
 

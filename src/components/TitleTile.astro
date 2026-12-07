@@ -1,0 +1,30 @@
+---
+/** A saved title in a list: poster, years, alive/dead bar and the latest death. */
+import type { ListTitle } from '../lib/lists';
+import { statsFor } from '../lib/titles';
+import { formatDate } from '../lib/format';
+import StatusBar from './StatusBar.astro';
+interface Props {
+  item: ListTitle;
+  rank?: number;
+}
+const { item, rank } = Astro.props;
+const stats = { ...statsFor([]), total: item.castTotal, alive: item.alive, dead: item.dead, unknown: item.unknown };
+const years = item.kind === 'tv' && item.year ? `${item.year}–${item.endYear ?? 'now'}` : item.year ?? '';
+---
+
+<li>
+  <a href={item.path} class="flex h-full gap-3 rounded-2xl bg-surface p-3 shadow-soft ring-1 ring-line hover:ring-primary" data-list-title={`${item.kind}:${item.id}`}>
+    {item.poster ? <img src={item.poster} alt="" loading="lazy" width="64" height="96" class="h-24 w-16 shrink-0 rounded-lg bg-ink/10 object-cover" /> : <span class="h-24 w-16 shrink-0 rounded-lg bg-ink/10"></span>}
+    <span class="flex min-w-0 flex-1 flex-col">
+      <span class="font-semibold leading-snug">{rank && <span class="text-muted">{rank}. </span>}{item.title}</span>
+      <span class="text-xs text-muted">{item.kind === 'tv' ? 'TV' : 'Movie'}{years && ` · ${years}`}</span>
+      <StatusBar stats={stats} class="mt-2 h-2" />
+      <span class="mt-1 text-xs">
+        {item.percentDead !== null ? <strong>{item.percentDead}% gone</strong> : 'No records yet'}
+        <span class="text-muted"> · {item.alive} alive, {item.dead} dead</span>
+      </span>
+      {item.latestDeath && <span class="mt-1 truncate text-xs text-muted">Latest: {item.latestDeath.name}, {formatDate(item.latestDeath.died)}</span>}
+    </span>
+  </a>
+</li>

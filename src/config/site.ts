@@ -43,6 +43,15 @@ export const site = {
   maxSeriesCast: 150,
   /** Cast members missing from Wikidata are looked up one by one on TMDB, up to this many per title. */
   maxPersonFallbacks: 15,
+  /** Scheduled refresh (src/worker.ts, cron in wrangler.jsonc): titles per run. */
+  refresh: {
+    newPerRun: 1,
+    stalePerRun: 1,
+    /** Re-check a saved title after this many seconds. */
+    staleAfter: 60 * 60 * 24 * 3,
+  },
+  /** Public site address, for the sitemap and structured data. */
+  url: 'https://castcasket.com',
   /** Cloudflare Web Analytics token (cookie-free). Empty to leave it off. */
   analyticsToken: '',
 };
