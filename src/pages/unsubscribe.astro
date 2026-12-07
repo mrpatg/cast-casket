@@ -1,0 +1,37 @@
+---
+/** From an alert email: a button that turns death alerts off (a POST, so link scanners can't do it by accident). */
+import Layout from '../layouts/Layout.astro';
+const token = Astro.url.searchParams.get('token') ?? '';
+---
+
+<Layout title="Stop death alerts" noindex>
+  <div class="mx-auto mt-12 max-w-sm rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line">
+    <h1 class="font-display text-2xl">Stop death alerts?</h1>
+    <p class="mt-2 text-sm text-muted">You won't get any more emails when someone you follow dies. You can turn them back on from your account.</p>
+    <button type="button" class="mt-5 w-full rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground hover:opacity-90" data-unsubscribe={token}>Turn off alerts</button>
+    <p class="mt-4 hidden rounded-2xl p-3 text-sm" data-result role="status"></p>
+  </div>
+</Layout>
+
+<script>
+  const button = document.querySelector<HTMLButtonElement>('[data-unsubscribe]')!;
+  const result = document.querySelector<HTMLElement>('[data-result]')!;
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    const res = await fetch('/api/v1/alerts/unsubscribe', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: button.dataset.unsubscribe }),
+    }).catch(() => null);
+    result.classList.remove('hidden');
+    if (res?.ok) {
+      result.className = 'mt-4 rounded-2xl bg-alive/10 p-3 text-sm';
+      result.textContent = 'Done. Death alerts are off.';
+      button.classList.add('hidden');
+    } else {
+      result.className = 'mt-4 rounded-2xl bg-danger/10 p-3 text-sm text-danger';
+      result.textContent = "That link didn't work. Sign in and turn alerts off from your account.";
+      button.disabled = false;
+    }
+  });
+</script>

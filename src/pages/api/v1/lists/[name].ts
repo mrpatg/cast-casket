@@ -3,7 +3,7 @@ import { apiError, options, respond } from '../../../../lib/api';
 import { LISTS, isListName, list } from '../../../../lib/lists';
 
 /**
- * GET /api/v1/lists/{name}?limit=30 — recent-losses, recent-deaths, most-gone or still-here.
+ * GET /api/v1/lists/{name}?limit=30 — recent-losses, recent-deaths, most-gone, last-one-standing or still-here.
  * Titles come back as ListTitle, recent-deaths as ListDeath (src/lib/lists.ts).
  */
 export const GET: APIRoute = ({ params, url }) => {

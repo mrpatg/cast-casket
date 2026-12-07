@@ -32,6 +32,10 @@ src/
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
   lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList()
   lib/person.ts         # person search and person pages (/person/{id}, "Is X still alive?")
+  lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
+  lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
+  lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
+  lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
@@ -39,7 +43,7 @@ src/
   middleware.ts         # canonical host redirect, rate limit, security headers
   pages/api/v1/…        # JSON endpoints (docs/api.md)
   pages/movie, pages/tv # web pages; /movie/603 redirects to /movie/603-the-matrix
-  pages/lists           # /lists and /lists/{recent-losses,recent-deaths,most-gone,still-here}; sitemap.xml.ts
+  pages/lists           # /lists and /lists/{recent-losses,recent-deaths,most-gone,last-one-standing,still-here}; sitemap.xml.ts
   components/           # TitleView, StatsPanel, CastList, CastCard, SearchBox (live suggestions), …
 ```
 
@@ -61,6 +65,21 @@ src/
 - **SEO.** Title pages use `seoTitle()`, `answer()` (also shown on the page
   with the checked date) and `jsonLd()`. Only day-precision dates go in
   JSON-LD. New public pages go in `sitemap.xml.ts`.
+- **Email.** `sendEmail()` never throws and skips without `RESEND_API_KEY`.
+  Sign-up sends the welcome email, which is also the email confirmation;
+  death alerts need a confirmed address. Password reset links go to
+  `/reset-password?token=…`. Requests that send email have their own
+  limiter (`EMAIL_LIMITER`, 5/min per IP; `EMAIL_PATHS` in `rate-limit.ts`).
+- **Death alerts** (`lib/alerts.ts`) run after the refresh in each cron run,
+  capped by `site.alerts` (people checked, emails sent). Only deaths within
+  `recentDays` and not from before the user opted in; `alert_sent` makes
+  sure nobody hears twice. Every alert has a one-click unsubscribe link.
+- **Last one standing.** `lastSurvivor` on a title: exactly one alive and at
+  least two dead (whole cast, else top-billed 10). Saved on `title` for the
+  `last-one-standing` list.
+- **Share images.** Hand-laid-out SVG + resvg, no satori (newer satori
+  compiles wasm at runtime, which Workers forbid). Fonts are TTF in
+  `src/assets/og` imported as `.bin`; wasm is imported with `?module`.
 - **Accounts are API first.** Every account feature is a `/api/v1/me/*`
   endpoint (docs/api.md); web pages call the same endpoints from the
   browser. `withUser()` in `lib/api.ts` checks the session (cookie or
@@ -75,11 +94,12 @@ src/
   No raw Tailwind colors (they break dark mode). Light/dark follows the
   device unless picked with `ThemeSwitch` (cookie, `/theme`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
-- **Secrets.** `TMDB_API_KEY` and `BETTER_AUTH_SECRET`: `.dev.vars` locally,
+- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET` and `RESEND_API_KEY`: `.dev.vars` locally,
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
-  `TMDB_BASE_URL` and `WIKIDATA_SPARQL_URL` exist only so tests can point at fakes.
-- **Tests** (`tests/castcasket.spec.ts`): `npm test` builds, starts the site on
+  Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,
+  `WIKIDATA_SPARQL_URL` and `RESEND_BASE_URL` exist only so tests can point at fakes.
+- **Tests** (`tests/*.spec.ts`; the fake also takes Resend emails, read back at `/__emails`): `npm test` builds, starts the site on
   an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
   `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,
   caching, lists, sitemap, JSON-LD, the cron job
@@ -100,7 +120,5 @@ src/
 
 ## Ideas
 
-- [ ] Password reset by email (needs an email sender such as Resend)
 - [ ] Google sign-in for the app
-- [ ] "Last surviving cast member" callouts
 - [ ] Android app on top of `/api/v1`

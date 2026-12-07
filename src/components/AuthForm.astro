@@ -19,6 +19,7 @@ const field = 'mt-1 w-full rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focu
     )}
     <label class="text-sm font-semibold">Email<input name="email" type="email" required autocomplete="email" class={field} /></label>
     <label class="text-sm font-semibold">Password<input name="password" type="password" required minlength="8" autocomplete={mode === 'signin' ? 'current-password' : 'new-password'} class={field} /></label>
+    {mode === 'signin' && <a class="-mt-1 justify-self-end text-sm text-primary hover:underline" href="/forgot-password">Forgot password?</a>}
     <p class="hidden rounded-2xl bg-danger/10 p-2 text-sm text-danger" data-auth-error role="alert"></p>
     <button class="rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground hover:opacity-90">{mode === 'signin' ? 'Sign in' : 'Create account'}</button>
   </form>

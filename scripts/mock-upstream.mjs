@@ -3,13 +3,15 @@
  * Fake TMDB and Wikidata for the regression tests (tests/fixtures/data.mjs).
  * TMDB: GET /3/<path>, needs api_key=test-key. Wikidata: POST /sparql.
  * GET /__calls lists how many times each TMDB path was requested, so tests
- * can check the D1 cache.
+ * can check the D1 cache. Resend: POST /emails (needs key re_test) stores the
+ * email; GET /__emails lists them, newest last.
  */
 import { createServer } from 'node:http';
 import { people, searchPeople, tmdb } from '../tests/fixtures/data.mjs';
 
 const PORT = Number(process.env.MOCK_UPSTREAM_PORT ?? 8799);
 const calls = {};
+const emails = [];
 
 const send = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -39,6 +41,18 @@ function sparql(query) {
 createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   if (url.pathname === '/__calls') return send(res, 200, calls);
+  if (url.pathname === '/__emails') return send(res, 200, emails);
+  if (url.pathname === '/emails' && req.method === 'POST') {
+    if (req.headers.authorization !== 'Bearer re_test') return send(res, 401, { message: 'Invalid API key' });
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const email = { id: `email_${emails.length + 1}`, ...JSON.parse(body) };
+      emails.push(email);
+      send(res, 200, { id: email.id });
+    });
+    return;
+  }
   if (url.pathname === '/sparql' && req.method === 'POST') {
     let body = '';
     req.on('data', (c) => (body += c));

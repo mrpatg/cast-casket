@@ -17,7 +17,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /tv/{id}` | `TitlePage` with `kind: "tv"`: whole-series cast (top 150 by episodes), `seasons` |
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
-| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone` or `still-here` (items are `ListTitle`), or `recent-deaths` (items are `ListDeath`). See `src/lib/lists.ts` |
+| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`). See `src/lib/lists.ts` |
 
 ## Example
 
@@ -35,6 +35,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
   "stats": { "total": 58, "alive": 9, "dead": 45, "unknown": 4, "percentDead": 83, "verdict": "Mostly gone", "tone": "dead" },
   "mainCastStats": { "total": 10, "…": "…" },
   "latestDeath": { "id": 3085, "name": "…", "died": "2025-…", "age": 89 },
+  "lastSurvivor": null,
   "cast": [
     {
       "id": 3084,
@@ -84,6 +85,11 @@ but is not endorsed or certified by TMDB."
 | --- | --- |
 | `GET /people/search?q={query}` | `{ query, results: [{ id, name, photo, knownFor, path }] }` |
 | `GET /person/{id}` | `PersonPage`: status, dates, photo, links, `knownFor` (top 24 credits). See `src/lib/person.ts` |
+| `GET /status` | `{ status: "ok" \| "degraded" \| "down", version, services: [{ name, ok, detail }], lastCronRun, counts }` (same as `/status`) |
+
+**Last one standing.** `TitlePage.lastSurvivor` is `{ id, name, character, age, scope }` when exactly one cast member is alive and at least two have died: `scope` is `"cast"` for the whole cast on record, `"main"` for the top-billed 10. Otherwise `null`.
+
+**Share images.** `https://castcasket.com/og/{movie|tv|person}/{id}.png` and `/og/picks/{id}.png` are 1200×630 PNG cards (verdict, alive/dead bar, photo), cached for a day. Pages use them for `og:image`; the app can use them for its share sheet.
 
 ## Accounts (for the app)
 
@@ -92,6 +98,10 @@ Accounts use [Better Auth](https://www.better-auth.com/) at `/api/auth/*`, with 
 1. **Sign up:** `POST /api/auth/sign-up/email` with `{ "name", "email", "password" }`. **Sign in:** `POST /api/auth/sign-in/email` with `{ "email", "password" }`.
 2. Read the **`set-auth-token`** response header, then send `Authorization: Bearer <token>` on every request. Sessions last 60 days.
 3. **Sign out:** `POST /api/auth/sign-out`. **Current session:** `GET /api/auth/get-session`.
+4. **Confirm email:** sign-up sends a welcome email with a confirmation link (it opens the site and lands on `/account`). `GET /me` shows `user.emailVerified`. Send it again with `POST /api/auth/send-verification-email` `{ "email", "callbackURL": "/account?verified=1" }`.
+5. **Forgot password:** `POST /api/auth/request-password-reset` with `{ "email", "redirectTo": "/reset-password" }`. The answer is the same whether or not the account exists; the email links to `https://castcasket.com/reset-password?token=…` (works once, for 2 hours). The app can also set it directly: `POST /api/auth/reset-password` with `{ "token", "newPassword" }`. A reset signs out every session.
+
+Requests that send email are limited to 5 a minute per IP (`429`). Without `RESEND_API_KEY` on the server no email is sent: `GET /me/alerts` then has `emailEnabled: false`.
 
 Everything under `/me` needs a session (`401` without one). Changes must send `content-type: application/json` (`415` otherwise). A list that isn't yours answers `404`.
 
@@ -108,5 +118,10 @@ Everything under `/me` needs a session (`401` without one). Changes must send `c
 | `POST /me/picks/{id}/people` | `{ "personId", "note"? }` adds a person (max 20; adding twice does nothing) and returns the `PickList` |
 | `DELETE /me/picks/{id}/people/{personId}` | removes a person and returns the `PickList` |
 | `GET /picks/{id}` | public: anyone with the link. `mine` is true for the owner |
+| `GET /me/alerts` | `{ deathAlerts, emailVerified, emailEnabled }` |
+| `PUT /me/alerts` | `{ "deathAlerts": true \| false }` turns death alert emails on or off (`409` until the email is confirmed) |
+| `POST /alerts/unsubscribe?token=…` | no sign-in: turns alerts off with the token from an alert email (also the one-click `List-Unsubscribe` target) |
+
+**Death alerts.** When on, the background job (every 10 minutes) emails you when someone you follow dies: favorite people, everyone in your picks, and the cast of favorite movies and shows. Only deaths in the last 60 days, never one from before you turned alerts on, and never the same person twice.
 
 A `PickList` (`src/lib/picks.ts`) has `id`, `name`, `note`, `owner.name`, `mine`, `path`, `shareUrl`, `people` (each with `status`, `born`, `died`, `age`, `photo`, `links`, `note`, `position`), `stats` (same as a title's), and `headline` (for example "14 of 20 still alive").

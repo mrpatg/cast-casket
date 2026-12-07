@@ -30,6 +30,8 @@ export interface ListTitle {
   unknown: number;
   percentDead: number | null;
   latestDeath: { id: number; name: string; died: string } | null;
+  /** The only cast member on record still alive, when at least two others have died. */
+  lastSurvivor: { id: number; name: string } | null;
   /** ISO time the cast was last checked. */
   checkedAt: string;
 }
@@ -60,6 +62,11 @@ export const LISTS = {
     heading: 'Movies and shows with the most of the cast gone',
     short: 'Most of the cast gone',
     description: 'The titles where the highest share of the cast has died (at least 8 cast members on record).',
+  },
+  'last-one-standing': {
+    heading: 'Last one standing: one cast member left',
+    short: 'Last one standing',
+    description: 'Movies and shows where everyone on record has died except one cast member.',
   },
   'still-here': {
     heading: "Older movies and shows where everyone's still here",
@@ -100,6 +107,8 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {})
       latestDeathId: page.latestDeath?.id ?? null,
       latestDeathName: page.latestDeath?.name ?? null,
       latestDeathDate: page.latestDeath?.died ?? null,
+      lastSurvivorId: page.lastSurvivor?.scope === 'cast' ? page.lastSurvivor.id : null,
+      lastSurvivorName: page.lastSurvivor?.scope === 'cast' ? page.lastSurvivor.name : null,
       checkedAt: t,
       firstSeenAt: t,
     };
@@ -144,6 +153,7 @@ const toListTitle = (r: TitleRow): ListTitle => ({
   unknown: r.unknown,
   percentDead: r.percentDead,
   latestDeath: r.latestDeathId && r.latestDeathName && r.latestDeathDate ? { id: r.latestDeathId, name: r.latestDeathName, died: r.latestDeathDate } : null,
+  lastSurvivor: r.lastSurvivorId && r.lastSurvivorName ? { id: r.lastSurvivorId, name: r.lastSurvivorName } : null,
   checkedAt: new Date(r.checkedAt * 1000).toISOString(),
 });
 
@@ -162,6 +172,12 @@ export async function mostGone(limit = 30): Promise<ListTitle[]> {
     .orderBy(desc(title.percentDead), desc(title.dead))
     .limit(limit)
     .all();
+  return rows.map(toListTitle);
+}
+
+/** Titles with exactly one cast member left alive, most of the cast gone first. */
+export async function lastOneStanding(limit = 30): Promise<ListTitle[]> {
+  const rows = await getDb().select().from(title).where(isNotNull(title.lastSurvivorId)).orderBy(desc(title.dead), asc(title.startYear)).limit(limit).all();
   return rows.map(toListTitle);
 }
 
@@ -217,6 +233,8 @@ export async function list(name: ListName, limit?: number): Promise<ListTitle[] 
       return recentDeaths(limit);
     case 'most-gone':
       return mostGone(limit);
+    case 'last-one-standing':
+      return lastOneStanding(limit);
     case 'still-here':
       return stillHere(limit);
   }

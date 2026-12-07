@@ -31,6 +31,7 @@ export function answer(p: TitlePage): string {
         ? `All ${s.dead} cast members of ${name} with records have died.`
         : `${s.alive} of the ${s.alive + s.dead} cast members of ${name} with records are still alive, and ${s.dead} have died (${s.percentDead}%).`,
   ];
+  if (p.lastSurvivor) parts.push(`${p.lastSurvivor.name} is the last surviving ${p.lastSurvivor.scope === 'main' ? 'member of the main cast' : 'cast member'}.`);
   if (p.latestDeath) parts.push(`The most recent death was ${p.latestDeath.name} on ${formatDate(p.latestDeath.died)}${p.latestDeath.age !== null ? `, aged ${p.latestDeath.age}` : ''}.`);
   return parts.join(' ');
 }

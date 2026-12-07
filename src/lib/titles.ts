@@ -67,6 +67,14 @@ export interface CastStats {
   tone: 'alive' | 'dead' | 'mixed' | 'unknown';
 }
 
+export interface LastSurvivor {
+  id: number;
+  name: string;
+  character: string;
+  age: number | null;
+  scope: 'cast' | 'main';
+}
+
 export interface TitlePage {
   kind: TitleKind;
   /** TMDB id of the movie or show. */
@@ -100,6 +108,11 @@ export interface TitlePage {
   mainCastStats: CastStats | null;
   /** Most recent death in the cast. */
   latestDeath: { id: number; name: string; died: string; age: number | null } | null;
+  /**
+   * The one cast member still alive when at least two others on record have
+   * died ("cast"), or the same within the top-billed 10 ("main"). Null otherwise.
+   */
+  lastSurvivor: LastSurvivor | null;
   cast: CastMember[];
   /** Cast size before any cap (whole series lists are capped at site.maxSeriesCast). */
   castTotal: number;
@@ -265,7 +278,15 @@ async function buildCast(raw: RawCredit[], warnings: string[]) {
   const mainCastStats = cast.length > 10 && main.length ? statsFor(main) : null;
   const latest = cast.filter((c) => c.died).sort((a, b) => (b.died! > a.died! ? 1 : -1))[0];
   const latestDeath = latest ? { id: latest.id, name: latest.name, died: latest.died!, age: latest.age } : null;
-  return { cast, stats, mainCastStats, latestDeath };
+  const lastSurvivor = survivorOf(cast, stats, 'cast') ?? (mainCastStats ? survivorOf(main, mainCastStats, 'main') : null);
+  return { cast, stats, mainCastStats, latestDeath, lastSurvivor };
+}
+
+/** The only one left: exactly one alive and at least two dead among those on record. */
+export function survivorOf(cast: CastMember[], stats: CastStats, scope: LastSurvivor['scope']): LastSurvivor | null {
+  if (stats.alive !== 1 || stats.dead < 2) return null;
+  const c = cast.find((m) => m.status === 'alive')!;
+  return { id: c.id, name: c.name, character: c.character, age: c.age, scope };
 }
 
 /** Saves the page for the lists and sitemap after the response is sent (src/lib/lists.ts). */
@@ -287,7 +308,7 @@ export async function moviePage(id: number): Promise<TitlePage> {
 export async function buildMovie(id: number): Promise<TitlePage> {
   const m = await tmdb<TmdbMovie>(`/movie/${id}`, { append_to_response: 'credits,external_ids' }, site.cache.title);
   const warnings: string[] = [];
-  const { cast, stats, mainCastStats, latestDeath } = await buildCast((m.credits?.cast ?? []).map((c) => fromCredit(c)), warnings);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast((m.credits?.cast ?? []).map((c) => fromCredit(c)), warnings);
   const year = yearOf(m.release_date);
   const imdb = m.imdb_id || m.external_ids?.imdb_id || null;
   const qid = m.external_ids?.wikidata_id || null;
@@ -327,6 +348,7 @@ export async function buildMovie(id: number): Promise<TitlePage> {
     stats,
     mainCastStats,
     latestDeath,
+    lastSurvivor,
     cast,
     castTotal: cast.length,
     seasons: [],
@@ -387,7 +409,7 @@ export async function buildTv(id: number): Promise<TitlePage> {
   const warnings: string[] = [];
   const all = (t.aggregate_credits?.cast ?? []).map(fromAggregate);
   const capped = all.slice(0, site.maxSeriesCast);
-  const { cast, stats, mainCastStats, latestDeath } = await buildCast(capped, warnings);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(capped, warnings);
   const years = showYears(t);
   const base = tvPath(t.id, t.name);
   const summary = [
@@ -422,6 +444,7 @@ export async function buildTv(id: number): Promise<TitlePage> {
     stats,
     mainCastStats,
     latestDeath,
+    lastSurvivor,
     cast,
     castTotal: all.length,
     seasons: seasonList(t, base),
@@ -438,7 +461,7 @@ export async function seasonPage(id: number, seasonNumber: number): Promise<Titl
   ]);
   const warnings: string[] = [];
   const all = (s.aggregate_credits?.cast ?? []).map(fromAggregate);
-  const { cast, stats, mainCastStats, latestDeath } = await buildCast(all.slice(0, site.maxSeriesCast), warnings);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(all.slice(0, site.maxSeriesCast), warnings);
   const base = tvPath(t.id, t.name);
   const path = `${base}/season/${s.season_number}`;
   const episodes = (s.episodes ?? []).map((e) => ({
@@ -473,6 +496,7 @@ export async function seasonPage(id: number, seasonNumber: number): Promise<Titl
     stats,
     mainCastStats,
     latestDeath,
+    lastSurvivor,
     cast,
     castTotal: all.length,
     seasons: seasonList(t, base),
@@ -492,7 +516,7 @@ export async function episodePage(id: number, seasonNumber: number, episodeNumbe
     ...(e.credits?.cast ?? []).map((c) => fromCredit(c)),
     ...(e.credits?.guest_stars ?? []).map((c) => ({ ...fromCredit(c, true), order: 1000 + (c.order ?? 0) })),
   ];
-  const { cast, stats, mainCastStats, latestDeath } = await buildCast(raw, warnings);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(raw, warnings);
   const base = tvPath(t.id, t.name);
   const year = yearOf(e.air_date);
   return {
@@ -519,6 +543,7 @@ export async function episodePage(id: number, seasonNumber: number, episodeNumbe
     stats,
     mainCastStats,
     latestDeath,
+    lastSurvivor,
     cast,
     castTotal: cast.length,
     seasons: [],

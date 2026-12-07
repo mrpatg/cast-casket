@@ -29,7 +29,7 @@ const shareText = list ? `${list.name}: ${list.headline}. My CastCasket picks` :
 <Layout
   title={list ? `${list.name} · ${list.owner.name}'s picks` : 'Picks not found'}
   description={list ? `${list.owner.name}'s picks: ${list.headline}. ${list.stats.verdict}.` : undefined}
-  image={list?.people.find((p) => p.photo)?.photo?.large}
+  image={list ? `/og/picks/${list.id}.png` : undefined}
   noindex
 >
   {list ? (

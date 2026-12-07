@@ -15,7 +15,7 @@ interface Props {
   title?: string;
   description?: string;
   noindex?: boolean;
-  /** Social preview image (e.g. the poster). */
+  /** Social preview image: a share card path (/og/…) or a full URL such as the poster. */
   image?: string | null;
   /** Hide the header search (the home page has its own big one). */
   hideSearch?: boolean;
@@ -50,7 +50,10 @@ const signedIn = looksSignedIn(Astro.request);
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
-    {image && <meta property="og:image" content={image} />}
+    {image && <meta property="og:image" content={new URL(image, Astro.url.origin).href} />}
+    {image?.startsWith('/og/') && <meta property="og:image:width" content="1200" />}
+    {image?.startsWith('/og/') && <meta property="og:image:height" content="630" />}
+    <meta name="twitter:card" content={image?.startsWith('/og/') ? 'summary_large_image' : 'summary'} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://image.tmdb.org" />
     <title>{fullTitle}</title>
@@ -85,6 +88,7 @@ const signedIn = looksSignedIn(Astro.request);
           <a class="hover:text-ink" href="/lists">Lists</a>
           <a class="hover:text-ink" href="/about">About</a>
           <a class="hover:text-ink" href="/api/v1">API</a>
+          <a class="hover:text-ink" href="/status">Status</a>
           <a class="hover:text-ink" href={site.creator.github} rel="noopener">GitHub</a>
           <a class="hover:text-ink" href={site.creator.url}>patrickgodbey.com</a>
         </nav>

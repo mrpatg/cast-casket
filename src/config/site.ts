@@ -56,6 +56,25 @@ export const site = {
     url: 'https://patrickgodbey.com',
     github: 'https://github.com/mrpatg/cast-casket',
   },
+  /**
+   * Outgoing email (Resend, src/lib/email.ts). The sender's domain must be
+   * verified in Resend. Leave replyTo empty to send without one.
+   */
+  /**
+   * Death alerts (src/lib/alerts.ts), run with the cron job. Each run
+   * re-checks up to `checkPerRun` followed people (one Wikidata query) and
+   * sends at most `emailsPerRun` emails. Only deaths within `recentDays` are
+   * sent, and none from before someone turned alerts on.
+   */
+  alerts: {
+    checkPerRun: 150,
+    emailsPerRun: 10,
+    recentDays: 60,
+  },
+  email: {
+    from: 'CastCasket <hello@castcasket.com>',
+    replyTo: '',
+  },
   /** Public site address, for the sitemap and structured data. */
   url: 'https://castcasket.com',
   /** Cloudflare Web Analytics token (cookie-free). Empty to leave it off. */

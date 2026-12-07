@@ -38,7 +38,14 @@ Paste the `database_id` into `wrangler.jsonc` (replacing the zeros), commit it, 
 npm run db:migrate:remote
 npx wrangler secret put TMDB_API_KEY           # paste the key when asked (never commit it)
 npx wrangler secret put BETTER_AUTH_SECRET     # for accounts: paste the output of `openssl rand -base64 32`
+npx wrangler secret put RESEND_API_KEY         # for email (optional): a Resend API key
 ```
+
+**Email (Resend):** in Resend, add the domain `castcasket.com` (Domains → Add)
+and add the DNS records it shows in Cloudflare DNS; once it says Verified,
+create an API key with sending access and set it as above. Emails come from
+`site.email.from` in `src/config/site.ts` (`hello@castcasket.com`). Without
+the key, the site works and emails are skipped.
 
 Connect the repo in the Cloudflare dashboard (Workers & Pages → the Worker →
 Settings → Build): production branch `master`, build command `npm run build`,

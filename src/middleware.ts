@@ -1,12 +1,12 @@
 import { defineMiddleware } from 'astro:middleware';
 import { env } from 'cloudflare:workers';
 import { canonicalRedirect } from './lib/canonical';
-import { LIMITED_PREFIXES, overLimit } from './lib/rate-limit';
+import { EMAIL_PATHS, LIMITED_PREFIXES, overLimit } from './lib/rate-limit';
 import { apiError } from './lib/api';
 
 /**
  * Every request: redirect other custom domains to PRIMARY_HOST, limit
- * lookups and sign-in attempts per IP, and add standard security headers.
+ * lookups, sign-in attempts and reset emails per IP, and add standard security headers.
  */
 function secure(response: Response, url: URL): Response {
   try {
@@ -33,7 +33,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const limited =
     (request.method === 'GET' && LIMITED_PREFIXES.some((p) => url.pathname.startsWith(p))) ||
     (request.method === 'POST' && url.pathname.startsWith('/api/auth/'));
-  if (limited && (await overLimit(request))) {
+  const emailing = request.method === 'POST' && EMAIL_PATHS.includes(url.pathname);
+  if ((limited && (await overLimit(request))) || (emailing && (await overLimit(request, 'EMAIL_LIMITER')))) {
     const response = url.pathname.startsWith('/api/')
       ? apiError('Too many lookups. Please wait a minute and try again.', 429)
       : new Response('Too many lookups. Please wait a minute and try again.', { status: 429, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '60' } });

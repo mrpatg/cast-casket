@@ -9,3 +9,8 @@ TMDB_API_KEY=
 # Accounts (sign in, favorites, picks). Generate with: openssl rand -base64 32
 # Without it the site works but accounts are switched off.
 BETTER_AUTH_SECRET=
+
+# Email (welcome + confirm, password reset, death alerts) through Resend:
+# resend.com → API Keys. The sender (site.email.from) must be on a domain
+# verified in Resend. Without it, emails are skipped and logged.
+RESEND_API_KEY=

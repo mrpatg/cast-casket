@@ -40,6 +40,9 @@ export const title = sqliteTable(
     latestDeathName: text('latest_death_name'),
     /** ISO date (YYYY-MM-DD). */
     latestDeathDate: text('latest_death_date'),
+    /** The only cast member still alive, when everyone else on record has died (at least 3 known). */
+    lastSurvivorId: integer('last_survivor_id'),
+    lastSurvivorName: text('last_survivor_name'),
     /** Unix seconds of the last lookup. */
     checkedAt: integer('checked_at').notNull(),
     firstSeenAt: integer('first_seen_at').notNull(),
@@ -208,4 +211,32 @@ export const pickItem = sqliteTable(
       .$defaultFn(() => new Date()),
   },
   (t) => [primaryKey({ columns: [t.listId, t.personId] })],
+);
+
+/**
+ * Death alert emails (src/lib/alerts.ts): opt-in per user. The token makes
+ * the unsubscribe link in every alert work without signing in.
+ */
+export const alertPref = sqliteTable('alert_pref', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  deathAlerts: integer('death_alerts', { mode: 'boolean' }).notNull().default(false),
+  unsubscribeToken: text('unsubscribe_token').notNull().unique(),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});
+
+/** Which deaths each user has already been emailed about, so nobody hears twice. */
+export const alertSent = sqliteTable(
+  'alert_sent',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    personId: integer('person_id').notNull(),
+    sentAt: integer('sent_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.personId] })],
 );

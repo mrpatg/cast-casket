@@ -1,0 +1,54 @@
+---
+/** Public status page: is everything working, and when did the background refresh last run. */
+import Layout from '../layouts/Layout.astro';
+import { siteStatus } from '../lib/status';
+import { formatDate } from '../lib/format';
+
+const s = await siteStatus();
+Astro.response.headers.set('cache-control', 'public, max-age=30');
+const headline = { ok: 'Everything is working', degraded: 'Partly working', down: 'Having trouble' }[s.status];
+const tone = { ok: 'text-alive', degraded: 'text-ink', down: 'text-danger' }[s.status];
+const run = s.lastCronRun;
+---
+
+<Layout title="Status" description="Whether CastCasket is up, and when the cast records were last refreshed.">
+  <section class="mx-auto max-w-2xl pt-8" data-status={s.status}>
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary">Status</p>
+    <h1 class={`mt-1 font-display text-3xl ${tone}`}>{headline}</h1>
+    <p class="mt-1 text-sm text-muted">Checked {formatDate(s.checkedAt.slice(0, 10))} at {s.checkedAt.slice(11, 16)} UTC · version {s.version}</p>
+
+    <ul class="mt-6 divide-y divide-line rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+      {s.services.map((svc) => (
+        <li class="flex items-center justify-between gap-3 px-5 py-3" data-service={svc.name}>
+          <span class="flex items-center gap-2 font-semibold">
+            <span aria-hidden="true" class={`h-2.5 w-2.5 rounded-full ${svc.ok ? 'bg-alive' : 'bg-danger'}`}></span>
+            {svc.name}
+          </span>
+          <span class="text-sm text-muted">{svc.ok ? '' : 'Problem: '}{svc.detail}</span>
+        </li>
+      ))}
+    </ul>
+
+    {run && (
+      <div class="mt-6 rounded-3xl bg-surface p-5 text-sm shadow-soft ring-1 ring-line" data-last-run>
+        <h2 class="font-display text-xl">Last background run</h2>
+        <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-1">
+          <dt class="text-muted">When</dt><dd>{formatDate(run.at.slice(0, 10))} at {run.at.slice(11, 16)} UTC</dd>
+          <dt class="text-muted">Titles added</dt><dd>{run.added.length}</dd>
+          <dt class="text-muted">Titles re-checked</dt><dd>{run.refreshed.length}</dd>
+          <dt class="text-muted">Followed people checked</dt><dd>{run.alerts.checked}</dd>
+          <dt class="text-muted">Alert emails sent</dt><dd>{run.alerts.emailed}</dd>
+          <dt class="text-muted">Took</dt><dd>{(run.ms / 1000).toFixed(1)}s</dd>
+        </dl>
+      </div>
+    )}
+
+    {s.counts && (
+      <p class="mt-6 text-sm text-muted">
+        Tracking <strong class="text-ink">{s.counts.titles.toLocaleString('en-US')}</strong> movies and shows and{' '}
+        <strong class="text-ink">{s.counts.deaths.toLocaleString('en-US')}</strong> cast members who have died.
+      </p>
+    )}
+    <p class="mt-2 text-sm text-muted">Developers: the same data is at <a class="text-primary hover:underline" href="/api/v1/status">/api/v1/status</a>.</p>
+  </section>
+</Layout>

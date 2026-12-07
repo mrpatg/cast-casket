@@ -9,7 +9,7 @@ import { listsFor } from '../../../../lib/picks';
  */
 export const GET: APIRoute = ({ request }) =>
   withUser(request, async (user) => ({
-    user: { id: user.id, name: user.name, email: user.email },
+    user: { id: user.id, name: user.name, email: user.email, emailVerified: user.emailVerified },
     favorites: (await listFavorites(user.id, false)).map((f) => ({ kind: f.kind, id: f.id })),
     picks: await listsFor(user.id),
   }));

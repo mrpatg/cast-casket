@@ -39,7 +39,7 @@ const ld = p && {
 };
 ---
 
-<Layout fullTitle={p ? `${question} ${p.name} age and status · ${site.name}` : undefined} title={result.ok ? undefined : result.title} description={answerText || undefined} image={p?.photo?.large} noindex={!p}>
+<Layout fullTitle={p ? `${question} ${p.name} age and status · ${site.name}` : undefined} title={result.ok ? undefined : result.title} description={answerText || undefined} image={p ? `/og/person/${p.id}.png` : undefined} noindex={!p}>
   {ld && <script type="application/ld+json" slot="head" set:html={ldScript(ld)} />}
   {p ? (
     <section class="pt-8">

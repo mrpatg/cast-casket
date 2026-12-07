@@ -18,6 +18,8 @@ const vars = {
   TMDB_API_KEY: 'test-key',
   BETTER_AUTH_SECRET: 'test-only-secret-not-used-anywhere-else-0123456789',
   TMDB_BASE_URL: `${MOCK}/3`,
+  RESEND_API_KEY: 're_test',
+  RESEND_BASE_URL: MOCK,
   WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
 };
 const args = ['wrangler', 'dev', '--port', PORT, '--persist-to', STATE, '--log-level', 'warn'];
