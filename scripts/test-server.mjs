@@ -23,6 +23,7 @@ const vars = {
   ADMIN_TOKEN: 'test-admin-token',
   CF_API_TOKEN: 'cf-test',
   CF_ACCOUNT_ID: 'acct-test',
+  CF_ZONE_ID: 'zone-test',
   CF_GRAPHQL_URL: `${MOCK}/graphql`,
   WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
 };

@@ -17,7 +17,9 @@ RESEND_API_KEY=
 
 # Owner-only usage and cost report (GET /api/v1/admin/usage).
 # ADMIN_TOKEN: any long random string, sent as "Authorization: Bearer <token>".
-# CF_API_TOKEN: Cloudflare API token with Account Analytics Read.
+# CF_API_TOKEN: Cloudflare API token with Account Analytics Read (and Zone Analytics Read for traffic).
+# CF_ZONE_ID: the castcasket.com zone id, for bandwidth, visitors and cache figures.
 ADMIN_TOKEN=
 CF_ACCOUNT_ID=
 CF_API_TOKEN=
+CF_ZONE_ID=

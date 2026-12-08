@@ -142,6 +142,7 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
     { "provider": "tmdb", "service": "api", "usage": { "calls": 0 }, "estimatedUsd": 0, "…": "…" },
     { "provider": "wikidata", "service": "sparql", "usage": { "queries": 0 }, "…": "…" },
     { "provider": "resend", "service": "email", "usage": { "emails": 0 }, "included": { "emails": 3000 }, "…": "…" },
+    { "provider": "cloudflare", "service": "cdn", "usage": { "requests": 0, "cachedRequests": 0, "bytes": 0, "cachedBytes": 0 }, "estimatedUsd": 0, "…": "…" },
     { "provider": "castcasket", "service": "share-images", "usage": { "drawn": 0 }, "…": "…" }
   ],
   "fixed": [{ "name": "Cloudflare Workers Paid", "monthlyUsd": 5 }, { "name": "castcasket.com domain", "monthlyUsd": 0.87 }],
@@ -153,6 +154,11 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
     "…"
   ],
   "limitStatus": "ok",
+  "traffic": {
+    "daily": [{ "date": "2026-12-01", "requests": 5210, "errors": 2, "cpuMs": 41000, "d1RowsRead": 90000, "d1RowsWritten": 3100, "edgeRequests": 7400, "bytes": 210000000, "cachedBytes": 150000000, "pageViews": 1900, "uniqueVisitors": 640 }, "…"],
+    "edge": { "requests": 51800, "cachedRequests": 30100, "cacheRatio": 0.5811, "bytes": 1470000000, "cachedBytes": 1050000000, "pageViews": 13300, "uniqueVisitors": 4480, "threats": 3, "statusCodes": { "200": 50100, "404": 1200, "…": 0 }, "countries": [{ "country": "US", "requests": 31000, "bytes": 900000000 }, "…"] },
+    "site": { "pageViews": { "movie": 4100, "tv": 2300, "person": 3800 }, "users": 42, "newUsers": 6, "newFollows": 31, "newPickLists": 4 }
+  },
   "warnings": []
 }
 ```
@@ -162,5 +168,6 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
 - Cloudflare numbers come from its GraphQL Analytics API (they lag a few minutes; 31 days of D1 history). TMDB, Wikidata, email and share-image counts are CastCasket's own, per UTC day.
 - `storage`: the database size (from D1 itself; Cloudflare's figure if larger) and rows per table.
 - `limits`: each plan limit with `used`, `limit`, `share` (used ÷ limit) and `status` (`warn` from `site.costs.warnAt`, 80%; `over` at 100%), worst first. `kind: "hard"` means things stop working past it (database size, free-plan daily caps, Resend's free plan); `"included"` means past it you pay more. Which limits appear depends on `site.costs.workersPlan` (paid: monthly allowances; free: daily caps). `limitStatus` is the worst one, for coloring a site on a dashboard.
+- `traffic`: `daily` has one entry per day of the period (Workers requests, errors, CPU, D1 rows; plus the zone's edge requests, bandwidth, page views and unique visitors when `CF_ZONE_ID` is set). `edge` totals the zone's traffic for the period: bandwidth (`bytes`), cache hit ratio, page views, unique visitors (summed per day), blocked threats, requests by HTTP status and the top 10 countries; `null` without `CF_ZONE_ID`. Bandwidth is free on Cloudflare, so the `cdn` line is always $0. `site` is CastCasket's own activity from D1: human page views by kind (bots left out), total and new accounts, new follows and new pick lists.
 - `warnings` lists anything that couldn't be read, such as missing Cloudflare credentials, plus every limit that isn't `ok`.
 - Prices and fixed costs live in `site.costs` (`src/config/site.ts`).

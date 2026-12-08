@@ -85,7 +85,7 @@ src/
   through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og). The
   report is owner only (`ADMIN_TOKEN` bearer, 404 otherwise) and keeps the
   same `version: 1` shape on every site for a central dashboard: costs,
-  `storage` (size and rows per table) and `limits` (each plan limit with a
+  `storage` (size and rows per table), `traffic` (per day, edge bandwidth/visitors/cache, site activity) and `limits` (each plan limit with a
   status). Keep `site.costs` (prices and `limits`) in step with Cloudflare's
   and Resend's pages.
 - **Accounts are API first.** Every account feature is a `/api/v1/me/*`
@@ -102,7 +102,7 @@ src/
   No raw Tailwind colors (they break dark mode). Light/dark follows the
   device unless picked with `ThemeSwitch` (cookie, `/theme`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
-- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`: `.dev.vars` locally,
+- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_ZONE_ID`: `.dev.vars` locally,
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
   Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,
