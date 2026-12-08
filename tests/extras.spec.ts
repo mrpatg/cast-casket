@@ -110,5 +110,17 @@ test('owner usage and cost report: token only, Cloudflare usage priced, own coun
   expect(r.limitStatus).toBe('over');
   expect(r.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^Workers requests this month: 120% of the included amount\.$/)]));
 
+  // Traffic: edge figures from the fake zone, a day per date, and the site's own activity.
+  expect(line('cloudflare', 'cdn')).toMatchObject({ usage: { requests: 1000, cachedRequests: 600, bytes: 10_000_000 }, estimatedUsd: 0 });
+  expect(r.traffic.edge).toMatchObject({ requests: 1000, cacheRatio: 0.6, pageViews: 500, uniqueVisitors: 40, threats: 1, statusCodes: { '200': 990, '404': 10 } });
+  expect(r.traffic.edge.countries[0]).toEqual({ country: 'US', requests: 900, bytes: 1 });
+  expect(r.traffic.daily).toHaveLength(r.period.days);
+  expect(r.traffic.daily[0]).toMatchObject({ date: r.period.start, requests: 12_000_000, d1RowsWritten: 60_000_000, edgeRequests: 1000, uniqueVisitors: 40 });
+  // Earlier tests signed people up, followed titles and made pick lists.
+  expect(r.traffic.site.users).toBeGreaterThan(0);
+  expect(r.traffic.site.newUsers).toBe(r.traffic.site.users);
+  expect(r.traffic.site.newFollows).toBeGreaterThan(0);
+  expect(r.traffic.site.newPickLists).toBeGreaterThan(0);
+
   expect((await (await request.get('/api/v1/admin/usage?month=2026-01', { headers: auth })).json()).period).toMatchObject({ start: '2026-01-01', end: '2026-01-31', current: false });
 });

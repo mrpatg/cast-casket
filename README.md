@@ -46,8 +46,11 @@ npx wrangler secret put RESEND_API_KEY         # for email (optional): a Resend 
 e.g. `openssl rand -base64 32`; your dashboard sends it as a bearer token),
 `CF_ACCOUNT_ID` (Cloudflare dashboard → Workers & Pages, right sidebar) and
 `CF_API_TOKEN` (My Profile → API Tokens → Create Token → Custom, permission
-**Account → Account Analytics → Read**, for your account only). Without the
-Cloudflare pair the report still shows TMDB, Wikidata and email counts.
+**Account → Account Analytics → Read**, for your account only). For
+bandwidth, visitors, cache and status codes also add **Zone → Analytics →
+Read** (zone castcasket.com) to that token and set `CF_ZONE_ID` (the
+domain's Overview page, right sidebar). Without the Cloudflare pair the
+report still shows TMDB, Wikidata, email counts, storage and site activity.
 
 **Email (Resend):** in Resend, add the domain `castcasket.com` (Domains → Add)
 and add the DNS records it shows in Cloudflare DNS; once it says Verified,

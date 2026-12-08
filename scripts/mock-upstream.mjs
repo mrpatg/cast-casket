@@ -83,10 +83,23 @@ createServer((req, res) => {
     req.on('end', () => {
       if (req.headers.authorization !== 'Bearer cf-test') return send(res, 200, { data: null, errors: [{ message: 'Authentication error' }] });
       const q = JSON.parse(body).query;
+      const { variables } = JSON.parse(body);
+      const day = variables.startDate;
+      if (q.includes('httpRequests1dGroups')) {
+        if (variables.zone !== 'zone-test') return send(res, 200, { data: null, errors: [{ message: 'zone not found' }] });
+        const sum = (requests, cached) => ({
+          requests, bytes: requests * 10_000, cachedRequests: cached, cachedBytes: cached * 10_000, pageViews: requests / 2, threats: 1,
+          responseStatusMap: [{ edgeResponseStatus: 200, requests: requests - 10 }, { edgeResponseStatus: 404, requests: 10 }],
+          countryMap: [{ clientCountryName: 'US', requests: requests - 100, bytes: 1 }, { clientCountryName: 'GB', requests: 100, bytes: 1 }],
+        });
+        return send(res, 200, { data: { viewer: { zones: [{ httpRequests1dGroups: [
+          { dimensions: { date: day }, sum: sum(1000, 600), uniq: { uniques: 40 } },
+        ] }] } }, errors: null });
+      }
       const account = q.includes('workersInvocationsAdaptive')
-        ? { workersInvocationsAdaptive: [{ sum: { requests: 12_000_000, errors: 3, subrequests: 900, cpuTimeUs: 40_000_000_000 } }] }
+        ? { workersInvocationsAdaptive: [{ dimensions: { date: day }, sum: { requests: 12_000_000, errors: 3, subrequests: 900, cpuTimeUs: 40_000_000_000 } }] }
         : q.includes('d1AnalyticsAdaptiveGroups')
-          ? { d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 1_000_000, rowsWritten: 60_000_000, readQueries: 500, writeQueries: 200 } }] }
+          ? { d1AnalyticsAdaptiveGroups: [{ dimensions: { date: day }, sum: { rowsRead: 1_000_000, rowsWritten: 60_000_000, readQueries: 500, writeQueries: 200 } }] }
           : { d1StorageAdaptiveGroups: [{ max: { databaseSizeBytes: 2_000_000 } }] };
       send(res, 200, { data: { viewer: { accounts: [account] } }, errors: null });
     });
