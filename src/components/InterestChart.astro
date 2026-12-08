@@ -1,0 +1,76 @@
+---
+/**
+ * Interest over time as a small server-drawn SVG: daily views as bars,
+ * followers as a stepped line, and markers for a death and new releases.
+ * Covers the last 90 days, or up to a year once there's older data.
+ */
+import type { InterestPoint } from '../lib/community';
+import { formatDate } from '../lib/format';
+interface Props {
+  history: InterestPoint[];
+  markers: { date: string; label: string; tone?: 'dead' }[];
+}
+const { history, markers } = Astro.props;
+
+const DAY = 86400 * 1000;
+const today = new Date(new Date().toISOString().slice(0, 10) + 'T00:00:00Z').getTime();
+const first = history.length ? Date.parse(history[0].day + 'T00:00:00Z') : today;
+const start = Math.max(today - 364 * DAY, Math.min(first, today - 89 * DAY));
+const days = Math.round((today - start) / DAY) + 1;
+const W = 600;
+const H = 100;
+const top = 30;
+const base = H - 1;
+const x = (ms: number) => ((ms - start) / DAY / days) * W;
+const bw = Math.max(1, W / days - 1);
+const maxViews = Math.max(1, ...history.map((h) => h.views));
+const maxFollowers = Math.max(1, ...history.map((h) => h.followers));
+const byDay = new Map(history.map((h) => [h.day, h]));
+
+// Followers: step line across the window, carried forward between changes.
+let line = '';
+let current = history.find((h) => Date.parse(h.day + 'T00:00:00Z') >= start)?.followers ?? 0;
+for (let d = 0; d < days; d++) {
+  const day = new Date(start + d * DAY).toISOString().slice(0, 10);
+  current = byDay.get(day)?.followers ?? current;
+  const y = base - (current / maxFollowers) * (base - top);
+  line += `${d === 0 ? 'M' : 'L'}${x(start + d * DAY).toFixed(1)} ${y.toFixed(1)} L${x(start + (d + 1) * DAY).toFixed(1)} ${y.toFixed(1)} `;
+}
+const shown = markers.filter((m) => Date.parse(m.date + 'T00:00:00Z') >= start && Date.parse(m.date + 'T00:00:00Z') <= today).slice(-5);
+const totalViews = history.reduce((s, h) => s + h.views, 0);
+const label = (ms: number) => formatDate(new Date(ms).toISOString().slice(0, 10)).replace(/, \d{4}$/, '');
+---
+
+<figure class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line" data-interest-chart>
+  <figcaption class="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+    <span class="font-semibold">Interest on CastCasket</span>
+    <span class="flex gap-3 text-xs text-muted">
+      <span class="flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-sm bg-ink/25"></span>Daily views</span>
+      <span class="flex items-center gap-1"><span class="h-0.5 w-3 bg-primary"></span>Followers</span>
+    </span>
+  </figcaption>
+  <div class="relative mt-2 h-36">
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" class="absolute inset-0 h-full w-full" role="img" aria-label={`${totalViews} views and ${history.at(-1)?.followers ?? 0} followers over the last ${days} days`}>
+      <line x1="0" x2={W} y1={base} y2={base} class="stroke-line" stroke-width="1" vector-effect="non-scaling-stroke" />
+      {history.map((h) => {
+        const ms = Date.parse(h.day + 'T00:00:00Z');
+        if (ms < start || !h.views) return null;
+        const hgt = (h.views / maxViews) * (base - top);
+        return <rect x={x(ms)} y={base - hgt} width={bw} height={hgt} class="fill-ink/25" />;
+      })}
+      <path d={line} fill="none" class="stroke-primary" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+      {shown.map((m) => {
+        const mx = x(Date.parse(m.date + 'T00:00:00Z'));
+        return <line x1={mx} x2={mx} y1={0} y2={base} class={m.tone === 'dead' ? 'stroke-dead' : 'stroke-muted'} stroke-width="1" stroke-dasharray="3 3" vector-effect="non-scaling-stroke" />;
+      })}
+    </svg>
+    {shown.map((m, i) => {
+      const pct = (x(Date.parse(m.date + 'T00:00:00Z')) / W) * 100;
+      return (
+        <span class={`absolute whitespace-nowrap text-[11px] ${m.tone === 'dead' ? 'font-semibold text-dead' : 'text-muted'}`} style={`top:${(i % 3) * 14}px;${pct > 70 ? `right:${100 - pct}%;padding-right:4px` : `left:${pct}%;padding-left:4px`}`} data-marker>{m.label}</span>
+      );
+    })}
+  </div>
+  <div class="mt-1 flex justify-between text-[11px] text-muted"><span>{label(start)}</span><span>Today</span></div>
+  {history.length === 0 && <p class="mt-1 text-xs text-muted">Nothing logged yet. Views and follows show up here day by day.</p>}
+</figure>

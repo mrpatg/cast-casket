@@ -97,7 +97,7 @@ test('website: sign up, favorite, pick from a cast list, share', async ({ page, 
   const star = page.locator('[data-person="1"] [data-fav-kind]');
   await star.click();
   await expect(star).toHaveAttribute('aria-pressed', 'true');
-  const titleStar = page.getByRole('button', { name: 'Favorite Midnight Ferry' });
+  const titleStar = page.getByRole('button', { name: 'Follow Midnight Ferry' });
   await titleStar.click();
   await expect(titleStar).toHaveAttribute('aria-pressed', 'true');
 
@@ -136,6 +136,6 @@ test('person page answers "is X still alive?"', async ({ page }) => {
   await page.goto('/person/1');
   await expect(page).toHaveURL(/\/person\/1-ada-whitlock$/);
   await expect(page).toHaveTitle(/^Is Ada Whitlock still alive\?/);
-  await expect(page.locator('[data-person-answer]')).toHaveText('No. Ada Whitlock died on May 3, 1990 at the age of 70.');
+  await expect(page.locator('[data-person-answer]')).toHaveText('Is Ada Whitlock still alive? No. Ada Whitlock died on May 3, 1990 at the age of 70.');
   await expect(page.getByRole('link', { name: /Midnight Ferry/ })).toHaveAttribute('href', '/movie/9001-midnight-ferry');
 });

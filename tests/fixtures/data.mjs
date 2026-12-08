@@ -145,8 +145,14 @@ for (const [id, p] of Object.entries(people)) {
     imdb_id: p.tmdb?.imdb_id ?? null,
     biography: `${p.name} is a made-up actor for tests.`,
     external_ids: {},
+    // Ada (1) has four photos; the rest just the profile one.
+    images: { profiles: n === 1 ? ['/p1.jpg', '/p1b.jpg', '/p1c.jpg', '/gray1d.jpg', '/p1e.jpg'].map((f, i) => ({ file_path: f, vote_average: 5 - i })) : [] },
     combined_credits: {
-      cast: inMovie ? [{ id: 9001, media_type: 'movie', title: 'Midnight Ferry', character: `Role ${id}`, release_date: '1958-04-02', vote_count: 10 }] : [],
+      cast: [
+        ...(inMovie ? [{ id: 9001, media_type: 'movie', title: 'Midnight Ferry', character: `Role ${id}`, release_date: '1958-04-02', vote_count: 10 }] : []),
+        // Cora (3) has a release twenty days ago, for the interest chart's markers.
+        ...(n === 3 ? [{ id: 9002, media_type: 'movie', title: 'Quiet Harbor', character: 'Part 3', release_date: new Date(Date.now() - 20 * 86400 * 1000).toISOString().slice(0, 10), vote_count: 5 }] : []),
+      ],
     },
   };
 }

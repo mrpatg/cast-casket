@@ -171,7 +171,7 @@ export const favorite = sqliteTable(
       .notNull()
       .$defaultFn(() => new Date()),
   },
-  (t) => [primaryKey({ columns: [t.userId, t.kind, t.tmdbId] })],
+  (t) => [primaryKey({ columns: [t.userId, t.kind, t.tmdbId] }), index('favorite_thing_idx').on(t.kind, t.tmdbId)],
 );
 
 /**
@@ -210,7 +210,7 @@ export const pickItem = sqliteTable(
       .notNull()
       .$defaultFn(() => new Date()),
   },
-  (t) => [primaryKey({ columns: [t.listId, t.personId] })],
+  (t) => [primaryKey({ columns: [t.listId, t.personId] }), index('pick_item_person_idx').on(t.personId)],
 );
 
 /**
@@ -255,4 +255,26 @@ export const usageCounter = sqliteTable(
     count: integer('count').notNull(),
   },
   (t) => [primaryKey({ columns: [t.day, t.key] })],
+);
+
+/**
+ * Interest over time for people, movies and shows (src/lib/community.ts):
+ * one row per thing per UTC day, written only on days something happened.
+ * views counts page and API views (not bots); followers and picks are the
+ * totals as of that day, written when someone follows, unfollows or picks.
+ */
+export const interestDay = sqliteTable(
+  'interest_day',
+  {
+    /** "person", "movie" or "tv". */
+    kind: text('kind').notNull(),
+    tmdbId: integer('tmdb_id').notNull(),
+    /** YYYY-MM-DD (UTC). */
+    day: text('day').notNull(),
+    views: integer('views').notNull().default(0),
+    /** Null until the first follow/unfollow on or before this day. */
+    followers: integer('followers'),
+    picks: integer('picks'),
+  },
+  (t) => [primaryKey({ columns: [t.kind, t.tmdbId, t.day] })],
 );

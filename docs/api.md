@@ -84,8 +84,15 @@ but is not endorsed or certified by TMDB."
 | Endpoint | Returns |
 | --- | --- |
 | `GET /people/search?q={query}` | `{ query, results: [{ id, name, photo, knownFor, path }] }` |
-| `GET /person/{id}` | `PersonPage`: status, dates, photo, links, `knownFor` (top 24 credits). See `src/lib/person.ts` |
+| `GET /person/{id}` | `PersonPage`: status, dates, photo, `photos` (up to 4), links, `knownFor` (top 24 credits, each with `date`), `recentCredits` (last year and upcoming), `community`, `accent`. See `src/lib/person.ts` |
 | `GET /status` | `{ status: "ok" \| "degraded" \| "down", version, services: [{ name, ok, detail }], lastCronRun, counts }` (same as `/status`) |
+
+**Followers, interest and colors.** Movie, show, season, episode and person responses include:
+
+- `community`: `{ followers, picks, titleFollowers, views30d, history }`. `followers` is how many people follow it (favorites). For people, `picks` is how many pick lists include them, `titleFollowers` counts follows of the movies and shows in their top credits, and `history` is one entry per day with activity in the last year, oldest first: `{ day, views, followers, picks }` (follower and pick totals carried forward). Views count website and API views, not bots. Seasons and episodes report their show.
+- `accent`: `{ light, dark, hue }` CSS colors taken from the poster or main photo (one readable on light backgrounds, one on dark), or `null` for gray images.
+
+**Share links.** Every page has a readable, stable URL: `/movie/{id}-{slug}`, `/tv/{id}-{slug}`, `/tv/{id}-{slug}/season/{n}`, `/person/{id}-{slug}`, `/picks/{id}`. Only the id matters; any other slug redirects to the right one.
 
 **Last one standing.** `TitlePage.lastSurvivor` is `{ id, name, character, age, scope }` when exactly one cast member is alive and at least two have died: `scope` is `"cast"` for the whole cast on record, `"main"` for the top-billed 10. Otherwise `null`.
 

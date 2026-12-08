@@ -49,6 +49,22 @@ function markFavorites() {
 }
 
 document.addEventListener('click', async (e) => {
+  const share = (e.target as Element).closest<HTMLButtonElement>('[data-share]');
+  if (share) {
+    // Share sheet where there is one (phones), else copy the page's clean link.
+    const url = share.dataset.url || document.querySelector<HTMLLinkElement>('link[rel=canonical]')?.href || location.href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: document.title, text: share.dataset.text, url });
+        return;
+      } catch {
+        /* cancelled: copy instead */
+      }
+    }
+    await navigator.clipboard?.writeText(url).catch(() => {});
+    toast('Link copied.');
+    return;
+  }
   const fav = (e.target as Element).closest<HTMLButtonElement>('[data-fav-kind]');
   if (fav) {
     e.preventDefault();
@@ -57,14 +73,23 @@ document.addEventListener('click', async (e) => {
     const kind = fav.dataset.favKind!;
     const id = Number(fav.dataset.favId);
     fav.setAttribute('aria-pressed', String(!on));
+    const bump = (by: number) => {
+      const c = fav.querySelector<HTMLElement>('[data-follow-count]');
+      if (!c) return;
+      const n = Math.max(0, Number(c.textContent) + by);
+      c.textContent = String(n);
+      c.setAttribute('aria-label', `${n} followers`);
+    };
+    bump(on ? -1 : 1);
     try {
       if (on) await api('DELETE', `/api/v1/me/favorites/${kind}/${id}`);
       else await api('POST', '/api/v1/me/favorites', { kind, id });
       if (me) me.favorites = on ? me.favorites.filter((f) => !(f.kind === kind && f.id === id)) : [...me.favorites, { kind, id }];
       markFavorites();
-      toast(on ? 'Removed from favorites.' : 'Added to favorites.', on ? undefined : { href: '/account', label: 'See favorites' });
+      toast(on ? 'Unfollowed.' : 'Following. Turn on death alerts to hear first.', on ? undefined : { href: '/account', label: 'Your follows' });
     } catch (err) {
       fav.setAttribute('aria-pressed', String(on));
+      bump(on ? 1 : -1);
       toast((err as Error).message);
     }
     return;

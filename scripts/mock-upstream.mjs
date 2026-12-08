@@ -7,10 +7,40 @@
  * email; GET /__emails lists them, newest last.
  */
 import { createServer } from 'node:http';
+import { deflateSync } from 'node:zlib';
 import { people, searchPeople, tmdb } from '../tests/fixtures/data.mjs';
 
 const PORT = Number(process.env.MOCK_UPSTREAM_PORT ?? 8799);
 const calls = {};
+
+/** A tiny solid-color PNG (TMDB images: /t/p/{size}/{file}). Teal for posters, gray for "/gray…" files. */
+function png(r, g, b, w = 8, h = 12) {
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf) => {
+    let c = 0xffffffff;
+    for (const x of buf) c = crcTable[(c ^ x) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type, data) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const td = Buffer.concat([Buffer.from(type), data]);
+    const c = Buffer.alloc(4);
+    c.writeUInt32BE(crc(td));
+    return Buffer.concat([len, td, c]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.concat(Array.from({ length: h }, () => Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [r, g, b]).flat())])));
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
 const emails = [];
 
 const send = (res, status, body) => {
@@ -42,6 +72,10 @@ createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   if (url.pathname === '/__calls') return send(res, 200, calls);
   if (url.pathname === '/__emails') return send(res, 200, emails);
+  if (url.pathname.startsWith('/t/p/')) {
+    res.writeHead(200, { 'content-type': 'image/png' });
+    return res.end(url.pathname.includes('/gray') ? png(128, 128, 128) : png(20, 150, 140));
+  }
   // Cloudflare GraphQL Analytics (usage report): fixed numbers per dataset.
   if (url.pathname === '/graphql' && req.method === 'POST') {
     let body = '';

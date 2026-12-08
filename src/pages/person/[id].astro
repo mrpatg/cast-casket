@@ -9,12 +9,25 @@ import { personPage, type PersonPage } from '../../lib/person';
 import { formatDate } from '../../lib/format';
 import { ldScript } from '../../lib/seo';
 import { site } from '../../config/site';
+import InterestChart from '../../components/InterestChart.astro';
+import { accentStyle } from '../../lib/accent';
+import { recordView } from '../../lib/community';
 
 const id = parseId(Astro.params.id);
 const result: Loaded<PersonPage> = id ? await load(() => personPage(id)) : { ok: false, status: 404, title: 'Nothing here', message: "That isn't a person we know." };
 if (result.ok && decodeURI(Astro.url.pathname) !== result.data.path) return Astro.redirect(result.data.path, 301);
 if (!result.ok) Astro.response.status = result.status;
 const p = result.ok ? result.data : null;
+if (p) recordView('person', p.id, Astro.request);
+const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+const markers = p
+  ? [
+      ...p.recentCredits.map((c) => ({ date: c.date!, label: c.title })),
+      ...(p.died && p.diedPrecision === 'day' ? [{ date: p.died, label: 'Died', tone: 'dead' as const }] : []),
+    ].sort((a, b) => (a.date < b.date ? -1 : 1))
+  : [];
+const topCredits = p?.knownFor.slice(0, 8) ?? [];
+const moreCredits = p?.knownFor.slice(8, 24) ?? [];
 const approx = p?.ageApproximate ? 'about ' : '';
 const statusLine = !p
   ? ''
@@ -42,49 +55,98 @@ const ld = p && {
 <Layout fullTitle={p ? `${question} ${p.name} age and status · ${site.name}` : undefined} title={result.ok ? undefined : result.title} description={answerText || undefined} image={p ? `/og/person/${p.id}.png` : undefined} noindex={!p}>
   {ld && <script type="application/ld+json" slot="head" set:html={ldScript(ld)} />}
   {p ? (
-    <section class="pt-8">
-      <div class="flex gap-5">
-        {p.photo ? <img src={p.photo.large} alt={p.name} width="160" height="240" class={`h-48 w-32 shrink-0 rounded-2xl object-cover shadow-lift sm:h-60 sm:w-40 ${p.status === 'dead' ? 'grayscale-[85%]' : ''}`} /> : <span class="h-48 w-32 shrink-0 rounded-2xl bg-ink/10"></span>}
-        <div class="min-w-0">
-          <span class={`rounded-md px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${p.status === 'alive' ? 'bg-alive/12 text-alive' : p.status === 'dead' ? 'bg-dead/12 text-dead' : 'bg-ink/8 text-muted'}`} data-person-status>{p.status === 'alive' ? 'Alive' : p.status === 'dead' ? 'Dead' : 'Unknown'}</span>
-          <h1 class="mt-2 font-display text-3xl sm:text-4xl">{p.status === 'dead' && <span class="text-dead">† </span>}{p.name}</h1>
-          <p class="mt-1 font-semibold">{statusLine}</p>
-          <p class="mt-3 flex flex-wrap gap-2">
-            <FavButton kind="person" id={p.id} name={p.name} label />
-            <PickButton personId={p.id} name={p.name} label />
-            {[
-              { label: 'Wikipedia', href: p.links.wikipedia },
-              { label: 'IMDb', href: p.links.imdb },
-              { label: 'TMDB', href: p.links.tmdb },
-            ]
-              .filter((l) => l.href)
-              .map((l) => <a href={l.href} target="_blank" rel="noopener" class="rounded-lg bg-surface px-2.5 py-1 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft">{l.label}</a>)}
-          </p>
+    <div class="accented" style={accentStyle(p.accent)}>
+      <section class="relative -mx-4 overflow-hidden px-4 pb-6 pt-8">
+        <div class="absolute inset-0 -z-10 bg-gradient-to-b from-primary/15 to-canvas" aria-hidden="true"></div>
+        <div class="flex flex-col gap-5 sm:flex-row">
+          <div class="shrink-0">
+            {p.photos[0] || p.photo ? (
+              <img src={(p.photos[0] ?? p.photo)!.large} alt={p.name} width="220" height="330" data-main-photo class={`h-72 w-48 rounded-3xl object-cover shadow-lift sm:h-80 sm:w-56 ${p.status === 'dead' ? 'grayscale-[85%]' : ''}`} />
+            ) : (
+              <span class="block h-72 w-48 rounded-3xl bg-ink/10 sm:h-80 sm:w-56"></span>
+            )}
+            {p.photos.length > 1 && (
+              <ul class="mt-2 flex gap-2" data-photos>
+                {p.photos.map((ph, i) => (
+                  <li>
+                    <button type="button" data-photo={ph.large} aria-label={`Photo ${i + 1} of ${p.name}`} aria-pressed={i === 0 ? 'true' : 'false'} class="block overflow-hidden rounded-xl ring-2 ring-transparent aria-pressed:ring-primary">
+                      <img src={ph.small} alt="" loading="lazy" width="48" height="64" class={`h-16 w-12 object-cover ${p.status === 'dead' ? 'grayscale-[85%]' : ''}`} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div class="min-w-0">
+            <span class={`rounded-md px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${p.status === 'alive' ? 'bg-alive/12 text-alive' : p.status === 'dead' ? 'bg-dead/12 text-dead' : 'bg-ink/8 text-muted'}`} data-person-status>{p.status === 'alive' ? 'Alive' : p.status === 'dead' ? 'Dead' : 'Unknown'}</span>
+            <h1 class="mt-2 font-display text-3xl sm:text-5xl">{p.status === 'dead' && <span class="text-dead">† </span>}{p.name}</h1>
+            <p class="mt-1 font-semibold">{statusLine}</p>
+            <p class="mt-3" data-person-answer><strong>{question}</strong> {answerText}</p>
+            <dl class="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm" data-community>
+              <div><dt class="sr-only">Followers</dt><dd><strong data-followers>{p.community.followers.toLocaleString('en-US')}</strong> following</dd></div>
+              <div><dt class="sr-only">Picks</dt><dd>in <strong>{plural(p.community.picks, 'pick list')}</strong></dd></div>
+              <div><dt class="sr-only">Title follows</dt><dd><strong>{p.community.titleFollowers.toLocaleString('en-US')}</strong> follow their titles</dd></div>
+              <div><dt class="sr-only">Views</dt><dd><strong>{p.community.views30d.toLocaleString('en-US')}</strong> views in 30 days</dd></div>
+            </dl>
+            <p class="mt-4 flex flex-wrap gap-2">
+              <FavButton kind="person" id={p.id} name={p.name} label count={p.community.followers} />
+              <PickButton personId={p.id} name={p.name} label />
+              <button type="button" data-share class="rounded-lg bg-primary px-2.5 py-1 text-sm font-semibold text-primary-foreground hover:opacity-90">Share</button>
+              {[
+                { label: 'Wikipedia', href: p.links.wikipedia },
+                { label: 'IMDb', href: p.links.imdb },
+                { label: 'TMDB', href: p.links.tmdb },
+              ]
+                .filter((l) => l.href)
+                .map((l) => <a href={l.href} target="_blank" rel="noopener" class="rounded-lg bg-surface px-2.5 py-1 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft">{l.label}</a>)}
+            </p>
+            {p.biography && <p class="mt-4 line-clamp-3 max-w-prose text-sm leading-relaxed text-muted">{p.biography}</p>}
+          </div>
         </div>
-      </div>
-      <h2 class="mt-8 font-display text-xl">{question}</h2>
-      <p class="mt-1" data-person-answer>{answerText}</p>
-      {p.biography && <p class="mt-4 line-clamp-6 max-w-prose text-sm leading-relaxed text-muted">{p.biography}</p>}
-      {p.knownFor.length > 0 && (
-        <section class="mt-8">
-          <h2 class="font-display text-xl">Known for</h2>
-          <ul class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {p.knownFor.map((c) => (
+      </section>
+
+      {topCredits.length > 0 && (
+        <section class="mt-4" aria-labelledby="known-for">
+          <h2 id="known-for" class="font-display text-xl">Known for</h2>
+          <ul class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4" data-known-for>
+            {topCredits.map((c) => (
               <li>
-                <a href={c.path} class="flex items-center gap-3 rounded-2xl bg-surface p-2.5 ring-1 ring-line hover:ring-primary">
-                  {c.poster ? <img src={c.poster} alt="" loading="lazy" class="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <span class="h-16 w-11 shrink-0 rounded-lg bg-ink/10"></span>}
-                  <span class="min-w-0">
-                    <span class="block truncate font-semibold">{c.title}</span>
-                    <span class="block truncate text-xs text-muted">{[c.year, c.character && `as ${c.character}`].filter(Boolean).join(' · ')}</span>
-                  </span>
+                <a href={c.path} class="block rounded-2xl bg-surface p-2 ring-1 ring-line hover:ring-primary">
+                  {c.poster ? <img src={c.poster} alt="" loading="lazy" width="185" height="278" class="aspect-[2/3] w-full rounded-xl object-cover" /> : <span class="block aspect-[2/3] w-full rounded-xl bg-ink/10"></span>}
+                  <span class="mt-1.5 block truncate text-sm font-semibold">{c.title}</span>
+                  <span class="block truncate text-xs text-muted">{[c.year, c.character && `as ${c.character}`].filter(Boolean).join(' · ')}</span>
                 </a>
               </li>
             ))}
           </ul>
+          {moreCredits.length > 0 && (
+            <p class="mt-3 text-sm text-muted" data-more-credits>
+              Also in{' '}
+              {moreCredits.map((c, i) => (
+                <>
+                  <a href={c.path} class="text-primary hover:underline">{c.title}</a>{c.year ? ` (${c.year})` : ''}{i < moreCredits.length - 1 ? ', ' : '.'}
+                </>
+              ))}
+            </p>
+          )}
         </section>
       )}
-    </section>
+
+      <section class="mt-8" aria-label="Interest over time">
+        <InterestChart history={p.community.history} markers={markers} />
+      </section>
+    </div>
   ) : (
     !result.ok && <ErrorState title={result.title} message={result.message} />
   )}
 </Layout>
+
+<script>
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-photo]')) {
+    b.addEventListener('click', () => {
+      const main = document.querySelector<HTMLImageElement>('[data-main-photo]');
+      if (main) main.src = b.dataset.photo!;
+      for (const o of document.querySelectorAll('[data-photo]')) o.setAttribute('aria-pressed', String(o === b));
+    });
+  }
+</script>
