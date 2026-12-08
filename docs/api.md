@@ -153,6 +153,13 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
   ],
   "fixed": [{ "name": "Cloudflare Workers Paid", "monthlyUsd": 5 }, { "name": "castcasket.com domain", "monthlyUsd": 0.87 }],
   "totals": { "usageUsd": 0, "fixedUsd": 5.87, "estimatedUsd": 5.87, "projectedUsd": 5.87 },
+  "storage": { "databaseBytes": 48201728, "tables": [{ "name": "cache", "rows": 18234 }, { "name": "title", "rows": 912 }, "…"] },
+  "limits": [
+    { "key": "cloudflare.d1.database-size", "label": "D1 database size", "used": 48201728, "limit": 10000000000, "unit": "bytes", "period": "none", "kind": "hard", "share": 0.0048, "status": "ok" },
+    { "key": "resend.emails-day", "label": "Emails today", "used": 12, "limit": 100, "unit": "emails", "period": "day", "kind": "hard", "share": 0.12, "status": "ok" },
+    "…"
+  ],
+  "limitStatus": "ok",
   "warnings": []
 }
 ```
@@ -160,5 +167,7 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
 - `estimatedUsd` is the cost beyond what the plan includes **if this site were alone on the Cloudflare account**. Allowances and the $5 base are per account, so a dashboard adding several sites should add their `usage` and price the total.
 - `projectedUsd` extends this month's pace to the end of the month (`null` for past months).
 - Cloudflare numbers come from its GraphQL Analytics API (they lag a few minutes; 31 days of D1 history). TMDB, Wikidata, email and share-image counts are CastCasket's own, per UTC day.
-- `warnings` lists anything that couldn't be read, such as missing Cloudflare credentials.
+- `storage`: the database size (from D1 itself; Cloudflare's figure if larger) and rows per table.
+- `limits`: each plan limit with `used`, `limit`, `share` (used ÷ limit) and `status` (`warn` from `site.costs.warnAt`, 80%; `over` at 100%), worst first. `kind: "hard"` means things stop working past it (database size, free-plan daily caps, Resend's free plan); `"included"` means past it you pay more. Which limits appear depends on `site.costs.workersPlan` (paid: monthly allowances; free: daily caps). `limitStatus` is the worst one, for coloring a site on a dashboard.
+- `warnings` lists anything that couldn't be read, such as missing Cloudflare credentials, plus every limit that isn't `ok`.
 - Prices and fixed costs live in `site.costs` (`src/config/site.ts`).

@@ -79,7 +79,7 @@ test('owner usage and cost report: token only, Cloudflare usage priced, own coun
 
   const auth = { authorization: 'Bearer test-admin-token' };
   const r = await (await request.get('/api/v1/admin/usage', { headers: auth })).json();
-  expect(r).toMatchObject({ site: 'CastCasket', version: 1, currency: 'USD', warnings: [] });
+  expect(r).toMatchObject({ site: 'CastCasket', version: 1, currency: 'USD' });
   expect(r.period.month).toBe(new Date().toISOString().slice(0, 7));
   const line = (p: string, s: string) => r.lines.find((l: { provider: string; service: string }) => l.provider === p && l.service === s);
   // Fake Cloudflare: 12M requests (2M over at $0.30/M) and 40M CPU ms (10M over at $0.02/M) = $0.80.
@@ -94,6 +94,21 @@ test('owner usage and cost report: token only, Cloudflare usage priced, own coun
   expect(r.fixed.map((f: { name: string }) => f.name)).toEqual(['Cloudflare Workers Paid', 'castcasket.com domain']);
   expect(r.totals).toMatchObject({ usageUsd: 10.8, fixedUsd: 5.87, estimatedUsd: 16.67 });
   expect(r.totals.projectedUsd).toBeGreaterThanOrEqual(r.totals.estimatedUsd);
+
+  // Storage comes from D1 itself; limits compare usage with the plan.
+  expect(r.storage, JSON.stringify(r.warnings)).not.toBeNull();
+  // Local D1 doesn't report its size, so this is the fake Cloudflare figure.
+  expect(r.storage.databaseBytes).toBeGreaterThanOrEqual(2_000_000);
+  expect(r.storage.tables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'title', rows: expect.any(Number) }), expect.objectContaining({ name: 'cache' })]));
+  const limit = (key: string) => r.limits.find((l: { key: string }) => l.key === key);
+  expect(limit('cloudflare.d1.database-size')).toMatchObject({ limit: 10e9, unit: 'bytes', kind: 'hard', status: 'ok' });
+  // The fake Cloudflare numbers are past what the plan includes.
+  expect(limit('cloudflare.workers.requests')).toMatchObject({ used: 12_000_000, limit: 10_000_000, share: 1.2, status: 'over', period: 'month' });
+  expect(limit('cloudflare.d1.rows-written')).toMatchObject({ status: 'over' });
+  expect(limit('resend.emails-day')).toMatchObject({ limit: 100, period: 'day' });
+  expect(r.limits[0].status).toBe('over');
+  expect(r.limitStatus).toBe('over');
+  expect(r.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^Workers requests this month: 120% of the included amount\.$/)]));
 
   expect((await (await request.get('/api/v1/admin/usage?month=2026-01', { headers: auth })).json()).period).toMatchObject({ start: '2026-01-01', end: '2026-01-31', current: false });
 });

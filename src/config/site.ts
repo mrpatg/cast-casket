@@ -91,6 +91,17 @@ export const site = {
     /** Free tiers: TMDB and Wikidata cost nothing; Resend's free plan covers 3,000 emails a month. */
     resend: { plan: 'free', monthly: 0, includedEmails: 3000 },
     fixed: [{ name: 'castcasket.com domain', yearly: 10.44 }] as { name: string; yearly?: number; monthly?: number }[],
+    /**
+     * Hard limits per plan (developers.cloudflare.com/d1/platform/limits and
+     * workers/platform/pricing, checked Dec 2026; resend.com/pricing). The
+     * report flags anything at `warnAt` (share of a limit) or over.
+     */
+    warnAt: 0.8,
+    limits: {
+      paid: { d1DatabaseBytes: 10e9, d1AccountStorageBytes: 1e12 },
+      free: { requestsPerDay: 100_000, d1RowsReadPerDay: 5_000_000, d1RowsWrittenPerDay: 100_000, d1DatabaseBytes: 500e6, d1AccountStorageBytes: 5e9 },
+      resend: { perDay: 100, perMonth: 3000 },
+    },
   },
   email: {
     from: 'CastCasket <hello@castcasket.com>',

@@ -151,6 +151,19 @@ async function cloudflareUsage(p: Period): Promise<{ usage: CloudflareUsage; err
   return { usage, errors };
 }
 
+/* ---------- Storage ---------- */
+
+async function storage(): Promise<Storage> {
+  const { results: names } = await env.DB.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%'",
+  ).all<{ name: string }>();
+  const safe = names.map((n) => n.name).filter((n) => /^\w+$/.test(n));
+  if (!safe.length) return { databaseBytes: 0, tables: [] };
+  const res = await env.DB.batch<{ rows: number }>(safe.map((n) => env.DB.prepare(`SELECT COUNT(*) AS rows FROM "${n}"`)));
+  const tables = safe.map((name, i) => ({ name, rows: res[i].results[0]?.rows ?? 0 })).sort((a, b) => b.rows - a.rows);
+  return { databaseBytes: Math.max(0, ...res.map((r) => r.meta.size_after ?? 0)), tables };
+}
+
 /* ---------- Report ---------- */
 
 export interface UsageLine {
@@ -167,6 +180,29 @@ export interface UsageLine {
   note?: string;
 }
 
+export interface Limit {
+  /** Stable id, e.g. "cloudflare.d1.database-size". */
+  key: string;
+  label: string;
+  used: number;
+  limit: number;
+  unit: 'bytes' | 'requests' | 'rows' | 'cpu-ms' | 'emails';
+  /** What the limit resets over: "day" (UTC), "month", or "none" (a size cap). */
+  period: 'day' | 'month' | 'none';
+  /** Hard: things stop working past it. Included: past it you pay more. */
+  kind: 'hard' | 'included';
+  /** used / limit, 0–1 (can go past 1). */
+  share: number;
+  status: 'ok' | 'warn' | 'over';
+}
+
+export interface Storage {
+  /** Size of the D1 database now (from D1 itself, so no Cloudflare token needed; else Cloudflare's analytics). */
+  databaseBytes: number;
+  /** Rows per table, largest first. */
+  tables: { name: string; rows: number }[];
+}
+
 export interface UsageReport {
   site: string;
   url: string;
@@ -178,6 +214,12 @@ export interface UsageReport {
   /** Fixed charges for the month (plan base fees, domain share). */
   fixed: { name: string; monthlyUsd: number; note?: string }[];
   totals: { usageUsd: number; fixedUsd: number; estimatedUsd: number; projectedUsd: number | null };
+  /** What's stored and how big it is. */
+  storage: Storage | null;
+  /** Plan limits and how close this site is to each (worst first). */
+  limits: Limit[];
+  /** The worst limit status: a dashboard can color the site by this. */
+  limitStatus: 'ok' | 'warn' | 'over';
   /** Sources that couldn't be read, so the dashboard can flag them. */
   warnings: string[];
 }
@@ -195,7 +237,17 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
   const paid = site.costs.workersPlan === 'paid';
   const project = (usd: number) => (p.current && p.days ? round((usd / p.days) * p.daysInMonth) : null);
   const warnings: string[] = [];
-  const [ours, cf] = await Promise.all([counters(p), cloudflareConfigured() ? cloudflareUsage(p) : Promise.resolve(null)]);
+  const todayP = { ...p, start: today(), end: today() };
+  const [ours, cf, cfToday, oursToday, store] = await Promise.all([
+    counters(p),
+    cloudflareConfigured() ? cloudflareUsage(p) : Promise.resolve(null),
+    cloudflareConfigured() && p.current ? cloudflareUsage(todayP) : Promise.resolve(null),
+    p.current ? counters(todayP) : Promise.resolve(null),
+    storage().catch((err) => {
+      warnings.push(`Storage: ${(err as Error).message}`);
+      return null;
+    }),
+  ]);
   if (!cf) warnings.push('Cloudflare usage not configured: set the CF_API_TOKEN secret (Account Analytics Read) and the CF_ACCOUNT_ID var.');
   else warnings.push(...cf.errors);
 
@@ -243,6 +295,12 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
   if (site.costs.resend.monthly) fixed.push({ name: `Resend ${site.costs.resend.plan}`, monthlyUsd: site.costs.resend.monthly });
   for (const f of site.costs.fixed) fixed.push({ name: f.name, monthlyUsd: round(f.monthly ?? (f.yearly ?? 0) / 12), ...(f.yearly ? { note: `$${f.yearly}/year` } : {}) });
 
+  // D1 reports its size on every query in production (meta.size_after); local dev says 0, so use Cloudflare's figure when larger.
+  if (store && cf) store.databaseBytes = Math.max(store.databaseBytes, cf.usage.d1StorageBytes);
+  const limits = buildLimits({ paid, p, store, cf: cf?.usage ?? null, cfToday: cfToday?.usage ?? null, emails: ours.email, emailsToday: oursToday?.email ?? null });
+  const limitStatus: UsageReport['limitStatus'] = limits.some((l) => l.status === 'over') ? 'over' : limits.some((l) => l.status === 'warn') ? 'warn' : 'ok';
+  for (const l of limits) if (l.status !== 'ok') warnings.push(`${l.label}: ${Math.round(l.share * 100)}% of the ${l.kind === 'hard' ? 'limit' : 'included amount'}.`);
+
   const usageUsd = round(lines.reduce((s, l) => s + l.estimatedUsd, 0));
   const fixedUsd = round(fixed.reduce((s, f) => s + f.monthlyUsd, 0));
   const projectedUsage = p.current ? lines.reduce((s, l) => s + (l.projectedUsd ?? 0), 0) : null;
@@ -256,11 +314,55 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
     lines,
     fixed,
     totals: { usageUsd, fixedUsd, estimatedUsd: round(usageUsd + fixedUsd), projectedUsd: projectedUsage === null ? null : round(projectedUsage + fixedUsd) },
+    storage: store,
+    limits,
+    limitStatus,
     warnings,
   };
   // Cloudflare's numbers lag a few minutes anyway; a past month never changes. Failures aren't kept.
   if (!cf?.errors.length) await setMany([{ key: cacheKey, value: report, ttl: p.current ? 600 : 86400 * 30 }]);
   return report;
+}
+
+/* ---------- Limits ---------- */
+
+function buildLimits(o: {
+  paid: boolean;
+  p: Period;
+  store: Storage | null;
+  cf: CloudflareUsage | null;
+  cfToday: CloudflareUsage | null;
+  emails: number;
+  emailsToday: number | null;
+}): Limit[] {
+  const L = site.costs.limits;
+  const k = site.costs.cloudflare;
+  const out: Limit[] = [];
+  const add = (l: Omit<Limit, 'share' | 'status'>) => {
+    const share = l.limit ? l.used / l.limit : 0;
+    out.push({ ...l, share: round(share), status: share >= 1 ? 'over' : share >= site.costs.warnAt ? 'warn' : 'ok' });
+  };
+  if (o.store) {
+    add({ key: 'cloudflare.d1.database-size', label: 'D1 database size', used: o.store.databaseBytes, limit: o.paid ? L.paid.d1DatabaseBytes : L.free.d1DatabaseBytes, unit: 'bytes', period: 'none', kind: 'hard' });
+    add({ key: 'cloudflare.d1.storage-included', label: 'D1 storage (included)', used: o.store.databaseBytes, limit: o.paid ? k.d1StorageGb.included * 1e9 : L.free.d1AccountStorageBytes, unit: 'bytes', period: 'none', kind: o.paid ? 'included' : 'hard' });
+  }
+  if (o.paid && o.cf) {
+    add({ key: 'cloudflare.workers.requests', label: 'Workers requests this month', used: o.cf.requests, limit: k.requests.included, unit: 'requests', period: 'month', kind: 'included' });
+    add({ key: 'cloudflare.workers.cpu', label: 'Workers CPU this month', used: Math.round(o.cf.cpuMs), limit: k.cpuMs.included, unit: 'cpu-ms', period: 'month', kind: 'included' });
+    add({ key: 'cloudflare.d1.rows-read', label: 'D1 rows read this month', used: o.cf.d1RowsRead, limit: k.d1RowsRead.included, unit: 'rows', period: 'month', kind: 'included' });
+    add({ key: 'cloudflare.d1.rows-written', label: 'D1 rows written this month', used: o.cf.d1RowsWritten, limit: k.d1RowsWritten.included, unit: 'rows', period: 'month', kind: 'included' });
+  }
+  if (!o.paid && o.cfToday) {
+    add({ key: 'cloudflare.workers.requests-day', label: 'Workers requests today', used: o.cfToday.requests, limit: L.free.requestsPerDay, unit: 'requests', period: 'day', kind: 'hard' });
+    add({ key: 'cloudflare.d1.rows-read-day', label: 'D1 rows read today', used: o.cfToday.d1RowsRead, limit: L.free.d1RowsReadPerDay, unit: 'rows', period: 'day', kind: 'hard' });
+    add({ key: 'cloudflare.d1.rows-written-day', label: 'D1 rows written today', used: o.cfToday.d1RowsWritten, limit: L.free.d1RowsWrittenPerDay, unit: 'rows', period: 'day', kind: 'hard' });
+  }
+  if (site.costs.resend.plan === 'free') {
+    add({ key: 'resend.emails-month', label: 'Emails this month', used: o.emails, limit: L.resend.perMonth, unit: 'emails', period: 'month', kind: 'hard' });
+    if (o.emailsToday !== null) add({ key: 'resend.emails-day', label: 'Emails today', used: o.emailsToday, limit: L.resend.perDay, unit: 'emails', period: 'day', kind: 'hard' });
+  }
+  const rank = { over: 0, warn: 1, ok: 2 };
+  return out.sort((a, b) => rank[a.status] - rank[b.status] || b.share - a.share);
 }
 
 /* ---------- Owner check ---------- */
