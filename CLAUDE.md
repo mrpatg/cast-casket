@@ -84,8 +84,10 @@ src/
 - **Usage and cost.** Every outside call that costs or is limited goes
   through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og). The
   report is owner only (`ADMIN_TOKEN` bearer, 404 otherwise) and keeps the
-  same `version: 1` shape on every site for a central dashboard. Keep
-  `site.costs` in step with Cloudflare's and Resend's price pages.
+  same `version: 1` shape on every site for a central dashboard: costs,
+  `storage` (size and rows per table) and `limits` (each plan limit with a
+  status). Keep `site.costs` (prices and `limits`) in step with Cloudflare's
+  and Resend's pages.
 - **Accounts are API first.** Every account feature is a `/api/v1/me/*`
   endpoint (docs/api.md); web pages call the same endpoints from the
   browser. `withUser()` in `lib/api.ts` checks the session (cookie or
