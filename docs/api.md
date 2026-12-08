@@ -17,7 +17,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /tv/{id}` | `TitlePage` with `kind: "tv"`: whole-series cast (top 150 by episodes), `seasons` |
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
-| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone` or `still-here` (items are `ListTitle`), or `recent-deaths` (items are `ListDeath`). See `src/lib/lists.ts` |
+| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`). See `src/lib/lists.ts` |
 
 ## Example
 
@@ -35,6 +35,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
   "stats": { "total": 58, "alive": 9, "dead": 45, "unknown": 4, "percentDead": 83, "verdict": "Mostly gone", "tone": "dead" },
   "mainCastStats": { "total": 10, "…": "…" },
   "latestDeath": { "id": 3085, "name": "…", "died": "2025-…", "age": 89 },
+  "lastSurvivor": null,
   "cast": [
     {
       "id": 3084,
@@ -77,3 +78,80 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 
 Credit TMDB in any app that shows this data: "This product uses the TMDB API
 but is not endorsed or certified by TMDB."
+
+## People
+
+| Endpoint | Returns |
+| --- | --- |
+| `GET /people/search?q={query}` | `{ query, results: [{ id, name, photo, knownFor, path }] }` |
+| `GET /person/{id}` | `PersonPage`: status, dates, photo, links, `knownFor` (top 24 credits). See `src/lib/person.ts` |
+| `GET /status` | `{ status: "ok" \| "degraded" \| "down", version, services: [{ name, ok, detail }], lastCronRun, counts }` (same as `/status`) |
+
+**Last one standing.** `TitlePage.lastSurvivor` is `{ id, name, character, age, scope }` when exactly one cast member is alive and at least two have died: `scope` is `"cast"` for the whole cast on record, `"main"` for the top-billed 10. Otherwise `null`.
+
+**Share images.** `https://castcasket.com/og/{movie|tv|person}/{id}.png` and `/og/picks/{id}.png` are 1200×630 PNG cards (verdict, alive/dead bar, photo), cached for a day. Pages use them for `og:image`; the app can use them for its share sheet.
+
+## Accounts (for the app)
+
+Accounts use [Better Auth](https://www.better-auth.com/) at `/api/auth/*`, with email and password.
+
+1. **Sign up:** `POST /api/auth/sign-up/email` with `{ "name", "email", "password" }`. **Sign in:** `POST /api/auth/sign-in/email` with `{ "email", "password" }`.
+2. Read the **`set-auth-token`** response header, then send `Authorization: Bearer <token>` on every request. Sessions last 60 days.
+3. **Sign out:** `POST /api/auth/sign-out`. **Current session:** `GET /api/auth/get-session`.
+4. **Confirm email:** sign-up sends a welcome email with a confirmation link (it opens the site and lands on `/account`). `GET /me` shows `user.emailVerified`. Send it again with `POST /api/auth/send-verification-email` `{ "email", "callbackURL": "/account?verified=1" }`.
+5. **Forgot password:** `POST /api/auth/request-password-reset` with `{ "email", "redirectTo": "/reset-password" }`. The answer is the same whether or not the account exists; the email links to `https://castcasket.com/reset-password?token=…` (works once, for 2 hours). The app can also set it directly: `POST /api/auth/reset-password` with `{ "token", "newPassword" }`. A reset signs out every session.
+
+Requests that send email are limited to 5 a minute per IP (`429`). Without `RESEND_API_KEY` on the server no email is sent: `GET /me/alerts` then has `emailEnabled: false`.
+
+Everything under `/me` needs a session (`401` without one). Changes must send `content-type: application/json` (`415` otherwise). A list that isn't yours answers `404`.
+
+| Endpoint | Does |
+| --- | --- |
+| `GET /me` | `{ user, favorites: [{kind, id}], picks: [PickListSummary] }` |
+| `GET /me/favorites` | `{ items: [Favorite] }`, people with current `status`, `born`, `died`, `age` |
+| `POST /me/favorites` | `{ "kind": "movie" \| "tv" \| "person", "id": tmdbId }` adds one (names come from TMDB) |
+| `DELETE /me/favorites/{kind}/{id}` | removes one |
+| `GET /me/picks` | `{ items: [PickListSummary] }` |
+| `POST /me/picks` | `{ "name", "note"? }` creates a list and returns the `PickList` |
+| `PATCH /me/picks/{id}` | `{ "name"?, "note"?, "order"?: [personId, …] }` returns the `PickList` |
+| `DELETE /me/picks/{id}` | deletes the list |
+| `POST /me/picks/{id}/people` | `{ "personId", "note"? }` adds a person (max 20; adding twice does nothing) and returns the `PickList` |
+| `DELETE /me/picks/{id}/people/{personId}` | removes a person and returns the `PickList` |
+| `GET /picks/{id}` | public: anyone with the link. `mine` is true for the owner |
+| `GET /me/alerts` | `{ deathAlerts, emailVerified, emailEnabled }` |
+| `PUT /me/alerts` | `{ "deathAlerts": true \| false }` turns death alert emails on or off (`409` until the email is confirmed) |
+| `POST /alerts/unsubscribe?token=…` | no sign-in: turns alerts off with the token from an alert email (also the one-click `List-Unsubscribe` target) |
+
+**Death alerts.** When on, the background job (every 10 minutes) emails you when someone you follow dies: favorite people, everyone in your picks, and the cast of favorite movies and shows. Only deaths in the last 60 days, never one from before you turned alerts on, and never the same person twice.
+
+A `PickList` (`src/lib/picks.ts`) has `id`, `name`, `note`, `owner.name`, `mine`, `path`, `shareUrl`, `people` (each with `status`, `born`, `died`, `age`, `photo`, `links`, `note`, `position`), `stats` (same as a title's), and `headline` (for example "14 of 20 still alive").
+
+## Owner: usage and cost
+
+`GET /api/v1/admin/usage?month=YYYY-MM` (default: this month so far) with `Authorization: Bearer <ADMIN_TOKEN>`. Anyone else gets `404`. Not cached by browsers; the server keeps a report for 10 minutes (a past month for 30 days).
+
+The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the same on every site, so one dashboard can collect them:
+
+```json
+{
+  "site": "CastCasket", "url": "https://castcasket.com", "version": 1, "currency": "USD",
+  "period": { "month": "2026-12", "start": "2026-12-01", "end": "2026-12-07", "days": 7, "daysInMonth": 31, "current": true },
+  "lines": [
+    { "provider": "cloudflare", "service": "workers", "usage": { "requests": 0, "errors": 0, "subrequests": 0, "cpuMs": 0 }, "included": { "requests": 10000000, "cpuMs": 30000000 }, "estimatedUsd": 0, "projectedUsd": 0 },
+    { "provider": "cloudflare", "service": "d1", "usage": { "rowsRead": 0, "rowsWritten": 0, "readQueries": 0, "writeQueries": 0, "storageBytes": 0 }, "…": "…" },
+    { "provider": "tmdb", "service": "api", "usage": { "calls": 0 }, "estimatedUsd": 0, "…": "…" },
+    { "provider": "wikidata", "service": "sparql", "usage": { "queries": 0 }, "…": "…" },
+    { "provider": "resend", "service": "email", "usage": { "emails": 0 }, "included": { "emails": 3000 }, "…": "…" },
+    { "provider": "castcasket", "service": "share-images", "usage": { "drawn": 0 }, "…": "…" }
+  ],
+  "fixed": [{ "name": "Cloudflare Workers Paid", "monthlyUsd": 5 }, { "name": "castcasket.com domain", "monthlyUsd": 0.87 }],
+  "totals": { "usageUsd": 0, "fixedUsd": 5.87, "estimatedUsd": 5.87, "projectedUsd": 5.87 },
+  "warnings": []
+}
+```
+
+- `estimatedUsd` is the cost beyond what the plan includes **if this site were alone on the Cloudflare account**. Allowances and the $5 base are per account, so a dashboard adding several sites should add their `usage` and price the total.
+- `projectedUsd` extends this month's pace to the end of the month (`null` for past months).
+- Cloudflare numbers come from its GraphQL Analytics API (they lag a few minutes; 31 days of D1 history). TMDB, Wikidata, email and share-image counts are CastCasket's own, per UTC day.
+- `warnings` lists anything that couldn't be read, such as missing Cloudflare credentials.
+- Prices and fixed costs live in `site.costs` (`src/config/site.ts`).

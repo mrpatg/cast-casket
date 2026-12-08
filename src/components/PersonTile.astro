@@ -1,0 +1,40 @@
+---
+/** Compact person card with status color, used on favorites and picks. */
+import type { LifeStatus } from '../lib/people';
+import { formatDate, yearOf } from '../lib/format';
+interface Props {
+  id: number;
+  name: string;
+  path: string;
+  photo: string | null;
+  status?: LifeStatus;
+  born?: string | null;
+  died?: string | null;
+  age?: number | null;
+  note?: string | null;
+  rank?: number;
+}
+const { id, name, path, photo, status = 'unknown', born, died, age, note, rank } = Astro.props;
+const edge = { alive: 'border-l-alive', dead: 'border-l-dead', unknown: 'border-l-line' }[status];
+const line =
+  status === 'dead'
+    ? `† ${born ? yearOf(born) : '?'}–${yearOf(died)}${age !== null && age !== undefined ? `, died at ${age}` : ''}`
+    : status === 'alive'
+      ? `Alive, ${age}`
+      : born
+        ? `Born ${formatDate(born)}`
+        : 'No records yet';
+---
+
+<li class={`flex items-center gap-3 rounded-2xl border-l-4 bg-surface p-2.5 shadow-soft ring-1 ring-line ${edge}`} data-status={status} data-person={id}>
+  {rank !== undefined && <span class="w-6 shrink-0 text-center font-display text-lg text-muted">{rank}</span>}
+  <a href={path} class="shrink-0">
+    {photo ? <img src={photo} alt="" loading="lazy" width="48" height="72" class={`h-16 w-11 rounded-lg bg-ink/10 object-cover ${status === 'dead' ? 'grayscale-[85%]' : ''}`} /> : <span class="block h-16 w-11 rounded-lg bg-ink/10"></span>}
+  </a>
+  <div class="min-w-0 flex-1">
+    <a href={path} class="block truncate font-semibold hover:underline">{name}</a>
+    <p class={`text-sm ${status === 'alive' ? 'text-alive' : status === 'dead' ? 'text-dead' : 'text-muted'}`}>{line}</p>
+    {note && <p class="truncate text-xs text-muted" title={note}>{note}</p>}
+  </div>
+  <slot />
+</li>

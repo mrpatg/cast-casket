@@ -1,0 +1,56 @@
+---
+/** Sign-in and sign-up form. Posts JSON to Better Auth (/api/auth/*), then goes to `next`. */
+import { safeRedirect } from '../lib/http';
+interface Props {
+  mode: 'signin' | 'signup';
+}
+const { mode } = Astro.props;
+const next = safeRedirect(Astro.url.searchParams.get('next'), '/account');
+const other = mode === 'signin' ? { href: `/signup?next=${encodeURIComponent(next)}`, text: 'New here? Create an account' } : { href: `/signin?next=${encodeURIComponent(next)}`, text: 'Have an account? Sign in' };
+const field = 'mt-1 w-full rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary';
+---
+
+<div class="mx-auto mt-12 max-w-sm rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line">
+  <h1 class="font-display text-2xl">{mode === 'signin' ? 'Sign in' : 'Create your account'}</h1>
+  <p class="mt-1 text-sm text-muted">Save favorites and build shareable lineups of up to 20 cast members.</p>
+  <form class="mt-5 grid gap-3" data-auth-form={mode} data-next={next}>
+    {mode === 'signup' && (
+      <label class="text-sm font-semibold">Display name<input name="name" required maxlength="60" autocomplete="nickname" class={field} /><span class="block text-xs font-normal text-muted">Shown on picks you share.</span></label>
+    )}
+    <label class="text-sm font-semibold">Email<input name="email" type="email" required autocomplete="email" class={field} /></label>
+    <label class="text-sm font-semibold">Password<input name="password" type="password" required minlength="8" autocomplete={mode === 'signin' ? 'current-password' : 'new-password'} class={field} /></label>
+    {mode === 'signin' && <a class="-mt-1 justify-self-end text-sm text-primary hover:underline" href="/forgot-password">Forgot password?</a>}
+    <p class="hidden rounded-2xl bg-danger/10 p-2 text-sm text-danger" data-auth-error role="alert"></p>
+    <button class="rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground hover:opacity-90">{mode === 'signin' ? 'Sign in' : 'Create account'}</button>
+  </form>
+  <p class="mt-4 text-center text-sm"><a class="font-semibold text-primary hover:underline" href={other.href}>{other.text}</a></p>
+</div>
+
+<script>
+  const form = document.querySelector<HTMLFormElement>('[data-auth-form]')!;
+  const error = form.querySelector<HTMLElement>('[data-auth-error]')!;
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const mode = form.dataset.authForm;
+    const data = Object.fromEntries(new FormData(form)) as Record<string, string>;
+    const button = form.querySelector('button')!;
+    button.disabled = true;
+    error.classList.add('hidden');
+    try {
+      const res = await fetch(mode === 'signin' ? '/api/auth/sign-in/email' : '/api/auth/sign-up/email', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(mode === 'signin' ? { email: data.email, password: data.password } : { name: data.name, email: data.email, password: data.password }),
+      });
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
+        throw new Error(body.message ?? body.error ?? 'That didn’t work. Please try again.');
+      }
+      location.href = form.dataset.next || '/account';
+    } catch (err) {
+      error.textContent = (err as Error).message;
+      error.classList.remove('hidden');
+      button.disabled = false;
+    }
+  });
+</script>

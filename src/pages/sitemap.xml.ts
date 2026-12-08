@@ -20,6 +20,7 @@ export const GET: APIRoute = async ({ url }) => {
     entry('/lists'),
     ...Object.keys(LISTS).map((k) => entry(`/lists/${k}`)),
     entry('/about'),
+    entry('/status'),
     ...titles.map((t) => entry(t.path, new Date(t.checkedAt * 1000).toISOString().slice(0, 10))),
     '</urlset>',
   ].join('\n');

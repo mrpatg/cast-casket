@@ -24,6 +24,7 @@ const years = item.kind === 'tv' && item.year ? `${item.year}–${item.endYear ?
         {item.percentDead !== null ? <strong>{item.percentDead}% gone</strong> : 'No records yet'}
         <span class="text-muted"> · {item.alive} alive, {item.dead} dead</span>
       </span>
+      {item.lastSurvivor && <span class="mt-1 truncate text-xs font-semibold text-alive">Last one standing: {item.lastSurvivor.name}</span>}
       {item.latestDeath && <span class="mt-1 truncate text-xs text-muted">Latest: {item.latestDeath.name}, {formatDate(item.latestDeath.died)}</span>}
     </span>
   </a>

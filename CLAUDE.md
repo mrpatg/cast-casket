@@ -8,7 +8,8 @@ CastCasket: search a movie or TV show, open it, and see a summary (years,
 episodes, how much of the cast has died) and the cast with alive/dead status,
 age, a photo and Wikipedia/IMDb links. Works for whole shows, seasons and
 single episodes. The website and a public JSON API (`/api/v1`, for the
-Android app) share the same code. No accounts.
+Android app) share the same code. Optional accounts (Better Auth) let people
+save favorites and share "picks": a named lineup of up to 20 cast members.
 
 Same stack and deploy setup as `mrpatg/personal-saas`: Astro 7 SSR on
 Cloudflare Workers (`@astrojs/cloudflare`), TypeScript strict, Tailwind 4, D1
@@ -27,13 +28,23 @@ src/
   lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries, sitemap
   lib/refresh.ts        # scheduled job: adds popular titles (TMDB trending/top rated), re-checks stale ones
   lib/seo.ts            # <title>, answer sentence (meta description), schema.org JSON-LD
+  lib/auth.ts           # Better Auth (email/password, bearer tokens for the app), currentUser(), looksSignedIn()
+  lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
+  lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList()
+  lib/person.ts         # person search and person pages (/person/{id}, "Is X still alive?")
+  lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
+  lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
+  lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
+  lib/usage.ts          # owner usage + cost report (/api/v1/admin/usage): own counters, Cloudflare GraphQL, site.costs prices
+  lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
+  scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
   lib/rate-limit.ts     # per-IP limit via the LOOKUP_LIMITER binding
   middleware.ts         # canonical host redirect, rate limit, security headers
   pages/api/v1/…        # JSON endpoints (docs/api.md)
   pages/movie, pages/tv # web pages; /movie/603 redirects to /movie/603-the-matrix
-  pages/lists           # /lists and /lists/{recent-losses,recent-deaths,most-gone,still-here}; sitemap.xml.ts
+  pages/lists           # /lists and /lists/{recent-losses,recent-deaths,most-gone,last-one-standing,still-here}; sitemap.xml.ts
   components/           # TitleView, StatsPanel, CastList, CastCard, SearchBox (live suggestions), …
 ```
 
@@ -55,6 +66,32 @@ src/
 - **SEO.** Title pages use `seoTitle()`, `answer()` (also shown on the page
   with the checked date) and `jsonLd()`. Only day-precision dates go in
   JSON-LD. New public pages go in `sitemap.xml.ts`.
+- **Email.** `sendEmail()` never throws and skips without `RESEND_API_KEY`.
+  Sign-up sends the welcome email, which is also the email confirmation;
+  death alerts need a confirmed address. Password reset links go to
+  `/reset-password?token=…`. Requests that send email have their own
+  limiter (`EMAIL_LIMITER`, 5/min per IP; `EMAIL_PATHS` in `rate-limit.ts`).
+- **Death alerts** (`lib/alerts.ts`) run after the refresh in each cron run,
+  capped by `site.alerts` (people checked, emails sent). Only deaths within
+  `recentDays` and not from before the user opted in; `alert_sent` makes
+  sure nobody hears twice. Every alert has a one-click unsubscribe link.
+- **Last one standing.** `lastSurvivor` on a title: exactly one alive and at
+  least two dead (whole cast, else top-billed 10). Saved on `title` for the
+  `last-one-standing` list.
+- **Share images.** Hand-laid-out SVG + resvg, no satori (newer satori
+  compiles wasm at runtime, which Workers forbid). Fonts are TTF in
+  `src/assets/og` imported as `.bin`; wasm is imported with `?module`.
+- **Usage and cost.** Every outside call that costs or is limited goes
+  through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og). The
+  report is owner only (`ADMIN_TOKEN` bearer, 404 otherwise) and keeps the
+  same `version: 1` shape on every site for a central dashboard. Keep
+  `site.costs` in step with Cloudflare's and Resend's price pages.
+- **Accounts are API first.** Every account feature is a `/api/v1/me/*`
+  endpoint (docs/api.md); web pages call the same endpoints from the
+  browser. `withUser()` in `lib/api.ts` checks the session (cookie or
+  bearer) and requires JSON for changes (CSRF guard). Pages never look up
+  the session just to draw the header: `looksSignedIn()` checks the cookie.
+  Never trust names or photos from the client: look them up on TMDB.
 - **API stability.** The Android app depends on `src/lib/titles.ts` shapes.
   Add fields freely; renaming or removing one needs `/api/v2`. Update
   `docs/api.md` with any change.
@@ -63,10 +100,12 @@ src/
   No raw Tailwind colors (they break dark mode). Light/dark follows the
   device unless picked with `ThemeSwitch` (cookie, `/theme`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
-- **Secrets.** `TMDB_API_KEY` only: `.dev.vars` locally,
-  `npx wrangler secret put TMDB_API_KEY` in production. Never commit it.
-  `TMDB_BASE_URL` and `WIKIDATA_SPARQL_URL` exist only so tests can point at fakes.
-- **Tests** (`tests/castcasket.spec.ts`): `npm test` builds, starts the site on
+- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`: `.dev.vars` locally,
+  `npx wrangler secret put <NAME>` in production. Without
+  `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
+  Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,
+  `WIKIDATA_SPARQL_URL`, `RESEND_BASE_URL` and `CF_GRAPHQL_URL` exist only so tests can point at fakes.
+- **Tests** (`tests/*.spec.ts`; the fake also takes Resend emails, read back at `/__emails`): `npm test` builds, starts the site on
   an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
   `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,
   caching, lists, sitemap, JSON-LD, the cron job
@@ -87,6 +126,5 @@ src/
 
 ## Ideas
 
-- [ ] Person pages (filmography with who's still alive among co-stars)
-- [ ] "Last surviving cast member" callouts
+- [ ] Google sign-in for the app
 - [ ] Android app on top of `/api/v1`

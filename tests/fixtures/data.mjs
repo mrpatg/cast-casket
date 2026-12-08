@@ -24,6 +24,8 @@ export const people = {
   12: { name: 'Lou Feather', wd: { born: '1952-02-02' } },
   20: { name: 'Mo Quill', wd: { born: '1970-10-10' } },
   21: { name: 'Nell Ostrander', wd: { born: '1940-03-03', died: '2010-08-08', article: 'https://en.wikipedia.org/wiki/Nell_Ostrander' } },
+  // Died ten days before the test run, for death alerts (alerts only cover recent deaths).
+  23: { name: 'Pearl Dunmore', wd: { born: '1931-08-08', died: new Date(Date.now() - 10 * 86400 * 1000).toISOString().slice(0, 10) } },
   22: { name: 'Otto Brisk', wd: { born: '1935-11-11', died: '2015-06-06', image: 'http://commons.wikimedia.org/wiki/Special:FilePath/Otto%20Brisk.jpg' } },
 };
 
@@ -112,12 +114,47 @@ tmdb['/movie/9002'] = {
   credits: { cast: [3, 4, 9, 11, 12].map((id, i) => ({ ...person(id, people[id].name), character: `Part ${id}`, order: i })) },
   external_ids: {},
 };
+// Everyone but Cora Pennington has died: "last one standing".
+tmdb['/movie/9003'] = {
+  id: 9003,
+  title: 'Last Reel',
+  overview: 'One of them is still around.',
+  release_date: '1965-03-03',
+  runtime: 101,
+  status: 'Released',
+  poster_path: '/last.jpg',
+  credits: { cast: [1, 10, 21, 3].map((id, i) => ({ ...person(id, people[id].name), character: `Lead ${id}`, order: i })) },
+  external_ids: {},
+};
 const discover = { page: 1, total_pages: 1, total_results: 2, results: [{ id: 9001, media_type: 'movie', title: 'Midnight Ferry' }, { id: 9002, media_type: 'movie', title: 'Quiet Harbor' }] };
 tmdb['/trending/all/day'] = discover;
 tmdb['/movie/top_rated'] = { ...discover, results: discover.results.map(({ media_type, ...r }) => r) };
 tmdb['/tv/top_rated'] = { page: 1, total_pages: 1, total_results: 0, results: [] };
 tmdb['/tv/popular'] = tmdb['/tv/top_rated'];
 
+// Every person has a TMDB page; birthday/deathday only for the ones Wikidata doesn't know (7, 8).
 for (const [id, p] of Object.entries(people)) {
-  if (p.tmdb) tmdb[`/person/${id}`] = { id: Number(id), name: p.name, birthday: p.tmdb.birthday ?? null, deathday: p.tmdb.deathday ?? null, imdb_id: p.tmdb.imdb_id ?? null, external_ids: {} };
+  const n = Number(id);
+  const inMovie = n <= 12;
+  tmdb[`/person/${id}`] = {
+    id: n,
+    name: p.name,
+    profile_path: n === 8 || n === 22 ? null : `/p${id}.jpg`,
+    birthday: p.tmdb?.birthday ?? null,
+    deathday: p.tmdb?.deathday ?? null,
+    imdb_id: p.tmdb?.imdb_id ?? null,
+    biography: `${p.name} is a made-up actor for tests.`,
+    external_ids: {},
+    combined_credits: {
+      cast: inMovie ? [{ id: 9001, media_type: 'movie', title: 'Midnight Ferry', character: `Role ${id}`, release_date: '1958-04-02', vote_count: 10 }] : [],
+    },
+  };
+}
+
+/** /search/person: people whose name contains the query. */
+export function searchPeople(q) {
+  const results = Object.entries(people)
+    .filter(([, p]) => p.name.toLowerCase().includes(q.toLowerCase()))
+    .map(([id, p]) => ({ id: Number(id), name: p.name, profile_path: `/p${id}.jpg`, known_for: [{ title: 'Midnight Ferry' }] }));
+  return { page: 1, total_pages: 1, total_results: results.length, results };
 }

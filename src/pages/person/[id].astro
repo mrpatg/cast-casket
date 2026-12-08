@@ -1,0 +1,90 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import ErrorState from '../../components/ErrorState.astro';
+import FavButton from '../../components/FavButton.astro';
+import PickButton from '../../components/PickButton.astro';
+import { parseId } from '../../lib/http';
+import { load, type Loaded } from '../../lib/page-load';
+import { personPage, type PersonPage } from '../../lib/person';
+import { formatDate } from '../../lib/format';
+import { ldScript } from '../../lib/seo';
+import { site } from '../../config/site';
+
+const id = parseId(Astro.params.id);
+const result: Loaded<PersonPage> = id ? await load(() => personPage(id)) : { ok: false, status: 404, title: 'Nothing here', message: "That isn't a person we know." };
+if (result.ok && decodeURI(Astro.url.pathname) !== result.data.path) return Astro.redirect(result.data.path, 301);
+if (!result.ok) Astro.response.status = result.status;
+const p = result.ok ? result.data : null;
+const approx = p?.ageApproximate ? 'about ' : '';
+const statusLine = !p
+  ? ''
+  : p.status === 'dead'
+    ? `Died ${formatDate(p.died, p.diedPrecision)}${p.age !== null ? ` at ${approx}${p.age}` : ''}${p.born ? ` · born ${formatDate(p.born, p.bornPrecision)}` : ''}`
+    : p.status === 'alive'
+      ? `Alive, ${approx}${p.age} · born ${formatDate(p.born, p.bornPrecision)}`
+      : p.born
+        ? `Born ${formatDate(p.born, p.bornPrecision)}, no death record`
+        : 'No birth or death record found';
+const question = p ? `Is ${p.name} still alive?` : '';
+const answerText = !p ? '' : p.status === 'dead' ? `No. ${p.name} died on ${formatDate(p.died, p.diedPrecision)}${p.age !== null ? ` at the age of ${approx}${p.age}` : ''}.` : p.status === 'alive' ? `Yes. ${p.name} is alive and ${approx}${p.age} years old.` : `We couldn't find a record either way for ${p.name}.`;
+const ld = p && {
+  '@context': 'https://schema.org',
+  '@type': 'Person',
+  name: p.name,
+  url: `${site.url}${p.path}`,
+  ...(p.born && p.bornPrecision === 'day' ? { birthDate: p.born } : {}),
+  ...(p.died && p.diedPrecision === 'day' ? { deathDate: p.died } : {}),
+  ...(p.photo ? { image: p.photo.large } : {}),
+  sameAs: [p.links.wikipedia, p.links.imdb, p.links.tmdb].filter(Boolean),
+};
+---
+
+<Layout fullTitle={p ? `${question} ${p.name} age and status · ${site.name}` : undefined} title={result.ok ? undefined : result.title} description={answerText || undefined} image={p ? `/og/person/${p.id}.png` : undefined} noindex={!p}>
+  {ld && <script type="application/ld+json" slot="head" set:html={ldScript(ld)} />}
+  {p ? (
+    <section class="pt-8">
+      <div class="flex gap-5">
+        {p.photo ? <img src={p.photo.large} alt={p.name} width="160" height="240" class={`h-48 w-32 shrink-0 rounded-2xl object-cover shadow-lift sm:h-60 sm:w-40 ${p.status === 'dead' ? 'grayscale-[85%]' : ''}`} /> : <span class="h-48 w-32 shrink-0 rounded-2xl bg-ink/10"></span>}
+        <div class="min-w-0">
+          <span class={`rounded-md px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${p.status === 'alive' ? 'bg-alive/12 text-alive' : p.status === 'dead' ? 'bg-dead/12 text-dead' : 'bg-ink/8 text-muted'}`} data-person-status>{p.status === 'alive' ? 'Alive' : p.status === 'dead' ? 'Dead' : 'Unknown'}</span>
+          <h1 class="mt-2 font-display text-3xl sm:text-4xl">{p.status === 'dead' && <span class="text-dead">† </span>}{p.name}</h1>
+          <p class="mt-1 font-semibold">{statusLine}</p>
+          <p class="mt-3 flex flex-wrap gap-2">
+            <FavButton kind="person" id={p.id} name={p.name} label />
+            <PickButton personId={p.id} name={p.name} label />
+            {[
+              { label: 'Wikipedia', href: p.links.wikipedia },
+              { label: 'IMDb', href: p.links.imdb },
+              { label: 'TMDB', href: p.links.tmdb },
+            ]
+              .filter((l) => l.href)
+              .map((l) => <a href={l.href} target="_blank" rel="noopener" class="rounded-lg bg-surface px-2.5 py-1 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft">{l.label}</a>)}
+          </p>
+        </div>
+      </div>
+      <h2 class="mt-8 font-display text-xl">{question}</h2>
+      <p class="mt-1" data-person-answer>{answerText}</p>
+      {p.biography && <p class="mt-4 line-clamp-6 max-w-prose text-sm leading-relaxed text-muted">{p.biography}</p>}
+      {p.knownFor.length > 0 && (
+        <section class="mt-8">
+          <h2 class="font-display text-xl">Known for</h2>
+          <ul class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {p.knownFor.map((c) => (
+              <li>
+                <a href={c.path} class="flex items-center gap-3 rounded-2xl bg-surface p-2.5 ring-1 ring-line hover:ring-primary">
+                  {c.poster ? <img src={c.poster} alt="" loading="lazy" class="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <span class="h-16 w-11 shrink-0 rounded-lg bg-ink/10"></span>}
+                  <span class="min-w-0">
+                    <span class="block truncate font-semibold">{c.title}</span>
+                    <span class="block truncate text-xs text-muted">{[c.year, c.character && `as ${c.character}`].filter(Boolean).join(' · ')}</span>
+                  </span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </section>
+  ) : (
+    !result.ok && <ErrorState title={result.title} message={result.message} />
+  )}
+</Layout>

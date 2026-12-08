@@ -3,13 +3,15 @@
  * Fake TMDB and Wikidata for the regression tests (tests/fixtures/data.mjs).
  * TMDB: GET /3/<path>, needs api_key=test-key. Wikidata: POST /sparql.
  * GET /__calls lists how many times each TMDB path was requested, so tests
- * can check the D1 cache.
+ * can check the D1 cache. Resend: POST /emails (needs key re_test) stores the
+ * email; GET /__emails lists them, newest last.
  */
 import { createServer } from 'node:http';
-import { people, tmdb } from '../tests/fixtures/data.mjs';
+import { people, searchPeople, tmdb } from '../tests/fixtures/data.mjs';
 
 const PORT = Number(process.env.MOCK_UPSTREAM_PORT ?? 8799);
 const calls = {};
+const emails = [];
 
 const send = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json' });
@@ -39,6 +41,34 @@ function sparql(query) {
 createServer((req, res) => {
   const url = new URL(req.url, `http://localhost:${PORT}`);
   if (url.pathname === '/__calls') return send(res, 200, calls);
+  if (url.pathname === '/__emails') return send(res, 200, emails);
+  // Cloudflare GraphQL Analytics (usage report): fixed numbers per dataset.
+  if (url.pathname === '/graphql' && req.method === 'POST') {
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      if (req.headers.authorization !== 'Bearer cf-test') return send(res, 200, { data: null, errors: [{ message: 'Authentication error' }] });
+      const q = JSON.parse(body).query;
+      const account = q.includes('workersInvocationsAdaptive')
+        ? { workersInvocationsAdaptive: [{ sum: { requests: 12_000_000, errors: 3, subrequests: 900, cpuTimeUs: 40_000_000_000 } }] }
+        : q.includes('d1AnalyticsAdaptiveGroups')
+          ? { d1AnalyticsAdaptiveGroups: [{ sum: { rowsRead: 1_000_000, rowsWritten: 60_000_000, readQueries: 500, writeQueries: 200 } }] }
+          : { d1StorageAdaptiveGroups: [{ max: { databaseSizeBytes: 2_000_000 } }] };
+      send(res, 200, { data: { viewer: { accounts: [account] } }, errors: null });
+    });
+    return;
+  }
+  if (url.pathname === '/emails' && req.method === 'POST') {
+    if (req.headers.authorization !== 'Bearer re_test') return send(res, 401, { message: 'Invalid API key' });
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      const email = { id: `email_${emails.length + 1}`, ...JSON.parse(body) };
+      emails.push(email);
+      send(res, 200, { id: email.id });
+    });
+    return;
+  }
   if (url.pathname === '/sparql' && req.method === 'POST') {
     let body = '';
     req.on('data', (c) => (body += c));
@@ -58,6 +88,7 @@ createServer((req, res) => {
       const results = data.results.filter((r) => (r.title ?? r.name).toLowerCase().includes(q) || q === 'all');
       return send(res, 200, { ...data, results, total_results: results.length });
     }
+    if (path === '/search/person') return send(res, 200, searchPeople(url.searchParams.get('query') ?? ''));
     return tmdb[path] ? send(res, 200, tmdb[path]) : send(res, 404, { status_message: 'Not found' });
   }
   send(res, 404, { error: 'unknown mock route' });

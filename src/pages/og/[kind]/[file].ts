@@ -1,0 +1,61 @@
+import type { APIRoute } from 'astro';
+import { formatDate } from '../../../lib/format';
+import { parseId } from '../../../lib/http';
+import { personImage, picksImage, titleImage } from '../../../lib/og';
+import { personPage } from '../../../lib/person';
+import { getPickList } from '../../../lib/picks';
+import { moviePage, tvPage, type TitlePage } from '../../../lib/titles';
+
+/**
+ * GET /og/{movie|tv|person}/{id}.png and /og/picks/{id}.png — share images
+ * (src/lib/og.ts). Cached at the edge for a day.
+ */
+const DAY = 86400;
+
+const titleLine = (p: TitlePage) =>
+  [p.kind === 'tv' ? 'TV' : 'Movie', p.years?.start ? `${p.years.start}–${p.years.running ? 'now' : (p.years.end ?? '')}` : p.released?.slice(0, 4), p.episodeCount ? `${p.episodeCount} episodes` : null]
+    .filter(Boolean)
+    .join(' · ');
+
+async function draw(kind: string, id: string): Promise<Uint8Array | null> {
+  if (kind === 'picks') {
+    if (!/^[\w-]{4,40}$/.test(id)) return null;
+    const list = await getPickList(id, null);
+    return picksImage({ name: list.name, owner: list.owner.name, headline: list.headline, stats: list.stats, people: list.people.map((x) => ({ photo: x.photo?.small ?? null, status: x.status })) });
+  }
+  const n = parseId(id);
+  if (n === null) return null;
+  if (kind === 'movie' || kind === 'tv') {
+    const p = kind === 'movie' ? await moviePage(n) : await tvPage(n);
+    const extra = p.lastSurvivor?.scope === 'cast' ? `last one standing: ${p.lastSurvivor.name}` : null;
+    return titleImage({ title: p.title, line: titleLine(p), poster: p.poster, stats: p.stats, extra });
+  }
+  if (kind === 'person') {
+    const p = await personPage(n);
+    const age = p.age !== null ? `, aged ${p.ageApproximate ? 'about ' : ''}${p.age}` : '';
+    const line = p.status === 'dead' ? `Died ${formatDate(p.died, p.diedPrecision ?? 'day')}${age}` : p.status === 'alive' ? `Alive${age}` : 'No birth or death date on record';
+    return personImage({ name: p.name, status: p.status, line, photo: p.photo?.large ?? null, knownFor: p.knownFor.slice(0, 3).map((k) => k.title).join(', ') });
+  }
+  return null;
+}
+
+export const GET: APIRoute = async ({ params, request }) => {
+  const kind = params.kind ?? '';
+  const match = /^(.+)\.png$/.exec(params.file ?? '');
+  if (!match) return new Response('Not found', { status: 404 });
+  const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
+  const key = new Request(new URL(request.url).origin + new URL(request.url).pathname);
+  const hit = await cache?.match(key).catch(() => undefined);
+  if (hit) return hit;
+  try {
+    const png = await draw(kind, match[1]);
+    if (!png) return new Response('Not found', { status: 404 });
+    const res = new Response(png as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/png', 'cache-control': `public, max-age=${DAY}` } });
+    await cache?.put(key, res.clone()).catch(() => undefined);
+    return res;
+  } catch (err) {
+    const status = (err as { status?: number }).status === 404 ? 404 : 500;
+    if (status === 500) console.error('share image failed', kind, params.file, err);
+    return new Response(status === 404 ? 'Not found' : 'Could not draw this image', { status, headers: { 'cache-control': 'no-store' } });
+  }
+};

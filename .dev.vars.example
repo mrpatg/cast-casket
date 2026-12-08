@@ -5,3 +5,19 @@
 # TMDB (search, titles, cast, photos). Free: themoviedb.org → Settings → API.
 # Either the "API Key" (v3) or the "API Read Access Token" (v4) works.
 TMDB_API_KEY=
+
+# Accounts (sign in, favorites, picks). Generate with: openssl rand -base64 32
+# Without it the site works but accounts are switched off.
+BETTER_AUTH_SECRET=
+
+# Email (welcome + confirm, password reset, death alerts) through Resend:
+# resend.com → API Keys. The sender (site.email.from) must be on a domain
+# verified in Resend. Without it, emails are skipped and logged.
+RESEND_API_KEY=
+
+# Owner-only usage and cost report (GET /api/v1/admin/usage).
+# ADMIN_TOKEN: any long random string, sent as "Authorization: Bearer <token>".
+# CF_API_TOKEN: Cloudflare API token with Account Analytics Read.
+ADMIN_TOKEN=
+CF_ACCOUNT_ID=
+CF_API_TOKEN=

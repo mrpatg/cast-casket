@@ -1,0 +1,196 @@
+---
+/**
+ * A shared lineup of picks. Anyone with the link sees it; the owner also
+ * gets controls to rename, add (person search), remove, reorder and delete,
+ * all through /api/v1/me/picks/*.
+ */
+import Layout from '../../layouts/Layout.astro';
+import ErrorState from '../../components/ErrorState.astro';
+import PersonTile from '../../components/PersonTile.astro';
+import StatusBar from '../../components/StatusBar.astro';
+import { currentUser } from '../../lib/auth';
+import { getPickList, type PickList } from '../../lib/picks';
+import { formatDate } from '../../lib/format';
+
+const viewer = await currentUser(Astro.request);
+let list: PickList | null = null;
+let failed = false;
+try {
+  list = await getPickList(Astro.params.id ?? '', viewer?.id ?? null);
+} catch (err) {
+  failed = (err as { status?: number }).status !== 404;
+  if (failed) console.error('picks page failed', err);
+  Astro.response.status = failed ? 500 : 404;
+}
+const toneText = list ? { alive: 'text-alive', dead: 'text-dead', mixed: 'text-ink', unknown: 'text-muted' }[list.stats.tone] : '';
+const shareText = list ? `${list.name}: ${list.headline}. My CastCasket picks` : '';
+---
+
+<Layout
+  title={list ? `${list.name} · ${list.owner.name}'s picks` : 'Picks not found'}
+  description={list ? `${list.owner.name}'s picks: ${list.headline}. ${list.stats.verdict}.` : undefined}
+  image={list ? `/og/picks/${list.id}.png` : undefined}
+  noindex
+>
+  {list ? (
+    <section class="pt-8" data-picks={list.id} data-mine={String(list.mine)}>
+      <p class="text-sm font-semibold uppercase tracking-widest text-primary">{list.owner.name}'s picks</p>
+      <h1 class="mt-1 font-display text-3xl" data-picks-name>{list.name}</h1>
+      {list.note && <p class="mt-1 max-w-prose text-muted">{list.note}</p>}
+
+      <div class="mt-5 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+        <div class="flex items-end justify-between gap-4">
+          <div>
+            <p class={`font-display text-2xl ${toneText}`} data-picks-headline>{list.headline}</p>
+            <p class="text-sm text-muted">{list.stats.verdict} · {list.people.length}/{list.maxPeople} picked</p>
+          </div>
+          {list.stats.percentDead !== null && <p class={`font-display text-4xl ${toneText}`}>{100 - list.stats.percentDead}%<span class="block text-right text-xs font-normal text-muted">alive</span></p>}
+        </div>
+        <StatusBar stats={list.stats} class="mt-4" />
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button type="button" class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground" data-share data-url={list.shareUrl} data-text={shareText}>Share</button>
+          <span class="self-center text-xs text-muted">Updated {formatDate(list.updatedAt.slice(0, 10))}</span>
+        </div>
+      </div>
+
+      {list.people.length ? (
+        <ol class="mt-6 grid gap-2 sm:grid-cols-2" data-picks-people>
+          {list.people.map((p, i) => (
+            <PersonTile id={p.id} name={p.name} path={p.path} photo={p.photo?.small ?? null} status={p.status} born={p.born} died={p.died} age={p.age} note={p.note} rank={i + 1}>
+              {list!.mine && (
+                <span class="flex shrink-0 flex-col gap-1" data-owner-tools>
+                  <button type="button" class="rounded-md px-1.5 text-muted hover:text-ink disabled:opacity-30" aria-label={`Move ${p.name} up`} data-move-up={p.id} disabled={i === 0}>↑</button>
+                  <button type="button" class="rounded-md px-1.5 text-muted hover:text-danger" aria-label={`Remove ${p.name}`} data-remove={p.id}>✕</button>
+                </span>
+              )}
+            </PersonTile>
+          ))}
+        </ol>
+      ) : (
+        <p class="mt-6 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line">No picks yet.</p>
+      )}
+
+      {list.mine && (
+        <div class="mt-8 rounded-3xl bg-surface p-5 ring-1 ring-line" data-owner-panel>
+          <h2 class="font-display text-lg">Add people</h2>
+          <p class="text-sm text-muted">Search for an actor or actress, or use “+ Pick” on any cast list.</p>
+          <form class="relative mt-3" data-person-search>
+            <label class="sr-only" for="person-q">Search people</label>
+            <input id="person-q" name="q" autocomplete="off" placeholder="Search people" class="w-full rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" disabled={list.people.length >= list.maxPeople} />
+            <ul class="mt-2 grid gap-1" data-person-results></ul>
+          </form>
+          <h2 class="mt-6 font-display text-lg">Settings</h2>
+          <form class="mt-2 flex flex-wrap gap-2" data-rename>
+            <label class="sr-only" for="rename">Name</label>
+            <input id="rename" name="name" value={list.name} maxlength="80" required class="min-w-0 flex-1 rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
+            <button class="rounded-xl px-3 py-2 text-sm font-semibold ring-1 ring-line hover:bg-primary-soft">Rename</button>
+          </form>
+          <button type="button" class="mt-4 text-sm font-semibold text-danger hover:underline" data-delete-list>Delete this list</button>
+        </div>
+      )}
+    </section>
+  ) : (
+    <ErrorState title={failed ? 'Lookup failed' : 'No picks here'} message={failed ? 'Something went wrong. Please try again.' : "That link doesn't match any picks. It may have been deleted."} />
+  )}
+</Layout>
+
+<script>
+  import { toast } from '../../scripts/account';
+
+  const root = document.querySelector<HTMLElement>('[data-picks]');
+  const id = root?.dataset.picks;
+  const call = async (method: string, path: string, body?: unknown) => {
+    const res = await fetch(path, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const data = (await res.json().catch(() => ({}))) as { error?: string };
+    if (!res.ok) throw new Error(data.error ?? 'Something went wrong.');
+    return data;
+  };
+  const reload = () => location.reload();
+  const fail = (err: unknown) => toast((err as Error).message);
+
+  document.querySelector<HTMLButtonElement>('[data-share]')?.addEventListener('click', async (e) => {
+    const b = e.currentTarget as HTMLButtonElement;
+    const url = b.dataset.url!;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: document.title, text: b.dataset.text, url });
+        return;
+      } catch {
+        /* cancelled: fall back to copying */
+      }
+    }
+    await navigator.clipboard?.writeText(url).catch(() => {});
+    toast('Link copied.');
+  });
+
+  if (root?.dataset.mine === 'true' && id) {
+    document.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const remove = t.closest<HTMLElement>('[data-remove]');
+      if (remove) call('DELETE', `/api/v1/me/picks/${id}/people/${remove.dataset.remove}`).then(reload, fail);
+      const up = t.closest<HTMLElement>('[data-move-up]');
+      if (up) {
+        const order = [...document.querySelectorAll<HTMLElement>('[data-picks-people] [data-person]')].map((li) => Number(li.dataset.person));
+        const i = order.indexOf(Number(up.dataset.moveUp));
+        if (i > 0) [order[i - 1], order[i]] = [order[i], order[i - 1]];
+        call('PATCH', `/api/v1/me/picks/${id}`, { order }).then(reload, fail);
+      }
+    });
+    document.querySelector<HTMLFormElement>('[data-rename]')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const name = ((e.currentTarget as HTMLFormElement).elements.namedItem('name') as HTMLInputElement).value;
+      call('PATCH', `/api/v1/me/picks/${id}`, { name }).then(reload, fail);
+    });
+    const del = document.querySelector<HTMLButtonElement>('[data-delete-list]');
+    del?.addEventListener('click', () => {
+      if (del.dataset.confirm !== 'yes') {
+        del.dataset.confirm = 'yes';
+        del.textContent = 'Click again to delete for good';
+        return;
+      }
+      call('DELETE', `/api/v1/me/picks/${id}`).then(() => (location.href = '/account'), fail);
+    });
+    const search = document.querySelector<HTMLFormElement>('[data-person-search]');
+    const input = search?.querySelector<HTMLInputElement>('input');
+    const results = search?.querySelector<HTMLUListElement>('[data-person-results]');
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    search?.addEventListener('submit', (e) => e.preventDefault());
+    input?.addEventListener('input', () => {
+      clearTimeout(timer);
+      const q = input.value.trim();
+      if (q.length < 2) return results?.replaceChildren();
+      timer = setTimeout(async () => {
+        const data = (await call('GET', `/api/v1/people/search?q=${encodeURIComponent(q)}`).catch(() => ({ results: [] }))) as {
+          results: { id: number; name: string; photo: string | null; knownFor: string[] }[];
+        };
+        results?.replaceChildren(
+          ...data.results.slice(0, 8).map((p) => {
+            const li = document.createElement('li');
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-primary-soft';
+            b.dataset.addPerson = String(p.id);
+            const img = document.createElement(p.photo ? 'img' : 'span');
+            img.className = 'h-12 w-8 shrink-0 rounded-md bg-ink/10 object-cover';
+            if (img instanceof HTMLImageElement && p.photo) img.src = p.photo;
+            const text = document.createElement('span');
+            text.className = 'min-w-0';
+            const name = document.createElement('span');
+            name.className = 'block font-semibold';
+            name.textContent = p.name;
+            const known = document.createElement('span');
+            known.className = 'block truncate text-xs text-muted';
+            known.textContent = p.knownFor.join(', ');
+            text.appendChild(name);
+            text.appendChild(known);
+            b.appendChild(img);
+            b.appendChild(text);
+            b.addEventListener('click', () => call('POST', `/api/v1/me/picks/${id}/people`, { personId: p.id }).then(reload, fail));
+            li.appendChild(b);
+            return li;
+          }),
+        );
+      }, 250);
+    });
+  }
+</script>

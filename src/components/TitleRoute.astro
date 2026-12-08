@@ -13,7 +13,7 @@ const { result } = Astro.props;
 const page = result.ok ? result.data : null;
 ---
 
-<Layout fullTitle={page ? seoTitle(page) : undefined} title={result.ok ? undefined : result.title} description={page ? answer(page) : undefined} image={page?.poster} noindex={!page}>
+<Layout fullTitle={page ? seoTitle(page) : undefined} title={result.ok ? undefined : result.title} description={page ? answer(page) : undefined} image={page && (page.kind === 'movie' || page.kind === 'tv') ? `/og/${page.kind}/${page.id}.png` : page?.poster} noindex={!page}>
   {page && jsonLd(page).map((d) => <script type="application/ld+json" slot="head" set:html={ldScript(d)} />)}
   {page ? <TitleView page={page} /> : !result.ok && <ErrorState title={result.title} message={result.message} />}
 </Layout>

@@ -50,6 +50,52 @@ export const site = {
     /** Re-check a saved title after this many seconds. */
     staleAfter: 60 * 60 * 24 * 3,
   },
+  /** Who made it: shown in the footer and on /about. */
+  creator: {
+    name: 'Patrick Godbey',
+    url: 'https://patrickgodbey.com',
+    github: 'https://github.com/mrpatg/cast-casket',
+  },
+  /**
+   * Outgoing email (Resend, src/lib/email.ts). The sender's domain must be
+   * verified in Resend. Leave replyTo empty to send without one.
+   */
+  /**
+   * Death alerts (src/lib/alerts.ts), run with the cron job. Each run
+   * re-checks up to `checkPerRun` followed people (one Wikidata query) and
+   * sends at most `emailsPerRun` emails. Only deaths within `recentDays` are
+   * sent, and none from before someone turned alerts on.
+   */
+  alerts: {
+    checkPerRun: 150,
+    emailsPerRun: 10,
+    recentDays: 60,
+  },
+  /**
+   * What this site costs (src/lib/usage.ts, GET /api/v1/admin/usage).
+   * Cloudflare list prices for the Workers Paid plan (checked Dec 2026,
+   * developers.cloudflare.com/workers/platform/pricing). Allowances and the
+   * $5 base are per Cloudflare account, shared by every Worker on it.
+   * `fixed` is anything billed outside the APIs: edit amounts to match bills.
+   */
+  costs: {
+    workersPlan: 'paid' as 'paid' | 'free',
+    cloudflare: {
+      baseMonthly: 5,
+      requests: { included: 10_000_000, perMillion: 0.3 },
+      cpuMs: { included: 30_000_000, perMillion: 0.02 },
+      d1RowsRead: { included: 25_000_000_000, perMillion: 0.001 },
+      d1RowsWritten: { included: 50_000_000, perMillion: 1 },
+      d1StorageGb: { included: 5, perGbMonth: 0.75 },
+    },
+    /** Free tiers: TMDB and Wikidata cost nothing; Resend's free plan covers 3,000 emails a month. */
+    resend: { plan: 'free', monthly: 0, includedEmails: 3000 },
+    fixed: [{ name: 'castcasket.com domain', yearly: 10.44 }] as { name: string; yearly?: number; monthly?: number }[],
+  },
+  email: {
+    from: 'CastCasket <hello@castcasket.com>',
+    replyTo: '',
+  },
   /** Public site address, for the sitemap and structured data. */
   url: 'https://castcasket.com',
   /** Cloudflare Web Analytics token (cookie-free). Empty to leave it off. */

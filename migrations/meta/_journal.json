@@ -15,6 +15,27 @@
       "when": 1796681900925,
       "tag": "0001_lists",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796682288504,
+      "tag": "0002_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796683541949,
+      "tag": "0003_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796685286447,
+      "tag": "0004_usage",
+      "breakpoints": true
     }
   ]
 }

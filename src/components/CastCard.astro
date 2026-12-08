@@ -5,10 +5,17 @@
  */
 import type { CastMember } from '../lib/titles';
 import { formatDate, yearOf } from '../lib/format';
+import { personPath } from '../lib/person';
+import FavButton from './FavButton.astro';
+import PickButton from './PickButton.astro';
 interface Props {
   person: CastMember;
+  /** Title they're listed for, used in the pick note ("Sam Malone in Cheers"). */
+  context?: string;
 }
-const { person: p } = Astro.props;
+const { person: p, context = '' } = Astro.props;
+const page = personPath(p.id, p.name);
+const note = [p.character, context].filter(Boolean).join(' in ').slice(0, 120);
 const edge = { alive: 'border-l-alive', dead: 'border-l-dead', unknown: 'border-l-line' }[p.status];
 const approx = p.ageApproximate ? 'about ' : '';
 let line: string;
@@ -28,7 +35,7 @@ const links = [
 ---
 
 <li class={`flex gap-3 rounded-2xl border-l-4 bg-surface p-3 shadow-soft ring-1 ring-line ${edge}`} data-status={p.status} data-person={p.id}>
-  <a href={p.photo?.large ?? p.links.wikipedia ?? p.links.tmdb ?? '#'} target="_blank" rel="noopener" class="shrink-0" aria-label={`Photo of ${p.name}`}>
+  <a href={page} class="shrink-0" aria-label={`About ${p.name}`}>
     {p.photo ? (
       <img
         src={p.photo.small}
@@ -49,7 +56,7 @@ const links = [
     <div class="flex items-start justify-between gap-2">
       <h3 class="font-semibold leading-snug">
         {p.status === 'dead' && <span class="text-dead" aria-hidden="true">† </span>}
-        <a href={p.links.wikipedia ?? p.links.tmdb ?? '#'} target="_blank" rel="noopener" class="hover:underline">{p.name}</a>
+        <a href={page} class="hover:underline">{p.name}</a>
       </h3>
       <span
         class={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
@@ -66,6 +73,10 @@ const links = [
       {p.episodeCount !== null && <span class="text-muted">{p.episodeCount} ep{p.episodeCount === 1 ? '' : 's'}</span>}
       {p.guest && <span class="text-muted">Guest star</span>}
       {links.map((l) => <a href={l.href} target="_blank" rel="noopener" class="font-semibold text-primary hover:underline">{l.label}</a>)}
+      <span class="ml-auto flex items-center gap-2">
+        <FavButton kind="person" id={p.id} name={p.name} />
+        <PickButton personId={p.id} name={p.name} note={note} />
+      </span>
     </p>
   </div>
 </li>

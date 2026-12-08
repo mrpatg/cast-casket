@@ -8,6 +8,7 @@
  */
 import { env } from 'cloudflare:workers';
 import { cached } from './cache';
+import { count } from './usage';
 
 export const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
 
@@ -37,6 +38,7 @@ export async function tmdb<T>(path: string, params: Record<string, string | numb
     const bearer = key.startsWith('eyJ');
     if (!bearer) query.set('api_key', key);
     let res: Response;
+    count('tmdb');
     try {
       res = await fetch(`${baseUrl()}${path}?${query}`, {
         headers: { accept: 'application/json', ...(bearer ? { authorization: `Bearer ${key}` } : {}) },

@@ -37,7 +37,23 @@ Paste the `database_id` into `wrangler.jsonc` (replacing the zeros), commit it, 
 ```bash
 npm run db:migrate:remote
 npx wrangler secret put TMDB_API_KEY           # paste the key when asked (never commit it)
+npx wrangler secret put BETTER_AUTH_SECRET     # for accounts: paste the output of `openssl rand -base64 32`
+npx wrangler secret put RESEND_API_KEY         # for email (optional): a Resend API key
 ```
+
+**Usage and cost report (optional):** `GET /api/v1/admin/usage` (see
+`docs/api.md`). Set three secrets: `ADMIN_TOKEN` (any long random string,
+e.g. `openssl rand -base64 32`; your dashboard sends it as a bearer token),
+`CF_ACCOUNT_ID` (Cloudflare dashboard → Workers & Pages, right sidebar) and
+`CF_API_TOKEN` (My Profile → API Tokens → Create Token → Custom, permission
+**Account → Account Analytics → Read**, for your account only). Without the
+Cloudflare pair the report still shows TMDB, Wikidata and email counts.
+
+**Email (Resend):** in Resend, add the domain `castcasket.com` (Domains → Add)
+and add the DNS records it shows in Cloudflare DNS; once it says Verified,
+create an API key with sending access and set it as above. Emails come from
+`site.email.from` in `src/config/site.ts` (`hello@castcasket.com`). Without
+the key, the site works and emails are skipped.
 
 Connect the repo in the Cloudflare dashboard (Workers & Pages → the Worker →
 Settings → Build): production branch `master`, build command `npm run build`,

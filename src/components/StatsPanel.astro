@@ -7,7 +7,7 @@ interface Props {
   page: TitlePage;
 }
 const { page } = Astro.props;
-const { stats, mainCastStats, latestDeath } = page;
+const { stats, mainCastStats, latestDeath, lastSurvivor } = page;
 const toneText = { alive: 'text-alive', dead: 'text-dead', mixed: 'text-ink', unknown: 'text-muted' }[stats.tone];
 const toneRing = { alive: 'ring-alive/30', dead: 'ring-dead/30', mixed: 'ring-line', unknown: 'ring-line' }[stats.tone];
 ---
@@ -31,6 +31,17 @@ const toneRing = { alive: 'ring-alive/30', dead: 'ring-dead/30', mixed: 'ring-li
     <div class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-dead"></span><dt class="sr-only">Dead</dt><dd><strong data-count-dead>{stats.dead}</strong> dead</dd></div>
     {stats.unknown > 0 && <div class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-ink/25"></span><dt class="sr-only">Unknown</dt><dd><strong>{stats.unknown}</strong> unknown</dd></div>}
   </dl>
+  {lastSurvivor && (
+    <p class="mt-4 flex items-start gap-2 rounded-2xl bg-alive/10 p-3 text-sm ring-1 ring-alive/30" data-last-survivor>
+      <span aria-hidden="true" class="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full bg-alive"></span>
+      <span>
+        <strong>Last one standing:</strong>{' '}
+        <a href={`/person/${lastSurvivor.id}`} class="font-semibold hover:underline">{lastSurvivor.name}</a>
+        {lastSurvivor.character && <span class="text-muted"> ({lastSurvivor.character})</span>}
+        {' '}is the {lastSurvivor.scope === 'main' ? 'only top-billed cast member' : 'only cast member on record'} still alive{lastSurvivor.age !== null && `, at ${lastSurvivor.age}`}.
+      </span>
+    </p>
+  )}
   {(mainCastStats || latestDeath) && (
     <div class="mt-4 grid gap-3 border-t border-line pt-4 text-sm sm:grid-cols-2">
       {mainCastStats && (
