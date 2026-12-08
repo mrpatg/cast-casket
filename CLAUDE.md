@@ -35,6 +35,8 @@ src/
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
   lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
   lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
+  lib/community.ts      # followers ("follow" = favorite), picks, daily interest log (table interest_day), personCommunity()/titleCommunity()
+  lib/accent.ts         # page accent color from a poster/photo (resvg shrink → dominant hue), cached; .accented in global.css
   lib/usage.ts          # owner usage + cost report (/api/v1/admin/usage): own counters, Cloudflare GraphQL, site.costs prices
   lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
@@ -81,6 +83,13 @@ src/
 - **Share images.** Hand-laid-out SVG + resvg, no satori (newer satori
   compiles wasm at runtime, which Workers forbid). Fonts are TTF in
   `src/assets/og` imported as `.bin`; wasm is imported with `?module`.
+- **Pages and sharing.** Movie, show and person pages are themed from their
+  poster/photo: the wrapper gets `.accented` plus `accentStyle()`, which
+  re-points `--site-primary`, so primary utilities follow (still tokens, so
+  dark mode works). "Follow" in the UI is a favorite. `interest_day` holds
+  one row per thing per day with activity: views (middleware `VIEWED`, bots
+  skipped) and follower/pick totals written by `snapshot()` on change.
+  Keep it that light: no per-view rows, no history beyond what's charted.
 - **Usage and cost.** Every outside call that costs or is limited goes
   through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og). The
   report is owner only (`ADMIN_TOKEN` bearer, 404 otherwise) and keeps the
@@ -104,7 +113,7 @@ src/
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
   Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,
-  `WIKIDATA_SPARQL_URL`, `RESEND_BASE_URL` and `CF_GRAPHQL_URL` exist only so tests can point at fakes.
+  `TMDB_IMAGE_URL`, `WIKIDATA_SPARQL_URL`, `RESEND_BASE_URL` and `CF_GRAPHQL_URL` exist only so tests can point at fakes.
 - **Tests** (`tests/*.spec.ts`; the fake also takes Resend emails, read back at `/__emails`): `npm test` builds, starts the site on
   an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
   `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,

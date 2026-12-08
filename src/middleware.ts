@@ -3,6 +3,10 @@ import { env } from 'cloudflare:workers';
 import { canonicalRedirect } from './lib/canonical';
 import { EMAIL_PATHS, LIMITED_PREFIXES, overLimit } from './lib/rate-limit';
 import { apiError } from './lib/api';
+import { recordView, type ThingKind } from './lib/community';
+
+/** Movie, show (incl. seasons and episodes) and person pages and their API twins count as views. */
+const VIEWED = /^\/(?:api\/v1\/)?(movie|tv|person)\/(\d+)(?:[-/]|$)/;
 
 /**
  * Every request: redirect other custom domains to PRIMARY_HOST, limit
@@ -40,5 +44,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
       : new Response('Too many lookups. Please wait a minute and try again.', { status: 429, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '60' } });
     return secure(response, url);
   }
-  return secure(await next(), url);
+  const response = await next();
+  const viewed = response.status === 200 ? VIEWED.exec(url.pathname) : null;
+  if (viewed) recordView(viewed[1] as ThingKind, Number(viewed[2]), request);
+  return secure(response, url);
 });

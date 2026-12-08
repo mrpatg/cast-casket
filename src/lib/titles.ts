@@ -7,6 +7,8 @@
 import { waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { saveTitle } from './lists';
+import { accentFor, type Accent } from './accent';
+import { titleCommunity, type Community } from './community';
 import { slugify } from './http';
 import { lifeOf, personRecords, type Life, type LifeStatus, type PersonRecord } from './people';
 import {
@@ -121,6 +123,10 @@ export interface TitlePage {
   warnings: string[];
   /** ISO time this page's cast status was checked. */
   checkedAt: string;
+  /** Page accent colors from the poster (src/lib/accent.ts). Set by the page functions. */
+  accent?: Accent | null;
+  /** Followers and recent views of the movie or show (for seasons and episodes: the show). */
+  community?: Community;
 }
 
 export interface SearchResult {
@@ -290,6 +296,12 @@ export function survivorOf(cast: CastMember[], stats: CastStats, scope: LastSurv
 }
 
 /** Saves the page for the lists and sitemap after the response is sent (src/lib/lists.ts). */
+/** Adds the accent and follower counts (not part of the saved or cached title). */
+async function enrich(page: TitlePage): Promise<TitlePage> {
+  const [accent, community] = await Promise.all([accentFor(page.poster?.replace(/\/w\d+\//, '/w92/')), titleCommunity(page.kind === 'movie' ? 'movie' : 'tv', page.id)]);
+  return { ...page, accent, community };
+}
+
 function remember(page: TitlePage): TitlePage {
   try {
     waitUntil(saveTitle(page));
@@ -302,7 +314,7 @@ function remember(page: TitlePage): TitlePage {
 /* ---------- Movies ---------- */
 
 export async function moviePage(id: number): Promise<TitlePage> {
-  return remember(await buildMovie(id));
+  return enrich(remember(await buildMovie(id)));
 }
 
 export async function buildMovie(id: number): Promise<TitlePage> {
@@ -401,7 +413,7 @@ const seasonList = (t: TmdbTv, base: string) =>
     }));
 
 export async function tvPage(id: number): Promise<TitlePage> {
-  return remember(await buildTv(id));
+  return enrich(remember(await buildTv(id)));
 }
 
 export async function buildTv(id: number): Promise<TitlePage> {
@@ -455,6 +467,10 @@ export async function buildTv(id: number): Promise<TitlePage> {
 }
 
 export async function seasonPage(id: number, seasonNumber: number): Promise<TitlePage> {
+  return enrich(await buildSeason(id, seasonNumber));
+}
+
+async function buildSeason(id: number, seasonNumber: number): Promise<TitlePage> {
   const [t, s] = await Promise.all([
     getTv(id),
     tmdb<TmdbSeason>(`/tv/${id}/season/${seasonNumber}`, { append_to_response: 'aggregate_credits' }, site.cache.title),
@@ -507,6 +523,10 @@ export async function seasonPage(id: number, seasonNumber: number): Promise<Titl
 }
 
 export async function episodePage(id: number, seasonNumber: number, episodeNumber: number): Promise<TitlePage> {
+  return enrich(await buildEpisode(id, seasonNumber, episodeNumber));
+}
+
+async function buildEpisode(id: number, seasonNumber: number, episodeNumber: number): Promise<TitlePage> {
   const [t, e] = await Promise.all([
     getTv(id),
     tmdb<TmdbEpisode>(`/tv/${id}/season/${seasonNumber}/episode/${episodeNumber}`, { append_to_response: 'credits' }, site.cache.title),

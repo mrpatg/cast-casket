@@ -6,6 +6,8 @@ import { answer } from '../lib/seo';
 import StatsPanel from './StatsPanel.astro';
 import CastList from './CastList.astro';
 import FavButton from './FavButton.astro';
+import { accentStyle } from '../lib/accent';
+import { personPath } from '../lib/person';
 interface Props {
   page: TitlePage;
 }
@@ -16,17 +18,21 @@ const links = [
   { label: 'IMDb', href: page.links.imdb },
   { label: 'TMDB', href: page.links.tmdb },
 ].filter((l) => l.href);
+const followKind = page.kind === 'movie' ? 'movie' : 'tv';
+const followName = page.show?.title ?? page.title;
+// The faces people come for: top-billed regulars, photo first.
+const mainCast = page.cast.filter((c) => !c.guest).slice(0, 8);
 ---
 
-<div class="relative -mx-4 overflow-hidden">
-  {page.backdrop && (
-    <div class="absolute inset-0 -z-10" aria-hidden="true">
-      <img src={page.backdrop} alt="" class="h-full w-full object-cover opacity-20 blur-sm" />
-      <div class="absolute inset-0 bg-gradient-to-b from-canvas/40 to-canvas"></div>
-    </div>
-  )}
-  <div class="flex gap-4 px-4 pt-6 sm:gap-5">
-    {page.poster && <img src={page.poster} alt={`${page.title} poster`} width="160" height="240" class="h-36 w-24 shrink-0 self-start rounded-2xl bg-ink/10 object-cover shadow-lift sm:h-60 sm:w-40" />}
+<div class="accented" style={accentStyle(page.accent ?? null)} data-accent={page.accent ? page.accent.hue : undefined}>
+
+<div class="relative -mx-4 overflow-hidden pb-4">
+  <div class="absolute inset-0 -z-10" aria-hidden="true">
+    {page.backdrop && <img src={page.backdrop} alt="" class="h-full w-full object-cover opacity-25 blur-sm" />}
+    <div class="absolute inset-0 bg-gradient-to-b from-primary/20 via-canvas/70 to-canvas"></div>
+  </div>
+  <div class="flex gap-4 px-4 pt-8 sm:gap-6">
+    {page.poster && <img src={page.poster} alt={`${page.title} poster`} width="200" height="300" class="h-40 w-28 shrink-0 self-start rounded-2xl bg-ink/10 object-cover shadow-lift ring-1 ring-primary/30 sm:h-72 sm:w-48" />}
     <div class="min-w-0 flex-1">
       <nav class="text-sm text-muted" aria-label="Breadcrumb">
         {page.show ? (
@@ -47,10 +53,16 @@ const links = [
       {page.subtitle && <p class="text-lg text-muted">{page.title}</p>}
       <p class="mt-2 font-semibold" data-summary>{page.summary}</p>
       {page.genres.length > 0 && <p class="mt-1 text-sm text-muted">{page.genres.join(', ')}</p>}
-      {page.overview && <p class="mt-3 max-w-prose text-sm leading-relaxed">{page.overview}</p>}
+      {page.overview && <p class="mt-3 line-clamp-4 max-w-prose text-sm leading-relaxed">{page.overview}</p>}
+      {page.community && (
+        <p class="mt-2 text-sm text-muted" data-community>
+          <strong class="text-ink" data-followers>{page.community.followers.toLocaleString('en-US')}</strong> following · <strong class="text-ink">{page.community.views30d.toLocaleString('en-US')}</strong> views in 30 days
+        </p>
+      )}
       {(
         <p class="mt-3 flex flex-wrap gap-2">
-          <FavButton kind={page.kind === 'movie' ? 'movie' : 'tv'} id={page.id} name={page.show?.title ?? page.title} label />
+          <FavButton kind={followKind} id={page.id} name={followName} label count={page.community?.followers} />
+          <button type="button" data-share class="rounded-lg bg-primary px-2.5 py-1 text-sm font-semibold text-primary-foreground hover:opacity-90">Share</button>
           {links.map((l) => (
             <a href={l.href} target="_blank" rel="noopener" class="rounded-lg bg-surface px-2.5 py-1 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft">{l.label}</a>
           ))}
@@ -112,4 +124,25 @@ const links = [
   </section>
 )}
 
+{mainCast.length > 2 && (
+  <section class="mt-8" aria-labelledby="main-cast-heading">
+    <h2 id="main-cast-heading" class="font-display text-xl">Main cast</h2>
+    <ul class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4" data-main-cast>
+      {mainCast.map((c) => (
+        <li>
+          <a href={personPath(c.id, c.name)} class="block rounded-2xl bg-surface p-2 ring-1 ring-line hover:ring-primary">
+            {c.photo ? <img src={c.photo.small} alt="" loading="lazy" width="185" height="278" class={`aspect-[2/3] w-full rounded-xl object-cover ${c.status === 'dead' ? 'grayscale-[85%]' : ''}`} /> : <span class="block aspect-[2/3] w-full rounded-xl bg-ink/10"></span>}
+            <span class="mt-1.5 flex items-center gap-1.5">
+              <span class={`h-2 w-2 shrink-0 rounded-full ${c.status === 'alive' ? 'bg-alive' : c.status === 'dead' ? 'bg-dead' : 'bg-ink/25'}`} aria-hidden="true"></span>
+              <span class="truncate text-sm font-semibold">{c.name}</span>
+            </span>
+            <span class="block truncate text-xs text-muted">{c.character || '\u00a0'}{c.status === 'dead' && c.died ? ` · died ${c.died.slice(0, 4)}` : c.age !== null ? ` · ${c.age}` : ''}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+)}
+
 <CastList page={page} />
+</div>

@@ -3,6 +3,8 @@
  * links and best-known titles). Status uses the same records and rules as
  * cast lists (src/lib/people.ts).
  */
+import { accentFor, type Accent } from './accent';
+import { personCommunity, type Community } from './community';
 import { slugify } from './http';
 import { lifeOf, personRecords, type LifeStatus } from './people';
 import { image, tmdb, type TmdbPerson } from './tmdb';
@@ -25,6 +27,8 @@ export interface PersonCredit {
   character: string;
   poster: string | null;
   path: string;
+  /** Full release or first-air date (YYYY-MM-DD), when known. */
+  date: string | null;
 }
 
 export interface PersonPage {
@@ -42,6 +46,14 @@ export interface PersonPage {
   biography: string;
   links: Links;
   knownFor: PersonCredit[];
+  /** Up to 4 photos: the main one first (TMDB profiles). */
+  photos: { small: string; large: string }[];
+  /** Credits released in the last year or coming up (for the interest chart), newest last. */
+  recentCredits: PersonCredit[];
+  /** Followers, picks, views and a year of interest history (src/lib/community.ts). */
+  community: Community;
+  /** Page accent colors from the main photo (src/lib/accent.ts). */
+  accent: Accent | null;
   warnings: string[];
 }
 
@@ -69,6 +81,7 @@ export async function searchPeople(query: string): Promise<{ query: string; resu
 
 interface TmdbPersonFull extends TmdbPerson {
   biography?: string;
+  images?: { profiles?: { file_path: string; vote_average?: number }[] };
   combined_credits?: {
     cast: {
       id: number;
@@ -86,12 +99,12 @@ interface TmdbPersonFull extends TmdbPerson {
 }
 
 export async function personPage(id: number): Promise<PersonPage> {
-  const p = await tmdb<TmdbPersonFull>(`/person/${id}`, { append_to_response: 'external_ids,combined_credits' });
+  const p = await tmdb<TmdbPersonFull>(`/person/${id}`, { append_to_response: 'external_ids,combined_credits,images' });
   const warnings: string[] = [];
   const record = (await personRecords([id], warnings)).get(id);
   const life = lifeOf(record);
   const seen = new Set<string>();
-  const knownFor: PersonCredit[] = (p.combined_credits?.cast ?? [])
+  const credits: PersonCredit[] = (p.combined_credits?.cast ?? [])
     .filter((c) => (c.media_type === 'movie' || c.media_type === 'tv') && !/^(Self|Himself|Herself)\b/i.test(c.character ?? ''))
     .sort((a, b) => (b.vote_count ?? 0) - (a.vote_count ?? 0))
     .filter((c) => {
@@ -100,7 +113,6 @@ export async function personPage(id: number): Promise<PersonPage> {
       seen.add(k);
       return true;
     })
-    .slice(0, 24)
     .map((c) => {
       const kind = c.media_type as 'movie' | 'tv';
       const title = (c.title ?? c.name ?? 'Untitled').trim();
@@ -113,8 +125,23 @@ export async function personPage(id: number): Promise<PersonPage> {
         character: c.character?.trim() ?? '',
         poster: image(c.poster_path, 'w185'),
         path: kind === 'movie' ? moviePath(c.id, title) : tvPath(c.id, title),
+        date: date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null,
       };
     });
+  const knownFor = credits.slice(0, 24);
+  const yearAgo = new Date(Date.now() - 365 * 86400 * 1000).toISOString().slice(0, 10);
+  const recentCredits = credits
+    .filter((c) => c.date && c.date >= yearAgo)
+    .sort((a, b) => (a.date! < b.date! ? -1 : 1))
+    .slice(-6);
+  const photos = [
+    ...(p.profile_path ? [p.profile_path] : []),
+    ...(p.images?.profiles ?? []).sort((a, b) => (b.vote_average ?? 0) - (a.vote_average ?? 0)).map((i) => i.file_path),
+  ]
+    .filter((f, i, all) => all.indexOf(f) === i)
+    .slice(0, 4)
+    .map((f) => ({ small: image(f, 'w185')!, large: image(f, 'h632')! }));
+  const [community, accent] = await Promise.all([personCommunity(id, credits.slice(0, 90)), accentFor(image(p.profile_path, 'w92'))]);
   const imdb = record?.imdb ?? p.imdb_id ?? p.external_ids?.imdb_id ?? null;
   const qid = record?.wikidata ?? p.external_ids?.wikidata_id ?? null;
   const tmdbPhoto = p.profile_path ? { small: image(p.profile_path, 'w185')!, large: image(p.profile_path, 'h632')!, source: 'tmdb' as const } : null;
@@ -139,6 +166,10 @@ export async function personPage(id: number): Promise<PersonPage> {
       wikidata: qid ? `https://www.wikidata.org/wiki/${qid}` : null,
     },
     knownFor,
+    photos,
+    recentCredits,
+    community,
+    accent,
     warnings,
   };
 }

@@ -84,6 +84,23 @@
     --shadow-rgb: 0 0 0;
   }
 }
+/* Pages themed from their poster or photo (src/lib/accent.ts): primary follows the accent.
+   Tokens are inlined (@theme inline), so overriding --site-primary here re-colors every primary utility below. */
+.accented {
+  --site-primary: var(--accent-light);
+  --site-primary-foreground: #fff;
+}
+:root[data-theme=dark] .accented {
+  --site-primary: var(--accent-dark);
+  --site-primary-foreground: #161218;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) .accented {
+    --site-primary: var(--accent-dark);
+    --site-primary-foreground: #161218;
+  }
+}
+
 @media print {
   :root, :root[data-theme=dark] {
     --status-success: #13804f;

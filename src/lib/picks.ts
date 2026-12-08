@@ -7,6 +7,7 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { site } from '../config/site';
 import { getDb, schema } from '../db';
+import { snapshot } from './community';
 import { lifeOf, personRecords, type LifeStatus } from './people';
 import { personPath } from './person';
 import { image, tmdb, UpstreamError, type TmdbPerson } from './tmdb';
@@ -183,7 +184,9 @@ export async function updatePickList(id: string, userId: string, input: { name?:
 export async function deletePickList(id: string, userId: string): Promise<void> {
   await owned(id, userId);
   const db = getDb();
+  const people = await db.select({ personId: pickItem.personId }).from(pickItem).where(eq(pickItem.listId, id)).all();
   await db.batch([db.delete(pickItem).where(eq(pickItem.listId, id)), db.delete(pickList).where(eq(pickList.id, id))]);
+  snapshot('person', people.map((p) => p.personId));
 }
 
 /** Adds a person (looked up on TMDB, so names can't be made up). Refuses past MAX_PICKS. */
@@ -201,6 +204,7 @@ export async function addPick(id: string, userId: string, input: { personId?: un
     db.insert(pickItem).values({ listId: id, personId, name: p.name, profilePath: p.profile_path ?? null, note: clean(input.note, 120) || null, position }),
     db.update(pickList).set({ updatedAt: new Date() }).where(eq(pickList.id, id)),
   ]);
+  snapshot('person', [personId]);
 }
 
 export async function removePick(id: string, userId: string, personId: number): Promise<void> {
@@ -210,6 +214,7 @@ export async function removePick(id: string, userId: string, personId: number): 
     db.delete(pickItem).where(and(eq(pickItem.listId, id), eq(pickItem.personId, personId))),
     db.update(pickList).set({ updatedAt: new Date() }).where(eq(pickList.id, id)),
   ]);
+  snapshot('person', [personId]);
 }
 
 /** Sets the order: `order` lists person ids, first to last (people not listed keep their place after them). */

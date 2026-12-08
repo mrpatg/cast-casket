@@ -1,14 +1,19 @@
 ---
-/** Star toggle for a favorite. Wired up by src/scripts/account.ts; signed out, it goes to sign in. */
+/**
+ * Follow toggle (a favorite) with a star. Wired up by src/scripts/account.ts;
+ * signed out, it goes to sign in. With `count`, shows how many follow it.
+ */
 interface Props {
   kind: 'movie' | 'tv' | 'person';
   id: number;
   name: string;
-  /** Show the word "Favorite" next to the star. */
+  /** Show "Follow" / "Following" next to the star. */
   label?: boolean;
+  /** Follower count to show (updated on toggle). */
+  count?: number;
   class?: string;
 }
-const { kind, id, name, label = false, class: extra = '' } = Astro.props;
+const { kind, id, name, label = false, count, class: extra = '' } = Astro.props;
 ---
 
 <button
@@ -16,10 +21,16 @@ const { kind, id, name, label = false, class: extra = '' } = Astro.props;
   data-fav-kind={kind}
   data-fav-id={id}
   aria-pressed="false"
-  aria-label={`Favorite ${name}`}
-  title="Favorite"
+  aria-label={`Follow ${name}`}
+  title="Follow"
   class={`group inline-flex items-center gap-1 rounded-lg text-muted hover:text-primary aria-pressed:text-primary ${label ? 'bg-surface px-2.5 py-1 text-sm font-semibold ring-1 ring-line hover:bg-primary-soft' : 'p-0.5'} ${extra}`}
 >
   <svg class="h-4 w-4 group-aria-pressed:fill-current" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"></path></svg>
-  {label && <span>Favorite</span>}
+  {label && (
+    <>
+      <span class="group-aria-pressed:hidden">Follow</span>
+      <span class="hidden group-aria-pressed:inline">Following</span>
+    </>
+  )}
+  {count !== undefined && <span class="ml-0.5 rounded-md bg-ink/8 px-1.5 text-xs tabular-nums text-ink" data-follow-count aria-label={`${count} followers`}>{count}</span>}
 </button>

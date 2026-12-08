@@ -19,7 +19,8 @@ export const OG_WIDTH = 1200;
 export const OG_HEIGHT = 630;
 
 let ready: Promise<void> | undefined;
-const init = () =>
+/** Loads resvg once per isolate (also used by src/lib/accent.ts). */
+export const init = () =>
   (ready ??= initWasm(resvgWasm).catch((err) => {
     ready = undefined;
     throw err;
@@ -30,7 +31,7 @@ const COLORS = { canvas: c.canvas, surface: c.surface, ink: c.ink, primary: c.pr
 const toneColor = (tone: CastStats['tone']) => ({ alive: COLORS.alive, dead: COLORS.dead, mixed: COLORS.ink, unknown: COLORS.muted })[tone];
 
 /** Fetches an image and returns a data URL to embed. Null on failure. */
-async function dataUrl(url: string | null | undefined): Promise<string | null> {
+export async function dataUrl(url: string | null | undefined): Promise<string | null> {
   if (!url) return null;
   try {
     const res = await fetch(url, { signal: AbortSignal.timeout(5000), cf: { cacheTtl: 86400, cacheEverything: true } } as RequestInit);

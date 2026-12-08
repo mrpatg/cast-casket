@@ -108,20 +108,7 @@ const shareText = list ? `${list.name}: ${list.headline}. My CastCasket picks` :
   const reload = () => location.reload();
   const fail = (err: unknown) => toast((err as Error).message);
 
-  document.querySelector<HTMLButtonElement>('[data-share]')?.addEventListener('click', async (e) => {
-    const b = e.currentTarget as HTMLButtonElement;
-    const url = b.dataset.url!;
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: document.title, text: b.dataset.text, url });
-        return;
-      } catch {
-        /* cancelled: fall back to copying */
-      }
-    }
-    await navigator.clipboard?.writeText(url).catch(() => {});
-    toast('Link copied.');
-  });
+  // The Share button is handled by src/scripts/account.ts.
 
   if (root?.dataset.mine === 'true' && id) {
     document.addEventListener('click', (e) => {

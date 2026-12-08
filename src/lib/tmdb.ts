@@ -11,6 +11,8 @@ import { cached } from './cache';
 import { count } from './usage';
 
 export const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
+/** TMDB_IMAGE_URL exists only so tests can serve fake posters. */
+const imageBase = () => String((env as { TMDB_IMAGE_URL?: string }).TMDB_IMAGE_URL || TMDB_IMAGE).replace(/\/$/, '');
 
 export class UpstreamError extends Error {
   constructor(
@@ -56,7 +58,7 @@ export async function tmdb<T>(path: string, params: Record<string, string | numb
 }
 
 export function image(path: string | null | undefined, size: 'w92' | 'w185' | 'w342' | 'w500' | 'h632' | 'w780' | 'original'): string | null {
-  return path ? `${TMDB_IMAGE}/${size}${path}` : null;
+  return path ? `${imageBase()}/${size}${path}` : null;
 }
 
 /* ---------- Response shapes (only the fields we use) ---------- */

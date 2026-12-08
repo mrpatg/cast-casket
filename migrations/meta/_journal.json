@@ -36,6 +36,13 @@
       "when": 1796685286447,
       "tag": "0004_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796741724216,
+      "tag": "0005_interest",
+      "breakpoints": true
     }
   ]
 }

@@ -21,7 +21,7 @@ const people = favorites.filter((f) => f.kind === 'person');
 const titles = favorites.filter((f) => f.kind !== 'person');
 ---
 
-<Layout title="My picks and favorites" noindex>
+<Layout title="My picks and follows" noindex>
   <section class="pt-8">
     <div class="flex flex-wrap items-end justify-between gap-3">
       <div>
@@ -35,7 +35,7 @@ const titles = favorites.filter((f) => f.kind !== 'person');
 
     <section class="mt-8 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-alerts aria-labelledby="alerts-heading">
       <h2 id="alerts-heading" class="font-display text-xl">Death alerts</h2>
-      <p class="mt-1 text-sm text-muted">Get an email when someone you follow dies: your favorite people, everyone in your picks, and the cast of your favorite movies and shows.</p>
+      <p class="mt-1 text-sm text-muted">Get an email when someone you follow dies: people you follow, everyone in your picks, and the cast of movies and shows you follow.</p>
       {!alerts.emailEnabled ? (
         <p class="mt-3 text-sm text-muted">Email isn't switched on for this site yet.</p>
       ) : alerts.emailVerified ? (
@@ -73,7 +73,7 @@ const titles = favorites.filter((f) => f.kind !== 'person');
       <p class="mt-4 text-sm text-muted">No picks yet. Create one above, or use “+ Pick” on any cast member.</p>
     )}
 
-    <h2 class="mt-10 font-display text-xl">Favorite people</h2>
+    <h2 class="mt-10 font-display text-xl">People you follow</h2>
     {people.length ? (
       <ul class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-fav-people>
         {people.map((f) => <PersonTile id={f.id} name={f.name} path={f.path} photo={f.image} status={f.status} born={f.born} died={f.died} age={f.age} />)}
@@ -82,7 +82,7 @@ const titles = favorites.filter((f) => f.kind !== 'person');
       <p class="mt-2 text-sm text-muted">Tap the star on any cast member to keep them here.</p>
     )}
 
-    <h2 class="mt-10 font-display text-xl">Favorite movies and shows</h2>
+    <h2 class="mt-10 font-display text-xl">Movies and shows you follow</h2>
     {titles.length ? (
       <ul class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-fav-titles>
         {titles.map((f) => (
@@ -95,7 +95,7 @@ const titles = favorites.filter((f) => f.kind !== 'person');
         ))}
       </ul>
     ) : (
-      <p class="mt-2 text-sm text-muted">Use “Favorite” on a movie or show page.</p>
+      <p class="mt-2 text-sm text-muted">Use “Follow” on a movie or show page.</p>
     )}
   </section>
 </Layout>
