@@ -1,19 +1,19 @@
 ---
-/** Renders a loaded title page, or its error, inside the layout. */
+/** Renders a loaded title page, or its error, inside the layout, with its search title and structured data. */
 import Layout from '../layouts/Layout.astro';
 import TitleView from './TitleView.astro';
 import ErrorState from './ErrorState.astro';
 import type { Loaded } from '../lib/page-load';
 import type { TitlePage } from '../lib/titles';
+import { answer, jsonLd, ldScript, seoTitle } from '../lib/seo';
 interface Props {
   result: Loaded<TitlePage>;
 }
 const { result } = Astro.props;
 const page = result.ok ? result.data : null;
-const title = page ? [page.subtitle, page.title].filter(Boolean).join(' · ') : result.ok ? '' : result.title;
-const description = page ? `${page.summary}. ${page.stats.verdict}${page.stats.percentDead !== null ? `: ${page.stats.percentDead}% of the cast has died` : ''}.` : undefined;
 ---
 
-<Layout title={title} description={description} image={page?.poster} noindex={!page}>
+<Layout fullTitle={page ? seoTitle(page) : undefined} title={result.ok ? undefined : result.title} description={page ? answer(page) : undefined} image={page?.poster} noindex={!page}>
+  {page && jsonLd(page).map((d) => <script type="application/ld+json" slot="head" set:html={ldScript(d)} />)}
   {page ? <TitleView page={page} /> : !result.ok && <ErrorState title={result.title} message={result.message} />}
 </Layout>

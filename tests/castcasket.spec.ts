@@ -49,7 +49,7 @@ test('movie page: summary, verdict, cast statuses and links', async ({ page }) =
   await expect(page.locator('[data-count-dead]')).toHaveText('5');
   await expect(page.getByText('Top-billed 10')).toBeVisible();
   await expect(page.getByText('More gone than here')).toBeVisible();
-  await expect(page.getByText('Most recent death')).toBeVisible();
+  await expect(page.getByText('Most recent death', { exact: true })).toBeVisible();
   await expect(page.locator('[data-stats]')).toContainText('Elsie Marchetti');
 
   const ada = page.locator('[data-person="1"]');
@@ -132,7 +132,7 @@ test('API: search, movie, show, season, episode', async ({ request }) => {
     id: 9001,
     released: '1958-04-02',
     stats: { total: 12, alive: 5, dead: 5, unknown: 2, percentDead: 50, verdict: 'About half and half', tone: 'mixed' },
-    latestDeath: { id: 5, name: 'Elsie Marchetti', died: '2024-11-20', age: 94 },
+    latestDeath: { id: 5, name: 'Elsie Marchetti', died: '2025-11-20', age: 95 },
     links: { imdb: 'https://www.imdb.com/title/tt9000001/', wikipedia: 'https://www.wikidata.org/wiki/Special:GoToLinkedPage/enwiki/Q9000001' },
   });
   const ada = movie.cast.find((c: { id: number }) => c.id === 1);
@@ -163,10 +163,58 @@ test('lookups are cached in D1', async ({ request }) => {
   expect(calls['/person/7']).toBe(1);
 });
 
+test('title pages: search title, answer, checked date and structured data', async ({ page }) => {
+  await page.goto('/movie/9001-midnight-ferry');
+  await expect(page).toHaveTitle("Midnight Ferry (1958) cast: who's still alive? · CastCasket");
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /^5 of the 10 cast members of Midnight Ferry with records are still alive, and 5 have died \(50%\)\. The most recent death was Elsie Marchetti on Nov 20, 2025, aged 95\./);
+  await expect(page.locator('[data-answer]')).toContainText('Cast status checked');
+  const ld = await page.locator('script[type="application/ld+json"]').allTextContents();
+  const movie = JSON.parse(ld[0]);
+  expect(movie).toMatchObject({ '@type': 'Movie', name: 'Midnight Ferry', datePublished: '1958-04-02' });
+  expect(movie.actor.find((a: { name: string }) => a.name === 'Ada Whitlock')).toMatchObject({ birthDate: '1920-02-11', deathDate: '1990-05-03' });
+  // Year-only dates aren't claimed as exact days.
+  expect(movie.actor.find((a: { name: string }) => a.name === 'Bram Tolliver').deathDate).toBeUndefined();
+  expect(JSON.parse(ld[1])['@type']).toBe('BreadcrumbList');
+  await page.goto('/tv/9100-harbor-lights');
+  await expect(page).toHaveTitle("Harbor Lights (1975–1982) cast: who's still alive? · CastCasket");
+});
+
+test('looked-up titles fill the lists, home page and sitemap', async ({ page, request }) => {
+  await expect
+    .poll(async () => (await (await request.get('/api/v1/lists/recent-losses')).json()).items.map((i: { title: string }) => i.title))
+    .toEqual(['Midnight Ferry', 'Harbor Lights']);
+  const deaths = (await (await request.get('/api/v1/lists/recent-deaths')).json()).items;
+  expect(deaths).toEqual([expect.objectContaining({ id: 5, name: 'Elsie Marchetti', died: '2025-11-20', titles: [{ title: 'Midnight Ferry', path: '/movie/9001-midnight-ferry', character: 'Role 5' }] })]);
+  const gone = (await (await request.get('/api/v1/lists/most-gone')).json()).items;
+  expect(gone.map((i: { id: number }) => i.id)).toEqual([9001]);
+  expect((await request.get('/api/v1/lists/nope')).status()).toBe(404);
+
+  await page.goto('/lists/recent-losses');
+  await expect(page.locator('[data-list] li').first()).toContainText('Midnight Ferry');
+  await page.goto('/lists/recent-deaths');
+  await expect(page.locator('[data-death="5"]')).toContainText('Died Nov 20, 2025, aged 95');
+  await page.goto('/');
+  await expect(page.locator('[data-home-losses]')).toContainText('Harbor Lights');
+  await expect(page.locator('[data-home-deaths]')).toContainText('Elsie Marchetti');
+
+  const sitemap = await (await request.get('/sitemap.xml')).text();
+  expect(sitemap).toContain('/movie/9001-midnight-ferry</loc><lastmod>');
+  expect(sitemap).toContain('/tv/9100-harbor-lights</loc>');
+  expect(sitemap).toContain('/lists/most-gone</loc>');
+  expect(await (await request.get('/robots.txt')).text()).toContain('Sitemap: https://castcasket.com/sitemap.xml');
+});
+
+test('the scheduled refresh adds popular titles nobody has looked up', async ({ request }) => {
+  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*')).ok()).toBe(true);
+  await expect
+    .poll(async () => (await (await request.get('/api/v1/lists/still-here')).json()).items.map((i: { title: string }) => i.title), { timeout: 15_000 })
+    .toEqual(['Quiet Harbor']);
+});
+
 test('works at 375px wide in dark mode', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.emulateMedia({ colorScheme: 'dark' });
-  for (const path of ['/', '/search?q=all', '/movie/9001-midnight-ferry', '/tv/9100-harbor-lights/season/1']) {
+  for (const path of ['/', '/search?q=all', '/movie/9001-midnight-ferry', '/tv/9100-harbor-lights/season/1', '/lists/recent-deaths', '/lists/most-gone']) {
     await page.goto(path);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, path).toBeLessThanOrEqual(0);

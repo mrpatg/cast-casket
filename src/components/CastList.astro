@@ -18,7 +18,7 @@ const tabs = [
 <section class="mt-8" data-cast data-filter="all" aria-labelledby="cast-heading">
   <div class="flex flex-wrap items-end justify-between gap-3">
     <h2 id="cast-heading" class="font-display text-xl">
-      Cast
+      {page.subtitle ? `${page.title} ${page.subtitle}` : page.title} cast
       {page.castTotal > page.cast.length && <span class="text-sm font-normal text-muted"> · top {page.cast.length} of {page.castTotal}</span>}
     </h2>
     <div class="flex gap-1 rounded-xl bg-ink/5 p-1 ring-1 ring-line" role="group" aria-label="Filter the cast">

@@ -20,10 +20,12 @@ interface Props {
   hideSearch?: boolean;
   /** Prefill the header search. */
   query?: string;
+  /** Use this exact <title>. */
+  fullTitle?: string;
 }
 
 const { title, description = site.tagline, noindex = false, image, hideSearch = false, query = '' } = Astro.props;
-const fullTitle = title ? `${title} · ${site.name}` : `${site.name}: ${site.home.heading}`;
+const fullTitle = Astro.props.fullTitle ?? (title ? `${title} · ${site.name}` : `${site.name}: ${site.home.heading}`);
 const hidden = noindex || Astro.url.hostname.endsWith('.workers.dev');
 const canonical = new URL(Astro.url.pathname, Astro.url.origin).href;
 const choice = themeChoice(Astro.cookies);
@@ -49,6 +51,7 @@ const analyticsToken = !hidden ? site.analyticsToken.trim() : '';
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://image.tmdb.org" />
     <title>{fullTitle}</title>
+    <slot name="head" />
     {analyticsToken && <script is:inline defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon={JSON.stringify({ token: analyticsToken })}></script>}
   </head>
   <body class="flex min-h-dvh flex-col bg-canvas font-sans text-ink antialiased selection:bg-primary/25">
@@ -69,6 +72,7 @@ const analyticsToken = !hidden ? site.analyticsToken.trim() : '';
           <a class="underline hover:text-ink" href="https://www.wikidata.org/" rel="noopener">Wikidata</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.
         </p>
         <nav class="flex shrink-0 gap-4">
+          <a class="hover:text-ink" href="/lists">Lists</a>
           <a class="hover:text-ink" href="/about">About</a>
           <a class="hover:text-ink" href="/api/v1">API</a>
         </nav>

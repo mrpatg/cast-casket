@@ -1,0 +1,20 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import { LISTS } from '../../lib/lists';
+---
+
+<Layout title="Lists" description="Movies and shows that recently lost cast members, recent cast deaths, and the casts that are mostly gone or all still here.">
+  <section class="pt-8">
+    <h1 class="font-display text-3xl">Lists</h1>
+    <ul class="mt-6 grid gap-3 sm:grid-cols-2">
+      {Object.entries(LISTS).map(([k, v]) => (
+        <li>
+          <a href={`/lists/${k}`} class="block h-full rounded-2xl bg-surface p-4 shadow-soft ring-1 ring-line hover:ring-primary">
+            <span class="font-display text-lg">{v.heading}</span>
+            <span class="mt-1 block text-sm text-muted">{v.description}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
+  </section>
+</Layout>

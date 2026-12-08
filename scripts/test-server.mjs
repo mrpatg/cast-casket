@@ -1,7 +1,8 @@
 /**
  * Starts the built site on a throwaway local database for the regression
  * tests (see playwright.config.ts), pointed at the fake TMDB and Wikidata in
- * scripts/mock-upstream.mjs instead of the real ones.
+ * scripts/mock-upstream.mjs instead of the real ones. Tests run the cron job
+ * with GET /cdn-cgi/handler/scheduled.
  */
 import { execSync, spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';

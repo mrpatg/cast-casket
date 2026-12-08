@@ -4,6 +4,7 @@
  *
  * Movie 9001 "Midnight Ferry": 12 cast. Dead: 1, 2, 5, 7 (TMDB fallback), 10.
  * Alive: 3, 4, 9, 11, 12. Unknown: 6 (born 1890, no death), 8 (no records).
+* Movie 9002 "Quiet Harbor" (1990): everyone alive, found by the scheduled refresh.
  * → 50% dead, "About half and half"; top-billed 10 → 5 of 8 gone.
  */
 const person = (id, name, profile = true) => ({ id, name, profile_path: profile ? `/p${id}.jpg` : null });
@@ -13,7 +14,7 @@ export const people = {
   2: { name: 'Bram Tolliver', wd: { born: '1925-01-01', bornP: 9, died: '2001-01-01', diedP: 9 } },
   3: { name: 'Cora Pennington', wd: { born: '1950-07-01', article: 'https://en.wikipedia.org/wiki/Cora_Pennington', imdb: 'nm9000003' } },
   4: { name: 'Dex Halloran', wd: { born: '1948-03-15' } },
-  5: { name: 'Elsie Marchetti', wd: { born: '1930-01-01', died: '2024-11-20', article: 'https://en.wikipedia.org/wiki/Elsie_Marchetti' } },
+  5: { name: 'Elsie Marchetti', wd: { born: '1930-01-01', died: '2025-11-20', article: 'https://en.wikipedia.org/wiki/Elsie_Marchetti' } },
   6: { name: 'Fenwick Abernathy', wd: { born: '1890-06-01' } },
   7: { name: 'Gus Okafor', tmdb: { birthday: '1910-01-01', deathday: '1999-01-01', imdb_id: 'nm9000007' } },
   8: { name: 'Hattie Crane', tmdb: {} },
@@ -99,6 +100,23 @@ export const tmdb = {
     },
   },
 };
+
+tmdb['/movie/9002'] = {
+  id: 9002,
+  title: 'Quiet Harbor',
+  overview: 'Nothing happens, peacefully.',
+  release_date: '1990-06-01',
+  runtime: 88,
+  status: 'Released',
+  poster_path: '/quiet.jpg',
+  credits: { cast: [3, 4, 9, 11, 12].map((id, i) => ({ ...person(id, people[id].name), character: `Part ${id}`, order: i })) },
+  external_ids: {},
+};
+const discover = { page: 1, total_pages: 1, total_results: 2, results: [{ id: 9001, media_type: 'movie', title: 'Midnight Ferry' }, { id: 9002, media_type: 'movie', title: 'Quiet Harbor' }] };
+tmdb['/trending/all/day'] = discover;
+tmdb['/movie/top_rated'] = { ...discover, results: discover.results.map(({ media_type, ...r }) => r) };
+tmdb['/tv/top_rated'] = { page: 1, total_pages: 1, total_results: 0, results: [] };
+tmdb['/tv/popular'] = tmdb['/tv/top_rated'];
 
 for (const [id, p] of Object.entries(people)) {
   if (p.tmdb) tmdb[`/person/${id}`] = { id: Number(id), name: p.name, birthday: p.tmdb.birthday ?? null, deathday: p.tmdb.deathday ?? null, imdb_id: p.tmdb.imdb_id ?? null, external_ids: {} };

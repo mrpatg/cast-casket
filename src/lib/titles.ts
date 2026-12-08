@@ -4,7 +4,9 @@
  * Android app and the site always agree. The shapes below are the API
  * contract: add fields freely, but don't rename or remove them.
  */
+import { waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
+import { saveTitle } from './lists';
 import { slugify } from './http';
 import { lifeOf, personRecords, type Life, type LifeStatus, type PersonRecord } from './people';
 import {
@@ -104,6 +106,8 @@ export interface TitlePage {
   seasons: { number: number; name: string; episodeCount: number; airDate: string | null; poster: string | null; path: string }[];
   episodes: { number: number; name: string; airDate: string | null; still: string | null; path: string }[];
   warnings: string[];
+  /** ISO time this page's cast status was checked. */
+  checkedAt: string;
 }
 
 export interface SearchResult {
@@ -264,9 +268,23 @@ async function buildCast(raw: RawCredit[], warnings: string[]) {
   return { cast, stats, mainCastStats, latestDeath };
 }
 
+/** Saves the page for the lists and sitemap after the response is sent (src/lib/lists.ts). */
+function remember(page: TitlePage): TitlePage {
+  try {
+    waitUntil(saveTitle(page));
+  } catch {
+    // No request context (e.g. a script): skip saving.
+  }
+  return page;
+}
+
 /* ---------- Movies ---------- */
 
 export async function moviePage(id: number): Promise<TitlePage> {
+  return remember(await buildMovie(id));
+}
+
+export async function buildMovie(id: number): Promise<TitlePage> {
   const m = await tmdb<TmdbMovie>(`/movie/${id}`, { append_to_response: 'credits,external_ids' }, site.cache.title);
   const warnings: string[] = [];
   const { cast, stats, mainCastStats, latestDeath } = await buildCast((m.credits?.cast ?? []).map((c) => fromCredit(c)), warnings);
@@ -314,6 +332,7 @@ export async function moviePage(id: number): Promise<TitlePage> {
     seasons: [],
     episodes: [],
     warnings,
+    checkedAt: new Date().toISOString(),
   };
 }
 
@@ -360,6 +379,10 @@ const seasonList = (t: TmdbTv, base: string) =>
     }));
 
 export async function tvPage(id: number): Promise<TitlePage> {
+  return remember(await buildTv(id));
+}
+
+export async function buildTv(id: number): Promise<TitlePage> {
   const t = await getTv(id);
   const warnings: string[] = [];
   const all = (t.aggregate_credits?.cast ?? []).map(fromAggregate);
@@ -404,6 +427,7 @@ export async function tvPage(id: number): Promise<TitlePage> {
     seasons: seasonList(t, base),
     episodes: [],
     warnings,
+    checkedAt: new Date().toISOString(),
   };
 }
 
@@ -454,6 +478,7 @@ export async function seasonPage(id: number, seasonNumber: number): Promise<Titl
     seasons: seasonList(t, base),
     episodes,
     warnings,
+    checkedAt: new Date().toISOString(),
   };
 }
 
@@ -499,5 +524,6 @@ export async function episodePage(id: number, seasonNumber: number, episodeNumbe
     seasons: [],
     episodes: [],
     warnings,
+    checkedAt: new Date().toISOString(),
   };
 }

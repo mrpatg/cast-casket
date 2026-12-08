@@ -2,6 +2,7 @@
 /** Everything on a movie, show, season or episode page. */
 import type { TitlePage } from '../lib/titles';
 import { formatDate } from '../lib/format';
+import { answer } from '../lib/seo';
 import StatsPanel from './StatsPanel.astro';
 import CastList from './CastList.astro';
 interface Props {
@@ -65,6 +66,9 @@ const links = [
 
 <div class="mt-6">
   <StatsPanel page={page} />
+  <p class="mt-3 text-sm text-muted" data-answer>
+    {answer(page)} <span class="whitespace-nowrap">Cast status checked <time datetime={page.checkedAt} data-checked>{formatDate(page.checkedAt.slice(0, 10))}</time>.</span>
+  </p>
 </div>
 
 {page.seasons.length > 0 && (
