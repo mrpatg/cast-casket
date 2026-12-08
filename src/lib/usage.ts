@@ -8,6 +8,10 @@
  *   subrequests, and D1 rows read/written and storage. Needs the secret
  *   CF_API_TOKEN (permission: Account Analytics Read) and the var
  *   CF_ACCOUNT_ID; without them that part says "not configured".
+ * - Traffic: Workers and D1 per day, plus the zone's edge traffic
+ *   (requests, bandwidth, cache, page views, visitors, status codes,
+ *   countries) when the var CF_ZONE_ID is set (token also needs Zone
+ *   Analytics Read), and the site's own activity from D1.
  * - Prices from site.costs turn usage into an estimate in USD.
  *
  * The shape is meant to be the same on every site, so one dashboard can
@@ -80,7 +84,54 @@ interface CloudflareUsage {
   d1StorageBytes: number;
 }
 
-const vars = env as unknown as { CF_API_TOKEN?: string; CF_ACCOUNT_ID?: string; CF_GRAPHQL_URL?: string; CF_WORKER_NAME?: string };
+export interface DailyTraffic {
+  date: string;
+  requests: number;
+  errors: number;
+  cpuMs: number;
+  d1RowsRead: number;
+  d1RowsWritten: number;
+  /** Edge figures for the whole zone (only with CF_ZONE_ID). */
+  edgeRequests?: number;
+  bytes?: number;
+  cachedBytes?: number;
+  pageViews?: number;
+  uniqueVisitors?: number;
+}
+
+export interface EdgeTraffic {
+  requests: number;
+  cachedRequests: number;
+  /** cachedRequests / requests, 0–1. */
+  cacheRatio: number;
+  /** Bandwidth served to visitors. */
+  bytes: number;
+  cachedBytes: number;
+  pageViews: number;
+  /** Sum of daily unique visitors (Cloudflare counts uniques per day). */
+  uniqueVisitors: number;
+  threats: number;
+  /** Requests by HTTP status, e.g. { "200": 900, "404": 12 }. */
+  statusCodes: Record<string, number>;
+  /** Top 10 countries by requests. */
+  countries: { country: string; requests: number; bytes: number }[];
+}
+
+export interface Traffic {
+  /** One entry per day of the period, oldest first. */
+  daily: DailyTraffic[];
+  edge: EdgeTraffic | null;
+  /** What people did on the site this period (from D1, bots left out of views). */
+  site: {
+    pageViews: Record<string, number> | null;
+    users: number;
+    newUsers: number;
+    newFollows: number;
+    newPickLists: number;
+  } | null;
+}
+
+const vars = env as unknown as { CF_API_TOKEN?: string; CF_ACCOUNT_ID?: string; CF_GRAPHQL_URL?: string; CF_WORKER_NAME?: string; CF_ZONE_ID?: string };
 
 export const cloudflareConfigured = () => Boolean(vars.CF_API_TOKEN && vars.CF_ACCOUNT_ID);
 
@@ -102,17 +153,26 @@ async function graphql<T>(query: string, variables: Record<string, unknown>): Pr
 
 type Accounts<K extends string, V> = { viewer: { accounts: Record<K, V[]>[] } };
 
-async function cloudflareUsage(p: Period): Promise<{ usage: CloudflareUsage; errors: string[] }> {
+type Sum = { requests: number; bytes: number; cachedRequests: number; cachedBytes: number; pageViews: number; threats: number; responseStatusMap: { edgeResponseStatus: number; requests: number }[]; countryMap: { clientCountryName: string; requests: number; bytes: number }[] };
+
+async function cloudflareUsage(p: Period, withTraffic = false): Promise<{ usage: CloudflareUsage; errors: string[]; daily: Map<string, DailyTraffic>; edge: EdgeTraffic | null }> {
   const usage: CloudflareUsage = { requests: 0, errors: 0, subrequests: 0, cpuMs: 0, d1RowsRead: 0, d1RowsWritten: 0, d1ReadQueries: 0, d1WriteQueries: 0, d1StorageBytes: 0 };
   const errors: string[] = [];
+  const daily = new Map<string, DailyTraffic>();
+  const day = (date: string) => {
+    let d = daily.get(date);
+    if (!d) daily.set(date, (d = { date, requests: 0, errors: 0, cpuMs: 0, d1RowsRead: 0, d1RowsWritten: 0 }));
+    return d;
+  };
+  let edge: EdgeTraffic | null = null;
   const account = vars.CF_ACCOUNT_ID;
-  const vs = { account, start: `${p.start}T00:00:00Z`, end: `${p.end}T23:59:59Z`, startDate: p.start, endDate: p.end, script: workerName(), db: D1_ID };
+  const vs = { account, zone: vars.CF_ZONE_ID, start: `${p.start}T00:00:00Z`, end: `${p.end}T23:59:59Z`, startDate: p.start, endDate: p.end, script: workerName(), db: D1_ID };
 
   // Each part on its own, so one failing field doesn't hide the rest.
   await Promise.all([
-    graphql<Accounts<'workersInvocationsAdaptive', { sum: { requests: number; errors: number; subrequests: number; cpuTimeUs: number } }>>(
+    graphql<Accounts<'workersInvocationsAdaptive', { dimensions?: { date: string }; sum: { requests: number; errors: number; subrequests: number; cpuTimeUs: number } }>>(
       `query ($account: string!, $start: Time!, $end: Time!, $script: string!) { viewer { accounts(filter: { accountTag: $account }) {
-        workersInvocationsAdaptive(limit: 10000, filter: { scriptName: $script, datetime_geq: $start, datetime_leq: $end }) { sum { requests errors subrequests cpuTimeUs } } } } }`,
+        workersInvocationsAdaptive(limit: 10000, filter: { scriptName: $script, datetime_geq: $start, datetime_leq: $end }) { dimensions { date } sum { requests errors subrequests cpuTimeUs } } } } }`,
       vs,
     )
       .then((d) => {
@@ -121,12 +181,18 @@ async function cloudflareUsage(p: Period): Promise<{ usage: CloudflareUsage; err
           usage.errors += g.sum.errors;
           usage.subrequests += g.sum.subrequests;
           usage.cpuMs += g.sum.cpuTimeUs / 1000;
+          if (g.dimensions?.date) {
+            const d = day(g.dimensions.date);
+            d.requests += g.sum.requests;
+            d.errors += g.sum.errors;
+            d.cpuMs += g.sum.cpuTimeUs / 1000;
+          }
         }
       })
       .catch((err) => errors.push(`Workers: ${(err as Error).message}`)),
-    graphql<Accounts<'d1AnalyticsAdaptiveGroups', { sum: { rowsRead: number; rowsWritten: number; readQueries: number; writeQueries: number } }>>(
+    graphql<Accounts<'d1AnalyticsAdaptiveGroups', { dimensions?: { date: string }; sum: { rowsRead: number; rowsWritten: number; readQueries: number; writeQueries: number } }>>(
       `query ($account: string!, $startDate: Date!, $endDate: Date!, $db: string!) { viewer { accounts(filter: { accountTag: $account }) {
-        d1AnalyticsAdaptiveGroups(limit: 10000, filter: { databaseId: $db, date_geq: $startDate, date_leq: $endDate }) { sum { rowsRead rowsWritten readQueries writeQueries } } } } }`,
+        d1AnalyticsAdaptiveGroups(limit: 10000, filter: { databaseId: $db, date_geq: $startDate, date_leq: $endDate }) { dimensions { date } sum { rowsRead rowsWritten readQueries writeQueries } } } } }`,
       vs,
     )
       .then((d) => {
@@ -135,6 +201,11 @@ async function cloudflareUsage(p: Period): Promise<{ usage: CloudflareUsage; err
           usage.d1RowsWritten += g.sum.rowsWritten;
           usage.d1ReadQueries += g.sum.readQueries;
           usage.d1WriteQueries += g.sum.writeQueries;
+          if (g.dimensions?.date) {
+            const d = day(g.dimensions.date);
+            d.d1RowsRead += g.sum.rowsRead;
+            d.d1RowsWritten += g.sum.rowsWritten;
+          }
         }
       })
       .catch((err) => errors.push(`D1: ${(err as Error).message}`)),
@@ -147,8 +218,44 @@ async function cloudflareUsage(p: Period): Promise<{ usage: CloudflareUsage; err
         for (const g of d.viewer.accounts[0]?.d1StorageAdaptiveGroups ?? []) usage.d1StorageBytes = Math.max(usage.d1StorageBytes, g.max.databaseSizeBytes);
       })
       .catch((err) => errors.push(`D1 storage: ${(err as Error).message}`)),
+    withTraffic && vars.CF_ZONE_ID
+      ? graphql<{ viewer: { zones: { httpRequests1dGroups: { dimensions: { date: string }; sum: Sum; uniq: { uniques: number } }[] }[] } }>(
+          `query ($zone: string!, $startDate: Date!, $endDate: Date!) { viewer { zones(filter: { zoneTag: $zone }) {
+            httpRequests1dGroups(limit: 31, orderBy: [date_ASC], filter: { date_geq: $startDate, date_leq: $endDate }) {
+              dimensions { date }
+              sum { requests bytes cachedRequests cachedBytes pageViews threats responseStatusMap { edgeResponseStatus requests } countryMap { clientCountryName requests bytes } }
+              uniq { uniques } } } } }`,
+          vs,
+        )
+          .then((d) => {
+            const e: EdgeTraffic = { requests: 0, cachedRequests: 0, cacheRatio: 0, bytes: 0, cachedBytes: 0, pageViews: 0, uniqueVisitors: 0, threats: 0, statusCodes: {}, countries: [] };
+            const countries = new Map<string, { country: string; requests: number; bytes: number }>();
+            for (const g of d.viewer.zones[0]?.httpRequests1dGroups ?? []) {
+              const s = g.sum;
+              e.requests += s.requests;
+              e.cachedRequests += s.cachedRequests;
+              e.bytes += s.bytes;
+              e.cachedBytes += s.cachedBytes;
+              e.pageViews += s.pageViews;
+              e.threats += s.threats;
+              e.uniqueVisitors += g.uniq.uniques;
+              for (const r of s.responseStatusMap ?? []) e.statusCodes[r.edgeResponseStatus] = (e.statusCodes[r.edgeResponseStatus] ?? 0) + r.requests;
+              for (const c of s.countryMap ?? []) {
+                const x = countries.get(c.clientCountryName) ?? { country: c.clientCountryName, requests: 0, bytes: 0 };
+                x.requests += c.requests;
+                x.bytes += c.bytes;
+                countries.set(c.clientCountryName, x);
+              }
+              Object.assign(day(g.dimensions.date), { edgeRequests: s.requests, bytes: s.bytes, cachedBytes: s.cachedBytes, pageViews: s.pageViews, uniqueVisitors: g.uniq.uniques });
+            }
+            e.cacheRatio = e.requests ? round(e.cachedRequests / e.requests) : 0;
+            e.countries = [...countries.values()].sort((a, b) => b.requests - a.requests).slice(0, 10);
+            edge = e;
+          })
+          .catch((err) => errors.push(`Zone traffic: ${(err as Error).message}`))
+      : Promise.resolve(),
   ]);
-  return { usage, errors };
+  return { usage, errors, daily, edge };
 }
 
 /* ---------- Storage ---------- */
@@ -162,6 +269,42 @@ async function storage(): Promise<Storage> {
   const res = await env.DB.batch<{ rows: number }>(safe.map((n) => env.DB.prepare(`SELECT COUNT(*) AS rows FROM "${n}"`)));
   const tables = safe.map((name, i) => ({ name, rows: res[i].results[0]?.rows ?? 0 })).sort((a, b) => b.rows - a.rows);
   return { databaseBytes: Math.max(0, ...res.map((r) => r.meta.size_after ?? 0)), tables };
+}
+
+/* ---------- Site activity ---------- */
+
+async function activity(p: Period): Promise<NonNullable<Traffic['site']>> {
+  const from = Date.parse(`${p.start}T00:00:00Z`);
+  const to = Date.parse(`${p.end}T23:59:59.999Z`);
+  const [users, follows, lists] = await env.DB.batch<{ total: number; fresh: number }>([
+    env.DB.prepare('SELECT COUNT(*) AS total, SUM(created_at BETWEEN ?1 AND ?2) AS fresh FROM user').bind(from, to),
+    env.DB.prepare('SELECT COUNT(*) AS total, SUM(created_at BETWEEN ?1 AND ?2) AS fresh FROM favorite').bind(from, to),
+    env.DB.prepare('SELECT COUNT(*) AS total, SUM(created_at BETWEEN ?1 AND ?2) AS fresh FROM pick_list').bind(from, to),
+  ]);
+  // Page views are logged per title/person per day (interest_day); older deploys may not have the table yet.
+  const views = await env.DB.prepare('SELECT kind, SUM(views) AS n FROM interest_day WHERE day BETWEEN ? AND ? GROUP BY kind')
+    .bind(p.start, p.end)
+    .all<{ kind: string; n: number }>()
+    .then((r) => Object.fromEntries(r.results.map((x) => [x.kind, x.n ?? 0])))
+    .catch(() => null);
+  return {
+    pageViews: views,
+    users: users.results[0]?.total ?? 0,
+    newUsers: users.results[0]?.fresh ?? 0,
+    newFollows: follows.results[0]?.fresh ?? 0,
+    newPickLists: lists.results[0]?.fresh ?? 0,
+  };
+}
+
+/** Every day of the period, filled from Cloudflare where it had numbers. */
+function dailySeries(p: Period, known: Map<string, DailyTraffic> | undefined): DailyTraffic[] {
+  const out: DailyTraffic[] = [];
+  for (let i = 1; i <= p.days; i++) {
+    const date = `${p.month}-${String(i).padStart(2, '0')}`;
+    const d = known?.get(date) ?? { date, requests: 0, errors: 0, cpuMs: 0, d1RowsRead: 0, d1RowsWritten: 0 };
+    out.push({ ...d, cpuMs: Math.round(d.cpuMs) });
+  }
+  return out;
 }
 
 /* ---------- Report ---------- */
@@ -220,6 +363,8 @@ export interface UsageReport {
   limits: Limit[];
   /** The worst limit status: a dashboard can color the site by this. */
   limitStatus: 'ok' | 'warn' | 'over';
+  /** Requests, bandwidth, visitors and site activity: totals and per day. */
+  traffic: Traffic;
   /** Sources that couldn't be read, so the dashboard can flag them. */
   warnings: string[];
 }
@@ -238,18 +383,23 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
   const project = (usd: number) => (p.current && p.days ? round((usd / p.days) * p.daysInMonth) : null);
   const warnings: string[] = [];
   const todayP = { ...p, start: today(), end: today() };
-  const [ours, cf, cfToday, oursToday, store] = await Promise.all([
+  const [ours, cf, cfToday, oursToday, store, act] = await Promise.all([
     counters(p),
-    cloudflareConfigured() ? cloudflareUsage(p) : Promise.resolve(null),
+    cloudflareConfigured() ? cloudflareUsage(p, true) : Promise.resolve(null),
     cloudflareConfigured() && p.current ? cloudflareUsage(todayP) : Promise.resolve(null),
     p.current ? counters(todayP) : Promise.resolve(null),
     storage().catch((err) => {
       warnings.push(`Storage: ${(err as Error).message}`);
       return null;
     }),
+    activity(p).catch((err) => {
+      warnings.push(`Activity: ${(err as Error).message}`);
+      return null;
+    }),
   ]);
   if (!cf) warnings.push('Cloudflare usage not configured: set the CF_API_TOKEN secret (Account Analytics Read) and the CF_ACCOUNT_ID var.');
   else warnings.push(...cf.errors);
+  if (cf && !vars.CF_ZONE_ID) warnings.push('Edge traffic (bandwidth, visitors, cache) not configured: set the CF_ZONE_ID var and give CF_API_TOKEN Zone Analytics Read.');
 
   const lines: UsageLine[] = [];
   if (cf) {
@@ -272,6 +422,18 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
       included: paid ? { rowsRead: k.d1RowsRead.included, rowsWritten: k.d1RowsWritten.included, storageBytes: k.d1StorageGb.included * 1e9 } : null,
       estimatedUsd: round(d1Usd),
       projectedUsd: project(d1Usd),
+    });
+  }
+  if (cf?.edge) {
+    const e = cf.edge;
+    lines.push({
+      provider: 'cloudflare',
+      service: 'cdn',
+      usage: { requests: e.requests, cachedRequests: e.cachedRequests, bytes: e.bytes, cachedBytes: e.cachedBytes },
+      included: null,
+      estimatedUsd: 0,
+      projectedUsd: p.current ? 0 : null,
+      note: 'Bandwidth and cached traffic are free on every Cloudflare plan.',
     });
   }
   lines.push(
@@ -317,6 +479,7 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
     storage: store,
     limits,
     limitStatus,
+    traffic: { daily: dailySeries(p, cf?.daily), edge: cf?.edge ?? null, site: act },
     warnings,
   };
   // Cloudflare's numbers lag a few minutes anyway; a past month never changes. Failures aren't kept.
