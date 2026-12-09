@@ -1,16 +1,19 @@
 import type { APIRoute } from 'astro';
 import { formatDate } from '../../../lib/format';
 import { parseId } from '../../../lib/http';
-import { personImage, picksImage, siteImage, titleImage } from '../../../lib/og';
+import { personImage, picksImage, profileImage, siteImage, titleImage } from '../../../lib/og';
+import { getPublicProfile } from '../../../lib/profile';
 import { personPage } from '../../../lib/person';
 import { getPickList } from '../../../lib/picks';
 import { moviePage, tvPage, type TitlePage } from '../../../lib/titles';
 
 /**
- * GET /og/{movie|tv|person}/{id}.png, /og/picks/{id}.png and /og/site/default.png — share images
- * (src/lib/og.ts). Cached at the edge for a day.
+ * GET /og/{movie|tv|person}/{id}.png, /og/picks/{id}.png, /og/profile/{handle}.png and /og/site/default.png — share images
+ * (src/lib/og.ts). Cached at the edge for a day (profiles for an hour).
  */
 const DAY = 86400;
+/** Profiles change with every follow and can go private, so their cards expire sooner. */
+const HOUR = 3600;
 
 const titleLine = (p: TitlePage) =>
   [p.kind === 'tv' ? 'TV' : 'Movie', p.years?.start ? `${p.years.start}–${p.years.running ? 'now' : (p.years.end ?? '')}` : p.released?.slice(0, 4), p.episodeCount ? `${p.episodeCount} episodes` : null]
@@ -23,6 +26,13 @@ async function draw(kind: string, id: string): Promise<Uint8Array | null> {
     if (!/^[\w-]{4,40}$/.test(id)) return null;
     const list = await getPickList(id, null);
     return picksImage({ name: list.name, owner: list.owner.name, headline: list.headline, stats: list.stats, people: list.people.map((x) => ({ photo: x.photo?.small ?? null, status: x.status })) });
+  }
+  if (kind === 'profile') {
+    // Public profiles only (viewer null): a private one is 404 here too.
+    const p = await getPublicProfile(id, null);
+    const images = [...p.titles.items.map((t) => t.poster), ...p.people.items.map((f) => f.image)].filter((u): u is string => !!u);
+    const line = p.score.percentDead === null ? p.score.label : `${p.score.label} · ${p.score.percentDead}% of their favorites gone`;
+    return profileImage({ name: p.name, handle: p.handle, avatar: p.avatar, headline: p.headline, line, tone: p.headlineTone, stats: { alive: p.score.alive, dead: p.score.dead, unknown: 0 }, images });
   }
   const n = parseId(id);
   if (n === null) return null;
@@ -51,7 +61,7 @@ export const GET: APIRoute = async ({ params, request }) => {
   try {
     const png = await draw(kind, match[1]);
     if (!png) return new Response('Not found', { status: 404 });
-    const res = new Response(png as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/png', 'cache-control': `public, max-age=${DAY}` } });
+    const res = new Response(png as Uint8Array<ArrayBuffer>, { headers: { 'content-type': 'image/png', 'cache-control': `public, max-age=${kind === 'profile' ? HOUR : DAY}` } });
     await cache?.put(key, res.clone()).catch(() => undefined);
     return res;
   } catch (err) {

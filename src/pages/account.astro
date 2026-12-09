@@ -5,15 +5,17 @@ import { currentUser } from '../lib/auth';
 import { listFavorites, type Favorite } from '../lib/favorites';
 import { listsFor, type PickListSummary } from '../lib/picks';
 import { getAlertPrefs, type AlertPrefs } from '../lib/alerts';
+import { getProfileSettings, HANDLE_MAX, HANDLE_MIN, type ProfileSettings } from '../lib/profile';
 
 const me = await currentUser(Astro.request);
 if (!me) return Astro.redirect('/signin?next=/account', 302);
 let favorites: Favorite[] = [];
 let picks: PickListSummary[] = [];
 let alerts: AlertPrefs = { deathAlerts: false, emailVerified: me.emailVerified, emailEnabled: false };
+let profile: ProfileSettings | null = null;
 const justVerified = Astro.url.searchParams.has('verified');
 try {
-  [favorites, picks, alerts] = await Promise.all([listFavorites(me.id), listsFor(me.id), getAlertPrefs(me.id)]);
+  [favorites, picks, alerts, profile] = await Promise.all([listFavorites(me.id), listsFor(me.id), getAlertPrefs(me.id), getProfileSettings(me.id, me.name)]);
 } catch (err) {
   console.error('account page failed', err);
 }
@@ -50,6 +52,32 @@ const titles = favorites.filter((f) => f.kind !== 'person');
         </div>
       )}
     </section>
+
+    {profile && (
+      <section id="profile" class="mt-6 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-profile-settings aria-labelledby="profile-heading">
+        <h2 id="profile-heading" class="font-display text-xl">Public profile</h2>
+        <p class="mt-1 text-sm text-muted">
+          Show off your follows and picks, and how many of them have died, on a page anyone with the link can see. Your email is never shown. Off by default.
+        </p>
+        <label class="mt-3 flex items-center gap-2 font-semibold">
+          <input type="checkbox" class="h-5 w-5 accent-primary" data-profile-toggle checked={profile.public} />
+          Make my profile public
+        </label>
+        <form class="mt-3 grid max-w-md gap-2" data-profile-form>
+          <label class="text-sm font-semibold" for="profile-handle">Profile link</label>
+          <div class="flex items-center gap-1 rounded-2xl bg-canvas px-3 ring-1 ring-line focus-within:ring-2 focus-within:ring-primary">
+            <span class="text-sm text-muted">castcasket.com/u/</span>
+            <input id="profile-handle" name="handle" value={profile.handle} required minlength={HANDLE_MIN} maxlength={HANDLE_MAX} pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" autocapitalize="off" spellcheck="false" class="min-w-0 flex-1 bg-transparent py-2 focus:outline-none" />
+          </div>
+          <label class="text-sm font-semibold" for="profile-bio">About you <span class="font-normal text-muted">(optional)</span></label>
+          <input id="profile-bio" name="bio" value={profile.bio ?? ''} maxlength="160" placeholder="e.g. Sitcoms, noir and anything with Ada Whitlock" class="rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
+          <div class="flex flex-wrap items-center gap-3">
+            <button class="rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ring-line hover:bg-primary-soft">Save</button>
+            <a href={profile.path} class="text-sm font-semibold text-primary underline" data-profile-link>{profile.public ? 'View your profile' : 'Preview your profile'}</a>
+          </div>
+        </form>
+      </section>
+    )}
 
     <h2 class="mt-8 font-display text-xl">Your picks</h2>
     <p class="text-sm text-muted">Draft up to 20 cast members, name the lineup, and share the link.</p>
@@ -130,5 +158,32 @@ const titles = favorites.filter((f) => f.kind !== 'person');
     const data = (await res.json()) as { path?: string; error?: string };
     if (res.ok && data.path) location.href = data.path;
     else toast(data.error ?? 'Could not create the list.');
+  });
+  const profileToggle = document.querySelector<HTMLInputElement>('[data-profile-toggle]');
+  const profileLink = document.querySelector<HTMLAnchorElement>('[data-profile-link]');
+  const saveProfile = async (body: Record<string, unknown>) => {
+    const res = await fetch('/api/v1/me/profile', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const data = (await res.json().catch(() => ({}))) as { public?: boolean; path?: string; error?: string };
+    if (!res.ok) throw new Error(data.error ?? 'Could not save that.');
+    if (profileLink && data.path) {
+      profileLink.href = data.path;
+      profileLink.textContent = data.public ? 'View your profile' : 'Preview your profile';
+    }
+    return data;
+  };
+  profileToggle?.addEventListener('change', () =>
+    saveProfile({ public: profileToggle.checked }).then(
+      (d) => toast(d.public ? 'Your profile is public.' : 'Your profile is private.'),
+      (err: Error) => {
+        profileToggle.checked = !profileToggle.checked;
+        toast(err.message);
+      },
+    ),
+  );
+  const profileForm = document.querySelector<HTMLFormElement>('[data-profile-form]');
+  profileForm?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const field = (n: string) => (profileForm.elements.namedItem(n) as HTMLInputElement).value;
+    saveProfile({ handle: field('handle'), bio: field('bio') }).then(() => toast('Profile saved.'), (err: Error) => toast(err.message));
   });
 </script>

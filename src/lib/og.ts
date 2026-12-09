@@ -216,6 +216,46 @@ export async function picksImage(p: PicksCard): Promise<Uint8Array> {
   return png(frame(inner, x));
 }
 
+export interface ProfileCard {
+  name: string;
+  handle: string;
+  avatar: string | null;
+  headline: string;
+  /** e.g. "An old soul · 62% of their favorites gone". */
+  line: string;
+  tone: CastStats['tone'];
+  stats: Pick<CastStats, 'alive' | 'dead' | 'unknown'>;
+  /** Posters of followed titles, then photos of followed people (portrait). */
+  images: string[];
+}
+
+export async function profileImage(p: ProfileCard): Promise<Uint8Array> {
+  const [avatar, ...thumbs] = await Promise.all([dataUrl(p.avatar), ...p.images.slice(0, 11).map((u) => dataUrl(u))]);
+  const x = 104;
+  const w = TEXT_RIGHT - x;
+  const A = 128;
+  const headW = avatar ? w - A - 32 : w;
+  const by = text(x, 196, wrap(`${p.name} · @${p.handle}`, 28, 400, headW, 1)[0], 28, { color: COLORS.muted });
+  const head = block(x, 206, wrap(p.headline, 50, 700, headW, 2), 50, { weight: 700, color: toneColor(p.tone) });
+  const TW = 62;
+  const TH = 93;
+  const ty = Math.max(head.bottom + 14, 352);
+  const row = thumbs
+    .filter((t): t is string => !!t)
+    .slice(0, Math.floor((w + 12) / (TW + 12)))
+    .map((src, i) => photo(src, x + i * (TW + 12), ty, TW, TH, 10, `thumb${i}`))
+    .join('');
+  const inner = [
+    avatar ? photo(avatar, TEXT_RIGHT - A, 96, A, A, A / 2, 'avatar') : '',
+    by,
+    head.svg,
+    row,
+    text(x, 488, wrap(p.line, 28, 700, w, 1)[0], 28, { weight: 700 }),
+    bar(x, 506, w, p.stats),
+  ].join('');
+  return png(frame(inner, x));
+}
+
 /** The site-wide card (/og/site/default.png): name, question and tagline. */
 export async function siteImage(): Promise<Uint8Array> {
   const x = 104;

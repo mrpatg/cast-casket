@@ -128,11 +128,16 @@ Everything under `/me` needs a session (`401` without one). Changes must send `c
 | `POST /me/picks/{id}/people` | `{ "personId", "note"? }` adds a person (max 20; adding twice does nothing) and returns the `PickList` |
 | `DELETE /me/picks/{id}/people/{personId}` | removes a person and returns the `PickList` |
 | `GET /picks/{id}` | public: anyone with the link. `mine` is true for the owner |
+| `GET /me/profile` | `{ public, handle, bio, path, shareUrl }`; private by default (a handle is made from your name on first use) |
+| `PUT /me/profile` | any of `{ "public": true \| false, "handle", "bio" }`. Handles are 3–30 lowercase letters, numbers and single hyphens (`400` otherwise, `409` when taken); bio up to 160 characters |
+| `GET /users/{handle}` | public: a `PublicProfile`. `404` when private, except to its owner (`mine: true`, `public: false`) |
 | `GET /me/alerts` | `{ deathAlerts, emailVerified, emailEnabled }` |
 | `PUT /me/alerts` | `{ "deathAlerts": true \| false }` turns death alert emails on or off (`409` until the email is confirmed) |
 | `POST /alerts/unsubscribe?token=…` | no sign-in: turns alerts off with the token from an alert email (also the one-click `List-Unsubscribe` target) |
 
 **Death alerts.** When on, the background job (every 10 minutes) emails you when someone you follow dies: favorite people, everyone in your picks, and the cast of favorite movies and shows. Only deaths in the last 60 days, never one from before you turned alerts on, and never the same person twice.
+
+A `PublicProfile` (`src/lib/profile.ts`) has `handle`, `name`, `avatar` (Google photo or null), `bio`, `public`, `mine`, `path` (`/u/{handle}`), `shareUrl`, `joinedAt`, `headline` (for example "Most of Pat's favorite actors are dead") and its `headlineTone`, `score` (`{ percentDead, alive, dead, label, tone }` over everyone in their follows and picks, each title's cast counted), `facts` (`[{ text, tone }]`), `people` (`{ stats, items: [Favorite] }`), `titles` (`{ stats, items: [{ kind, id, name, path, poster, year, stats | null, lastSurvivor }] }`; `stats` is null until that cast has been checked) and `picks` (`[{ id, name, path, count, stats }]`, the 12 most recently changed). Its share image is `/og/profile/{handle}.png` (public profiles only, cached an hour).
 
 A `PickList` (`src/lib/picks.ts`) has `id`, `name`, `note`, `owner.name`, `mine`, `path`, `shareUrl`, `people` (each with `status`, `born`, `died`, `age`, `photo`, `links`, `note`, `position`), `stats` (same as a title's), and `headline` (for example "14 of 20 still alive").
 
