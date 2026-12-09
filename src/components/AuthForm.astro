@@ -1,26 +1,39 @@
 ---
 /** Sign-in and sign-up form. Posts JSON to Better Auth (/api/auth/*), then goes to `next`. */
 import { safeRedirect } from '../lib/http';
+import { googleConfigured } from '../lib/auth';
 interface Props {
   mode: 'signin' | 'signup';
 }
 const { mode } = Astro.props;
 const next = safeRedirect(Astro.url.searchParams.get('next'), '/account');
 const other = mode === 'signin' ? { href: `/signup?next=${encodeURIComponent(next)}`, text: 'New here? Create an account' } : { href: `/signin?next=${encodeURIComponent(next)}`, text: 'Have an account? Sign in' };
+const google = googleConfigured();
+// Google sends people back here with ?error=… when something went wrong.
+const googleError = Astro.url.searchParams.get('error') ? 'Google sign-in didn’t work. Please try again, or use your email and password.' : '';
 const field = 'mt-1 w-full rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary';
 ---
 
 <div class="mx-auto mt-12 max-w-sm rounded-3xl bg-surface p-6 shadow-soft ring-1 ring-line">
   <h1 class="font-display text-2xl">{mode === 'signin' ? 'Sign in' : 'Create your account'}</h1>
   <p class="mt-1 text-sm text-muted">Save favorites and build shareable lineups of up to 20 cast members.</p>
-  <form class="mt-5 grid gap-3" data-auth-form={mode} data-next={next}>
+  {google && (
+    <>
+      <button type="button" class="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-canvas px-4 py-2 font-semibold ring-1 ring-line hover:ring-primary" data-google data-next={next}>
+        <svg aria-hidden="true" viewBox="0 0 24 24" class="h-5 w-5"><path fill="#4285F4" d="M22.6 12.2c0-.7-.1-1.4-.2-2.1H12v4h5.9a5 5 0 0 1-2.2 3.3v2.7h3.6c2.1-1.9 3.3-4.8 3.3-7.9z" /><path fill="#34A853" d="M12 23c3 0 5.5-1 7.3-2.7l-3.6-2.7c-1 .7-2.2 1.1-3.7 1.1-2.9 0-5.3-1.9-6.2-4.5H2.1V17A11 11 0 0 0 12 23z" /><path fill="#FBBC05" d="M5.8 14.2a6.6 6.6 0 0 1 0-4.3V7.1H2.1a11 11 0 0 0 0 9.9l3.7-2.8z" /><path fill="#EA4335" d="M12 5.4c1.6 0 3.1.6 4.2 1.7l3.2-3.2A11 11 0 0 0 2.1 7.1l3.7 2.8C6.7 7.3 9.1 5.4 12 5.4z" /></svg>
+        Continue with Google
+      </button>
+      <p class="mt-4 flex items-center gap-3 text-xs text-muted"><span class="h-px flex-1 bg-line"></span>or with email<span class="h-px flex-1 bg-line"></span></p>
+    </>
+  )}
+  <form class:list={['grid gap-3', google ? 'mt-4' : 'mt-5']} data-auth-form={mode} data-next={next}>
     {mode === 'signup' && (
       <label class="text-sm font-semibold">Display name<input name="name" required maxlength="60" autocomplete="nickname" class={field} /><span class="block text-xs font-normal text-muted">Shown on picks you share.</span></label>
     )}
     <label class="text-sm font-semibold">Email<input name="email" type="email" required autocomplete="email" class={field} /></label>
     <label class="text-sm font-semibold">Password<input name="password" type="password" required minlength="8" autocomplete={mode === 'signin' ? 'current-password' : 'new-password'} class={field} /></label>
     {mode === 'signin' && <a class="-mt-1 justify-self-end text-sm text-primary hover:underline" href="/forgot-password">Forgot password?</a>}
-    <p class="hidden rounded-2xl bg-danger/10 p-2 text-sm text-danger" data-auth-error role="alert"></p>
+    <p class:list={['rounded-2xl bg-danger/10 p-2 text-sm text-danger', !googleError && 'hidden']} data-auth-error role="alert">{googleError}</p>
     <button class="rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground hover:opacity-90">{mode === 'signin' ? 'Sign in' : 'Create account'}</button>
   </form>
   <p class="mt-4 text-center text-sm"><a class="font-semibold text-primary hover:underline" href={other.href}>{other.text}</a></p>
@@ -29,6 +42,26 @@ const field = 'mt-1 w-full rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focu
 <script>
   const form = document.querySelector<HTMLFormElement>('[data-auth-form]')!;
   const error = form.querySelector<HTMLElement>('[data-auth-error]')!;
+  const googleButton = document.querySelector<HTMLButtonElement>('[data-google]');
+  googleButton?.addEventListener('click', async () => {
+    googleButton.disabled = true;
+    error.classList.add('hidden');
+    try {
+      const back = location.pathname; // /signin or /signup, so errors show on the same page
+      const res = await fetch('/api/auth/sign-in/social', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ provider: 'google', callbackURL: googleButton.dataset.next || '/account', errorCallbackURL: back, newUserCallbackURL: googleButton.dataset.next || '/account' }),
+      });
+      const body = (await res.json().catch(() => ({}))) as { url?: string; message?: string };
+      if (!res.ok || !body.url) throw new Error(body.message ?? 'Google sign-in isn’t available right now.');
+      location.href = body.url;
+    } catch (err) {
+      error.textContent = (err as Error).message;
+      error.classList.remove('hidden');
+      googleButton.disabled = false;
+    }
+  });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const mode = form.dataset.authForm;

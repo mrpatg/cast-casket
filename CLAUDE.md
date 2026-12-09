@@ -28,7 +28,7 @@ src/
   lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries, sitemap
   lib/refresh.ts        # scheduled job: adds popular titles (TMDB trending/top rated), re-checks stale ones
   lib/seo.ts            # <title>, answer sentence (meta description), schema.org JSON-LD
-  lib/auth.ts           # Better Auth (email/password, bearer tokens for the app), currentUser(), looksSignedIn()
+  lib/auth.ts           # Better Auth (email/password, Google when GOOGLE_CLIENT_ID/SECRET are set, bearer tokens for the app), currentUser(), looksSignedIn()
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
   lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList()
   lib/person.ts         # person search and person pages (/person/{id}, "Is X still alive?")
@@ -116,7 +116,7 @@ src/
   No raw Tailwind colors (they break dark mode). Light/dark follows the
   device unless picked with `ThemeSwitch` (cookie, `/theme`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
-- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_ZONE_ID`: `.dev.vars` locally,
+- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` ("Continue with Google" shows only with both; redirect URI `https://castcasket.com/api/auth/callback/google`), and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_ZONE_ID`: `.dev.vars` locally,
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
   Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,
@@ -142,5 +142,6 @@ src/
 
 ## Ideas
 
-- [ ] Google sign-in for the app
+- [x] Google sign-in on the website
+- [ ] Google sign-in for the Android app (Android OAuth client, `idToken` sign-in)
 - [ ] Android app on top of `/api/v1`
