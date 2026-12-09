@@ -49,6 +49,16 @@ function markFavorites() {
 }
 
 document.addEventListener('click', async (e) => {
+  // "Search" buttons on the account and picks pages: jump to the site search (the link itself goes home, which has one).
+  const find = (e.target as Element).closest<HTMLAnchorElement>('[data-focus-search]');
+  if (find) {
+    const input = document.querySelector<HTMLInputElement>('[data-search-input]');
+    if (!input) return;
+    e.preventDefault();
+    input.scrollIntoView({ block: 'center' });
+    input.focus();
+    return;
+  }
   const share = (e.target as Element).closest<HTMLButtonElement>('[data-share]');
   if (share) {
     // Share sheet where there is one (phones), else copy the page's clean link.

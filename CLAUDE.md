@@ -32,13 +32,14 @@ src/
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
   lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList()
   lib/profile.ts        # opt-in public profiles (/u/{handle}, table profile): settings, headline death stats over follows and picks
-  lib/person.ts         # person search and person pages (/person/{id}, "Is X still alive?")
+  lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
   lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
   lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
   lib/community.ts      # followers ("follow" = favorite), picks, daily interest log (table interest_day), personCommunity()/titleCommunity()
   lib/accent.ts         # page accent color from a poster/photo (resvg shrink → dominant hue), cached; .accented in global.css
   lib/usage.ts          # owner usage + cost report (/api/v1/admin/usage): own counters, Cloudflare GraphQL, site.costs prices
+  lib/user-metrics.ts   # owner user metrics (/api/v1/admin/users): aggregates only, no personal data
   lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
@@ -110,6 +111,7 @@ src/
   `storage` (size and rows per table), `traffic` (per day, edge bandwidth/visitors/cache, site activity) and `limits` (each plan limit with a
   status). Keep `site.costs` (prices and `limits`) in step with Cloudflare's
   and Resend's pages.
+- **One search.** The header/home search (`SearchBox`, `/search`) finds movies, shows and people, with Follow and Pick right in the results. Account and picks pages don't have their own search; they point to it (`[data-focus-search]`).
 - **Accounts are API first.** Every account feature is a `/api/v1/me/*`
   endpoint (docs/api.md); web pages call the same endpoints from the
   browser. `withUser()` in `lib/api.ts` checks the session (cookie or

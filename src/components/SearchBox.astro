@@ -1,7 +1,9 @@
 ---
 /**
  * Search form. Works without JavaScript (submits to /search); with it,
- * suggestions appear as you type, from /api/v1/search.
+ * suggestions (movies, shows and people) appear as you type, from
+ * /api/v1/search. This is the one search on the site: following and picking
+ * start here (account and picks pages point to it with [data-focus-search]).
  */
 import { site } from '../config/site';
 interface Props {
@@ -36,6 +38,8 @@ const { value = '', compact = false, autofocus = false } = Astro.props;
 
 <script>
   type Hit = { kind: 'movie' | 'tv'; title: string; year: number | null; poster: string | null; path: string };
+  type PersonHit = { name: string; photo: string | null; knownFor: string[]; path: string };
+  type Row = { label: string; meta: string; image: string | null; path: string };
 
   for (const form of document.querySelectorAll<HTMLFormElement>('[data-search]')) {
     const input = form.querySelector<HTMLInputElement>('[data-search-input]')!;
@@ -50,17 +54,17 @@ const { value = '', compact = false, autofocus = false } = Astro.props;
       active = -1;
     };
 
-    const render = (hits: Hit[]) => {
+    const render = (hits: Row[]) => {
       list.replaceChildren(
-        ...hits.slice(0, 7).map((h) => {
+        ...hits.map((h) => {
           const li = document.createElement('li');
           const a = document.createElement('a');
           a.href = h.path;
           a.className = 'flex items-center gap-3 px-3 py-2 hover:bg-primary-soft focus:bg-primary-soft focus:outline-none';
-          const img = document.createElement(h.poster ? 'img' : 'div');
+          const img = document.createElement(h.image ? 'img' : 'div');
           img.className = 'h-12 w-8 shrink-0 rounded-md bg-ink/10 object-cover';
-          if (h.poster && img instanceof HTMLImageElement) {
-            img.src = h.poster;
+          if (h.image && img instanceof HTMLImageElement) {
+            img.src = h.image;
             img.alt = '';
             img.loading = 'lazy';
           }
@@ -68,10 +72,10 @@ const { value = '', compact = false, autofocus = false } = Astro.props;
           text.className = 'min-w-0';
           const t = document.createElement('div');
           t.className = 'truncate text-sm font-semibold text-ink';
-          t.textContent = h.title;
+          t.textContent = h.label;
           const meta = document.createElement('div');
           meta.className = 'text-xs text-muted';
-          meta.textContent = [h.kind === 'tv' ? 'TV show' : 'Movie', h.year].filter(Boolean).join(' · ');
+          meta.textContent = h.meta;
           text.appendChild(t);
           text.appendChild(meta);
           a.appendChild(img);
@@ -93,8 +97,15 @@ const { value = '', compact = false, autofocus = false } = Astro.props;
         try {
           const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}`);
           if (!res.ok || id !== latest) return;
-          const data = (await res.json()) as { results: Hit[] };
-          if (id === latest) render(data.results);
+          const data = (await res.json()) as { results: Hit[]; people?: PersonHit[] };
+          if (id !== latest) return;
+          // Up to 7 rows: titles first, with room kept for up to 3 people.
+          const people = (data.people ?? []).slice(0, 3);
+          const titles = data.results.slice(0, 7 - people.length);
+          render([
+            ...titles.map((h) => ({ label: h.title, meta: [h.kind === 'tv' ? 'TV show' : 'Movie', h.year].filter(Boolean).join(' · '), image: h.poster, path: h.path })),
+            ...people.map((p) => ({ label: p.name, meta: ['Person', p.knownFor.slice(0, 2).join(', ')].filter(Boolean).join(' · '), image: p.photo, path: p.path })),
+          ]);
         } catch {
           /* Suggestions are optional; the form still submits. */
         }

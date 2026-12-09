@@ -12,7 +12,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /search?q={query}&page={n}` | `SearchPage`: movies and TV shows (people are left out) |
+| `GET /search?q={query}&page={n}` | `SearchPage`: movies and TV shows in `results`, and people on the same TMDB results page in `people` (`{ id, name, photo, knownFor, path }`, as in `/people/search`) |
 | `GET /movie/{id}` | `TitlePage` with `kind: "movie"` |
 | `GET /tv/{id}` | `TitlePage` with `kind: "tv"`: whole-series cast (top 150 by episodes), `seasons` |
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
@@ -186,3 +186,37 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
 - `traffic`: `daily` has one entry per day of the period (Workers requests, errors, CPU, D1 rows; plus the zone's edge requests, bandwidth, page views and unique visitors when `CF_ZONE_ID` is set). `edge` totals the zone's traffic for the period: bandwidth (`bytes`), cache hit ratio, page views, unique visitors (summed per day), blocked threats, requests by HTTP status and the top 10 countries; `null` without `CF_ZONE_ID`. Bandwidth is free on Cloudflare, so the `cdn` line is always $0. `site` is CastCasket's own activity from D1: human page views by kind (bots left out), total and new accounts, new follows and new pick lists.
 - `warnings` lists anything that couldn't be read, such as missing Cloudflare credentials, plus every limit that isn't `ok`.
 - Prices and fixed costs live in `site.costs` (`src/config/site.ts`).
+
+## Owner: user metrics
+
+`GET /api/v1/admin/users` with `Authorization: Bearer <ADMIN_TOKEN>` (anyone else gets `404`, never cached). Aggregates only: no user ids, names, emails or IP addresses. Read live from D1. Shape: `UserReport` in `src/lib/user-metrics.ts`.
+
+```json
+{
+  "site": "CastCasket", "version": 1, "generatedAt": "2026-12-09T22:00:00.000Z",
+  "users": { "total": 120, "verified": 95, "unverified": 25 },
+  "signups": { "last1d": 3, "last7d": 14, "last30d": 41, "daily": [{ "date": "2026-11-10", "signups": 1 }, "…30 days, today last"] },
+  "signInMethods": { "email": 90, "google": 35, "both": 5, "other": {} },
+  "active": { "last1d": 18, "last7d": 52, "last30d": 88, "signedIn": 97 },
+  "follows": {
+    "total": 640, "byKind": { "movie": 210, "tv": 150, "person": 280 },
+    "usersWithAny": 80, "averagePerUser": 5.33, "averagePerFollower": 8,
+    "distribution": { "none": 40, "1": 12, "2-5": 30, "6-20": 33, "21+": 5 },
+    "last7d": 60, "last30d": 190
+  },
+  "topFollowed": {
+    "titles": [{ "kind": "tv", "id": 1668, "name": "Friends", "path": "/tv/1668-friends", "followers": 14 }, "…10"],
+    "people": [{ "kind": "person", "id": 4, "name": "…", "path": "/person/4-…", "followers": 9 }, "…10"]
+  },
+  "picks": { "lists": 33, "people": 410, "usersWithAny": 25 },
+  "alerts": { "optedIn": 30, "optedInVerified": 27, "emailsSentLast30d": 6, "alertsSent": 11 },
+  "profiles": { "public": null }
+}
+```
+
+- `signups` windows are rolling (last 24 hours, 7 days, 30 days); `daily` is per UTC day.
+- `signInMethods`: `email` has a password, `google` a linked Google account; someone with both counts in each and in `both`.
+- `active`: distinct users whose session was created or refreshed in the window. Sessions refresh at most once a day, so it's accurate to about a day. `signedIn` is users with an unexpired session.
+- `follows.distribution` buckets every user by how many things they follow.
+- `alerts.emailsSentLast30d` counts alert emails; `alertsSent` counts (user, person) alerts ever sent.
+- `profiles.public` is `null` until public profiles exist (table `profile`, column `public`), then the count.
