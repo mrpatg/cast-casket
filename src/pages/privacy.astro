@@ -1,0 +1,67 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { site } from '../config/site';
+
+/** Privacy policy. Keep it in step with what accounts, email and cookies actually do. */
+const contact = 'hello@castcasket.com';
+const updated = 'December 9, 2026';
+---
+
+<Layout title="Privacy policy" description={`What ${site.name} collects, why, and how to have it deleted.`}>
+  <article class="mx-auto max-w-prose pt-8 leading-relaxed [&_h2]:mt-6 [&_h2]:font-display [&_h2]:text-xl [&_p]:mt-2 [&_ul]:mt-2 [&_ul]:list-disc [&_ul]:pl-5">
+    <h1 class="font-display text-3xl">Privacy policy</h1>
+    <p class="text-sm text-muted">Last updated {updated}</p>
+    <p>
+      {site.name} is a small site run by {site.creator.name}. You can search titles, read cast pages and use the API without an account, and we don't collect anything
+      about you to do that. This page explains what happens when you do make an account.
+    </p>
+
+    <h2>What we keep when you have an account</h2>
+    <ul>
+      <li>Your name, email address and, if you sign up with a password, a hashed copy of it (never the password itself).</li>
+      <li>The movies, shows and people you follow, your picks, and whether you want death alert emails.</li>
+      <li>Sign-in sessions, with the IP address and browser they came from, so you stay signed in and can be kept safe.</li>
+    </ul>
+
+    <h2>Signing in with Google</h2>
+    <p>
+      If you choose "Continue with Google", Google tells us your name, email address and profile picture, and confirms the email address is yours. We use them only to
+      create and sign in to your {site.name} account. We don't ask for access to anything else in your Google account, and we don't post or send anything through it.
+    </p>
+
+    <h2>Email</h2>
+    <p>
+      We send email through <a class="text-primary underline" href="https://resend.com/legal/privacy-policy">Resend</a>: a welcome email that confirms your address,
+      password reset links you ask for, and death alerts if you turn them on. Every alert has a one-click unsubscribe link. We don't send marketing email and we never
+      sell or share your address.
+    </p>
+
+    <h2>Cookies</h2>
+    <ul>
+      <li>A session cookie keeps you signed in. It's only set when you sign in.</li>
+      <li>A theme cookie remembers light or dark mode if you pick one.</li>
+    </ul>
+    <p>There are no advertising or tracking cookies. Page views are counted per title per day, not per person.</p>
+
+    <h2>What other people can see</h2>
+    <p>Picks you share show their name, the people in them, and your name as the owner. Everything else on your account is private.</p>
+
+    <h2>Who handles the data</h2>
+    <p>
+      The site runs on Cloudflare, which stores the database and sees requests as they pass through. Resend delivers our email. Google handles Google sign-in. Cast
+      data comes from TMDB and Wikidata, which never receive anything about you.
+    </p>
+
+    <h2>Deleting your data</h2>
+    <p>
+      Email <a class="text-primary underline" href={`mailto:${contact}`}>{contact}</a> from your account's address and we'll delete your account and everything
+      attached to it. You can unfollow, delete picks and turn off alerts yourself at any time on your <a class="text-primary underline" href="/account">account page</a>.
+    </p>
+
+    <h2>Changes and questions</h2>
+    <p>
+      If this policy changes, the date at the top changes too. Questions go to <a class="text-primary underline" href={`mailto:${contact}`}>{contact}</a>. See also the
+      <a class="text-primary underline" href="/terms">terms of service</a>.
+    </p>
+  </article>
+</Layout>

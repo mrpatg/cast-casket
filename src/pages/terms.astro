@@ -1,0 +1,49 @@
+---
+import Layout from '../layouts/Layout.astro';
+import { site } from '../config/site';
+
+/** Terms of service: short and plain. */
+const contact = 'hello@castcasket.com';
+const updated = 'December 9, 2026';
+---
+
+<Layout title="Terms of service" description={`The rules for using ${site.name}.`}>
+  <article class="mx-auto max-w-prose pt-8 leading-relaxed [&_h2]:mt-6 [&_h2]:font-display [&_h2]:text-xl [&_p]:mt-2">
+    <h1 class="font-display text-3xl">Terms of service</h1>
+    <p class="text-sm text-muted">Last updated {updated}</p>
+    <p>By using {site.name} you agree to these terms. They're short on purpose.</p>
+
+    <h2>The data</h2>
+    <p>
+      Cast lists, dates and photos come from TMDB, Wikidata and Wikimedia Commons, and are shown as they are. Records can be wrong or lag behind the news, so please don't
+      rely on {site.name} for anything important. If something's wrong, the fix usually belongs on <a class="text-primary underline" href="https://www.wikidata.org/"
+        >Wikidata</a
+      > or <a class="text-primary underline" href="https://www.themoviedb.org/">TMDB</a>, and it shows up here after the next refresh.
+    </p>
+
+    <h2>Your account</h2>
+    <p>
+      You can sign up with an email and password or with Google. Keep your sign-in safe; you're responsible for what's done with your account. Names you give your
+      picks are public when you share them, so keep them kind: no harassment, hate or spam. We may remove picks or close accounts that break these rules.
+    </p>
+
+    <h2>The API</h2>
+    <p>
+      The <a class="text-primary underline" href="/api/v1">API</a> is free to use within its rate limits. Don't try to get around the limits or overload the site, and
+      credit TMDB as their terms require if you show their data.
+    </p>
+
+    <h2>No guarantees</h2>
+    <p>
+      {site.name} is a free hobby project, provided as is, without any warranty. It may change, go down or stop at any time, and we're not liable for any loss from using
+      it, as far as the law allows.
+    </p>
+
+    <h2>Privacy and changes</h2>
+    <p>
+      How we handle your data is in the <a class="text-primary underline" href="/privacy">privacy policy</a>. If these terms change, the date at the top changes too, and
+      using the site afterwards means you accept them. Questions go to <a class="text-primary underline" href={`mailto:${contact}`}>{contact}</a>.
+    </p>
+    <p class="text-sm text-muted">This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+  </article>
+</Layout>
