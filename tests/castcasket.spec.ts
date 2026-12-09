@@ -4,6 +4,7 @@
  * the alive/dead verdicts, the cast filter, the JSON API and the cache.
  */
 import { expect, test } from '@playwright/test';
+import { moreCredits, shortRole } from '../src/lib/format';
 
 const MOCK = `http://127.0.0.1:${process.env.MOCK_UPSTREAM_PORT ?? '8799'}`;
 
@@ -184,7 +185,13 @@ test('looked-up titles fill the lists, home page and sitemap', async ({ page, re
     .poll(async () => (await (await request.get('/api/v1/lists/recent-losses')).json()).items.map((i: { title: string }) => i.title))
     .toEqual(['Midnight Ferry', 'Harbor Lights']);
   const deaths = (await (await request.get('/api/v1/lists/recent-deaths')).json()).items;
-  expect(deaths).toEqual([expect.objectContaining({ id: 5, name: 'Elsie Marchetti', died: '2025-11-20', titles: [{ title: 'Midnight Ferry', path: '/movie/9001-midnight-ferry', character: 'Role 5' }] })]);
+  expect(deaths).toEqual([
+    expect.objectContaining({
+      id: 5, name: 'Elsie Marchetti', died: '2025-11-20', titles: [{ title: 'Midnight Ferry', path: '/movie/9001-midnight-ferry', character: 'Role 5' }],
+      latest: { title: 'Midnight Ferry', path: '/movie/9001-midnight-ferry', character: 'Role 5', kind: 'movie', year: expect.any(Number) },
+      credits: { movies: 1, shows: 0 },
+    }),
+  ]);
   const gone = (await (await request.get('/api/v1/lists/most-gone')).json()).items;
   expect(gone.map((i: { id: number }) => i.id)).toEqual([9001]);
   expect((await request.get('/api/v1/lists/nope')).status()).toBe(404);
@@ -193,6 +200,7 @@ test('looked-up titles fill the lists, home page and sitemap', async ({ page, re
   await expect(page.locator('[data-list] li').first()).toContainText('Midnight Ferry');
   await page.goto('/lists/recent-deaths');
   await expect(page.locator('[data-death="5"]')).toContainText('Died Nov 20, 2025, aged 95');
+  await expect(page.locator('[data-death="5"] [data-death-credits]')).toHaveText('Midnight Ferry as Role 5');
   await page.goto('/');
   await expect(page.locator('[data-home-losses]')).toContainText('Harbor Lights');
   await expect(page.locator('[data-home-deaths]')).toContainText('Elsie Marchetti');
@@ -219,4 +227,16 @@ test('works at 375px wide in dark mode', async ({ page }) => {
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     expect(overflow, path).toBeLessThanOrEqual(0);
   }
+});
+
+test('recent death rows sum up the rest of a career in a few words', () => {
+  expect(moreCredits(0, 0)).toBe('');
+  expect(moreCredits(1, 0)).toBe('and 1 more');
+  expect(moreCredits(0, 1)).toBe('and 1 more');
+  expect(moreCredits(37, 0)).toBe('and 37 more movies');
+  expect(moreCredits(0, 22)).toBe('and 22 more shows');
+  expect(moreCredits(4, 1)).toBe('and 5 more (4 movies, 1 show)');
+  expect(shortRole('Self / Host / Narrator')).toBe('Self');
+  expect(shortRole(null)).toBe('');
+  expect(shortRole('A'.repeat(60))).toBe(`${'A'.repeat(39)}…`);
 });

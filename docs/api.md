@@ -17,7 +17,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /tv/{id}` | `TitlePage` with `kind: "tv"`: whole-series cast (top 150 by episodes), `seasons` |
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
-| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`). See `src/lib/lists.ts` |
+| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`: `titles` (up to 4, biggest cast first), `latest` (most recent saved title, with `kind` and `year`) and `credits` (`{ movies, shows }` counts)). See `src/lib/lists.ts` |
 
 ## Example
 

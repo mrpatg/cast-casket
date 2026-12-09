@@ -44,7 +44,12 @@ export interface ListDeath {
   age: number | null;
   photo: string | null;
   wikipedia: string | null;
+  /** Up to four saved titles they were in, biggest cast first. */
   titles: { title: string; path: string; character: string | null }[];
+  /** Their most recent saved title (latest year; for shows the last year on air). */
+  latest: { title: string; path: string; character: string | null; kind: 'movie' | 'tv'; year: number | null } | null;
+  /** How many saved movies and shows they were in, all told. */
+  credits: { movies: number; shows: number };
 }
 
 export const LISTS = {
@@ -201,7 +206,16 @@ export async function recentDeaths(limit = 40): Promise<ListDeath[]> {
   const people = await db.select().from(death).where(gte(death.died, since)).orderBy(desc(death.died), asc(death.name)).limit(limit).all();
   if (!people.length) return [];
   const credits = await db
-    .select({ personId: deathCredit.personId, character: deathCredit.character, name: title.name, path: title.path, castTotal: title.castTotal })
+    .select({
+      personId: deathCredit.personId,
+      character: deathCredit.character,
+      name: title.name,
+      path: title.path,
+      kind: title.kind,
+      startYear: title.startYear,
+      endYear: title.endYear,
+      castTotal: title.castTotal,
+    })
     .from(deathCredit)
     .innerJoin(title, eq(title.key, deathCredit.titleKey))
     .where(inArray(
@@ -209,20 +223,28 @@ export async function recentDeaths(limit = 40): Promise<ListDeath[]> {
       people.map((p) => p.personId),
     ))
     .all();
-  return people.map((p) => ({
-    id: p.personId,
-    name: p.name,
-    died: p.died,
-    diedPrecision: (p.diedPrecision as ListDeath['diedPrecision']) ?? null,
-    age: p.age,
-    photo: p.photo,
-    wikipedia: p.wikipedia,
-    titles: credits
-      .filter((c) => c.personId === p.personId)
-      .sort((a, b) => b.castTotal - a.castTotal)
-      .slice(0, 4)
-      .map((c) => ({ title: c.name, path: c.path, character: c.character })),
-  }));
+  const yearOf = (c: (typeof credits)[number]) => c.endYear ?? c.startYear;
+  return people.map((p) => {
+    const mine = credits.filter((c) => c.personId === p.personId);
+    const newest = [...mine].sort((a, b) => (yearOf(b) ?? -1) - (yearOf(a) ?? -1) || b.castTotal - a.castTotal)[0];
+    return {
+      id: p.personId,
+      name: p.name,
+      died: p.died,
+      diedPrecision: (p.diedPrecision as ListDeath['diedPrecision']) ?? null,
+      age: p.age,
+      photo: p.photo,
+      wikipedia: p.wikipedia,
+      titles: [...mine]
+        .sort((a, b) => b.castTotal - a.castTotal)
+        .slice(0, 4)
+        .map((c) => ({ title: c.name, path: c.path, character: c.character })),
+      latest: newest
+        ? { title: newest.name, path: newest.path, character: newest.character, kind: newest.kind === 'tv' ? 'tv' : 'movie', year: yearOf(newest) }
+        : null,
+      credits: { movies: mine.filter((c) => c.kind !== 'tv').length, shows: mine.filter((c) => c.kind === 'tv').length },
+    };
+  });
 }
 
 export async function list(name: ListName, limit?: number): Promise<ListTitle[] | ListDeath[]> {
