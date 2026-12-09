@@ -14,7 +14,7 @@ test('health reports the database and TMDB key', async ({ request }) => {
   expect(await res.json()).toMatchObject({ status: 'ok', db: 'ok', migrated: true, tmdb: 'configured' });
 });
 
-test('search from the home page lists movies and shows, not people', async ({ page }) => {
+test('search from the home page lists movies, shows and people', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('still alive');
   await page.locator('#q-main').fill('all');
@@ -25,7 +25,23 @@ test('search from the home page lists movies and shows, not people', async ({ pa
   await expect(results.nth(0)).toContainText('Midnight Ferry');
   await expect(results.nth(0)).toContainText('1958');
   await expect(results.nth(1)).toContainText('Harbor Lights');
-  await expect(page.getByText('Somebody')).toHaveCount(0);
+  const person = page.locator('[data-people-results] [data-person-result="1"]');
+  await expect(person).toContainText('Ada Whitlock');
+  await expect(person).toContainText('Midnight Ferry');
+  await expect(person.getByRole('link')).toHaveAttribute('href', '/person/1-ada-whitlock');
+  await expect(person.getByRole('button', { name: 'Follow Ada Whitlock' })).toBeVisible();
+  await expect(person.getByRole('button', { name: 'Add Ada Whitlock to your picks' })).toBeVisible();
+  await expect(results.nth(0).getByRole('button', { name: 'Follow Midnight Ferry' })).toBeVisible();
+});
+
+test('suggestions include people', async ({ page }) => {
+  await page.goto('/');
+  await page.locator('#q-main').pressSequentially('ada');
+  const suggestion = page.locator('[data-search-list] a').first();
+  await expect(suggestion).toContainText('Ada Whitlock');
+  await expect(suggestion).toContainText('Person · Midnight Ferry');
+  await suggestion.click();
+  await expect(page).toHaveURL(/\/person\/1-ada-whitlock$/);
 });
 
 test('suggestions appear while typing', async ({ page }) => {
@@ -126,6 +142,10 @@ test('API: search, movie, show, season, episode', async ({ request }) => {
   expect(search.headers()['access-control-allow-origin']).toBe('*');
   const s = await search.json();
   expect(s.results).toEqual([expect.objectContaining({ kind: 'movie', id: 9001, title: 'Midnight Ferry', year: 1958, path: '/movie/9001-midnight-ferry' })]);
+  expect(s.people).toEqual([]);
+  const withPeople = await (await request.get('/api/v1/search?q=ada')).json();
+  expect(withPeople.results).toEqual([]);
+  expect(withPeople.people).toEqual([expect.objectContaining({ id: 1, name: 'Ada Whitlock', knownFor: ['Midnight Ferry'], path: '/person/1-ada-whitlock' })]);
 
   const movie = await (await request.get('/api/v1/movie/9001')).json();
   expect(movie).toMatchObject({

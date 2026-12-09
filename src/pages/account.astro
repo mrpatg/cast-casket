@@ -70,8 +70,15 @@ const titles = favorites.filter((f) => f.kind !== 'person');
         ))}
       </ul>
     ) : (
-      <p class="mt-4 text-sm text-muted">No picks yet. Create one above, or use “+ Pick” on any cast member.</p>
+      <p class="mt-4 text-sm text-muted">No picks yet. Create one above, or search for someone and tap “Pick”.</p>
     )}
+
+    <div class="mt-10 flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-surface p-5 ring-1 ring-line" data-find-more>
+      <p class="text-sm text-muted">Follow or pick anyone: search for a person, movie or show at the top, then tap the star or “Pick”.</p>
+      <a href="/" class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90" data-focus-search>
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+            Search</a>
+    </div>
 
     <h2 class="mt-10 font-display text-xl">People you follow</h2>
     {people.length ? (
@@ -79,7 +86,7 @@ const titles = favorites.filter((f) => f.kind !== 'person');
         {people.map((f) => <PersonTile id={f.id} name={f.name} path={f.path} photo={f.image} status={f.status} born={f.born} died={f.died} age={f.age} />)}
       </ul>
     ) : (
-      <p class="mt-2 text-sm text-muted">Tap the star on any cast member to keep them here.</p>
+      <p class="mt-2 text-sm text-muted">Search for someone, or tap the star on any cast member, to keep them here.</p>
     )}
 
     <h2 class="mt-10 font-display text-xl">Movies and shows you follow</h2>
@@ -95,7 +102,7 @@ const titles = favorites.filter((f) => f.kind !== 'person');
         ))}
       </ul>
     ) : (
-      <p class="mt-2 text-sm text-muted">Use “Follow” on a movie or show page.</p>
+      <p class="mt-2 text-sm text-muted">Search for a movie or show and tap the star, or use “Follow” on its page.</p>
     )}
   </section>
 </Layout>

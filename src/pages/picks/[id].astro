@@ -1,7 +1,8 @@
 ---
 /**
  * A shared lineup of picks. Anyone with the link sees it; the owner also
- * gets controls to rename, add (person search), remove, reorder and delete,
+ * gets controls to rename, remove, reorder and delete (people are added with
+ * "+ Pick" from the site search, cast lists and person pages),
  * all through /api/v1/me/picks/*.
  */
 import Layout from '../../layouts/Layout.astro';
@@ -73,12 +74,12 @@ const shareText = list ? `${list.name}: ${list.headline}. My CastCasket picks` :
       {list.mine && (
         <div class="mt-8 rounded-3xl bg-surface p-5 ring-1 ring-line" data-owner-panel>
           <h2 class="font-display text-lg">Add people</h2>
-          <p class="text-sm text-muted">Search for an actor or actress, or use “+ Pick” on any cast list.</p>
-          <form class="relative mt-3" data-person-search>
-            <label class="sr-only" for="person-q">Search people</label>
-            <input id="person-q" name="q" autocomplete="off" placeholder="Search people" class="w-full rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" disabled={list.people.length >= list.maxPeople} />
-            <ul class="mt-2 grid gap-1" data-person-results></ul>
-          </form>
+          <p class="text-sm text-muted">Find anyone with the search at the top and tap “Pick”, or use “+ Pick” on any cast list.</p>
+          <p class="mt-3">
+            <a href="/" class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90" data-focus-search>
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+            Search people</a>
+          </p>
           <h2 class="mt-6 font-display text-lg">Settings</h2>
           <form class="mt-2 flex flex-wrap gap-2" data-rename>
             <label class="sr-only" for="rename">Name</label>
@@ -136,48 +137,6 @@ const shareText = list ? `${list.name}: ${list.headline}. My CastCasket picks` :
         return;
       }
       call('DELETE', `/api/v1/me/picks/${id}`).then(() => (location.href = '/account'), fail);
-    });
-    const search = document.querySelector<HTMLFormElement>('[data-person-search]');
-    const input = search?.querySelector<HTMLInputElement>('input');
-    const results = search?.querySelector<HTMLUListElement>('[data-person-results]');
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    search?.addEventListener('submit', (e) => e.preventDefault());
-    input?.addEventListener('input', () => {
-      clearTimeout(timer);
-      const q = input.value.trim();
-      if (q.length < 2) return results?.replaceChildren();
-      timer = setTimeout(async () => {
-        const data = (await call('GET', `/api/v1/people/search?q=${encodeURIComponent(q)}`).catch(() => ({ results: [] }))) as {
-          results: { id: number; name: string; photo: string | null; knownFor: string[] }[];
-        };
-        results?.replaceChildren(
-          ...data.results.slice(0, 8).map((p) => {
-            const li = document.createElement('li');
-            const b = document.createElement('button');
-            b.type = 'button';
-            b.className = 'flex w-full items-center gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-primary-soft';
-            b.dataset.addPerson = String(p.id);
-            const img = document.createElement(p.photo ? 'img' : 'span');
-            img.className = 'h-12 w-8 shrink-0 rounded-md bg-ink/10 object-cover';
-            if (img instanceof HTMLImageElement && p.photo) img.src = p.photo;
-            const text = document.createElement('span');
-            text.className = 'min-w-0';
-            const name = document.createElement('span');
-            name.className = 'block font-semibold';
-            name.textContent = p.name;
-            const known = document.createElement('span');
-            known.className = 'block truncate text-xs text-muted';
-            known.textContent = p.knownFor.join(', ');
-            text.appendChild(name);
-            text.appendChild(known);
-            b.appendChild(img);
-            b.appendChild(text);
-            b.addEventListener('click', () => call('POST', `/api/v1/me/picks/${id}/people`, { personId: p.id }).then(reload, fail));
-            li.appendChild(b);
-            return li;
-          }),
-        );
-      }, 250);
     });
   }
 </script>
