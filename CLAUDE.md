@@ -38,6 +38,7 @@ src/
   lib/community.ts      # followers ("follow" = favorite), picks, daily interest log (table interest_day), personCommunity()/titleCommunity()
   lib/accent.ts         # page accent color from a poster/photo (resvg shrink → dominant hue), cached; .accented in global.css
   lib/usage.ts          # owner usage + cost report (/api/v1/admin/usage): own counters, Cloudflare GraphQL, site.costs prices
+  lib/user-metrics.ts   # owner user metrics (/api/v1/admin/users): aggregates only, no personal data
   lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")

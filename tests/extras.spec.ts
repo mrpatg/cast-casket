@@ -164,6 +164,68 @@ test('owner usage and cost report: token only, Cloudflare usage priced, own coun
   expect((await (await request.get('/api/v1/admin/usage?month=2026-01', { headers: auth })).json()).period).toMatchObject({ start: '2026-01-01', end: '2026-01-31', current: false });
 });
 
+test('owner user metrics: token only, aggregates with no personal data', async ({ request }) => {
+  expect((await request.get('/api/v1/admin/users')).status()).toBe(404);
+  expect((await request.get('/api/v1/admin/users', { headers: { authorization: 'Bearer wrong' } })).status()).toBe(404);
+  const admin = { authorization: 'Bearer test-admin-token' };
+  const report = async () => {
+    const res = await request.get('/api/v1/admin/users', { headers: admin });
+    expect(res.status()).toBe(200);
+    expect(res.headers()['cache-control']).toContain('no-store');
+    return res.json();
+  };
+  const before = await report();
+
+  // A new user who follows a movie, a show and a person, makes a pick list and opts in to alerts (email unconfirmed).
+  const email = `metrics-${Date.now()}@example.com`;
+  const signup = await request.post('/api/auth/sign-up/email', { data: { name: 'Metrics Person', email, password: 'correct-horse-9' }, headers: { origin: 'http://localhost:8788' } });
+  const auth = { authorization: `Bearer ${signup.headers()['set-auth-token']}` };
+  for (const data of [{ kind: 'movie', id: 9001 }, { kind: 'tv', id: 9100 }, { kind: 'person', id: 1 }]) {
+    expect((await request.post('/api/v1/me/favorites', { headers: auth, data })).ok()).toBe(true);
+  }
+  const list = await (await request.post('/api/v1/me/picks', { headers: auth, data: { name: 'Metrics lineup' } })).json();
+  await request.post(`/api/v1/me/picks/${list.id}/people`, { headers: auth, data: { personId: 2 } });
+
+  const r = await report();
+  expect(r).toMatchObject({ site: 'CastCasket', version: 1 });
+  expect(r.users.total).toBe(before.users.total + 1);
+  expect(r.users.unverified).toBe(before.users.unverified + 1);
+  expect(r.users.verified + r.users.unverified).toBe(r.users.total);
+  // Every test user signed up just now.
+  expect(r.signups).toMatchObject({ last1d: r.users.total, last7d: r.users.total, last30d: r.users.total });
+  expect(r.signups.daily).toHaveLength(30);
+  expect(r.signups.daily.at(-1).date).toBe(new Date().toISOString().slice(0, 10));
+  expect(r.signups.daily.reduce((s: number, d: { signups: number }) => s + d.signups, 0)).toBe(r.users.total);
+  expect(r.signInMethods.email).toBe(before.signInMethods.email + 1);
+  expect(r.signInMethods).toMatchObject({ google: 0, both: 0, other: {} });
+  expect(r.active.last1d).toBe(before.active.last1d + 1);
+  expect(r.active.signedIn).toBeGreaterThanOrEqual(r.active.last1d);
+
+  expect(r.follows.total).toBe(before.follows.total + 3);
+  expect(r.follows.byKind.movie).toBe(before.follows.byKind.movie + 1);
+  expect(r.follows.byKind.tv).toBe(before.follows.byKind.tv + 1);
+  expect(r.follows.byKind.person).toBe(before.follows.byKind.person + 1);
+  expect(r.follows.usersWithAny).toBe(before.follows.usersWithAny + 1);
+  const d = r.follows.distribution;
+  expect(d.none + d['1'] + d['2-5'] + d['6-20'] + d['21+']).toBe(r.users.total);
+  expect(r.follows.averagePerFollower).toBeGreaterThanOrEqual(1);
+  expect(r.topFollowed.titles).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'movie', id: 9001, name: 'Midnight Ferry', followers: expect.any(Number) })]));
+  expect(r.topFollowed.people).toEqual(expect.arrayContaining([expect.objectContaining({ kind: 'person', id: 1, name: 'Ada Whitlock' })]));
+  expect(r.topFollowed.people.length).toBeLessThanOrEqual(10);
+  expect(r.picks.lists).toBe(before.picks.lists + 1);
+  expect(r.picks.people).toBe(before.picks.people + 1);
+  expect(r.alerts).toMatchObject({ optedIn: expect.any(Number), optedInVerified: expect.any(Number), emailsSentLast30d: expect.any(Number) });
+  expect(r.alerts.optedInVerified).toBeLessThanOrEqual(r.alerts.optedIn);
+  // Public profiles aren't in this database yet.
+  expect(r.profiles).toHaveProperty('public');
+
+  // Nothing personal: no emails, names or ids of users.
+  const text = JSON.stringify(r);
+  expect(text).not.toContain(email);
+  expect(text).not.toContain('Metrics Person');
+  expect(text).not.toMatch(/@example\.com/);
+});
+
 test('privacy, terms and the Google branding logo', async ({ page, request }) => {
   await page.goto('/privacy');
   await expect(page.locator('h1')).toHaveText('Privacy policy');
