@@ -15,8 +15,9 @@ import { escapeHtml as esc } from './email';
 import { count } from './usage';
 import type { CastStats } from './titles';
 
-export const OG_WIDTH = 1200;
-export const OG_HEIGHT = 630;
+import { OG_HEIGHT, OG_WIDTH } from './og-meta';
+
+export { OG_HEIGHT, OG_WIDTH };
 
 let ready: Promise<void> | undefined;
 /** Loads resvg once per isolate (also used by src/lib/accent.ts). */
@@ -212,5 +213,15 @@ export async function picksImage(p: PicksCard): Promise<Uint8Array> {
     text(x, 482, wrap(p.headline, 42, 700, w, 1)[0], 42, { weight: 700, color: toneColor(p.stats.tone) }),
     bar(x, 500, w, p.stats),
   ].join('');
+  return png(frame(inner, x));
+}
+
+/** The site-wide card (/og/site/default.png): name, question and tagline. */
+export async function siteImage(): Promise<Uint8Array> {
+  const x = 104;
+  const w = TEXT_RIGHT - x;
+  const heading = block(x, 166, wrap(site.home.heading, 64, 700, w, 2), 64, { weight: 700 });
+  const tagline = block(x, heading.bottom + 16, wrap(site.tagline, 30, 400, w, 3), 30, { color: COLORS.muted });
+  const inner = [heading.svg, tagline.svg, bar(x, 500, w, { alive: 3, dead: 2, unknown: 0 })].join('');
   return png(frame(inner, x));
 }

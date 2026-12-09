@@ -1,13 +1,13 @@
 import type { APIRoute } from 'astro';
 import { formatDate } from '../../../lib/format';
 import { parseId } from '../../../lib/http';
-import { personImage, picksImage, titleImage } from '../../../lib/og';
+import { personImage, picksImage, siteImage, titleImage } from '../../../lib/og';
 import { personPage } from '../../../lib/person';
 import { getPickList } from '../../../lib/picks';
 import { moviePage, tvPage, type TitlePage } from '../../../lib/titles';
 
 /**
- * GET /og/{movie|tv|person}/{id}.png and /og/picks/{id}.png — share images
+ * GET /og/{movie|tv|person}/{id}.png, /og/picks/{id}.png and /og/site/default.png — share images
  * (src/lib/og.ts). Cached at the edge for a day.
  */
 const DAY = 86400;
@@ -18,6 +18,7 @@ const titleLine = (p: TitlePage) =>
     .join(' · ');
 
 async function draw(kind: string, id: string): Promise<Uint8Array | null> {
+  if (kind === 'site') return id === 'default' ? siteImage() : null;
   if (kind === 'picks') {
     if (!/^[\w-]{4,40}$/.test(id)) return null;
     const list = await getPickList(id, null);

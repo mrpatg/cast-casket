@@ -21,14 +21,52 @@ test('last one standing: callout, API field, answer sentence and list', async ({
   await expect(page.locator('[data-list]')).toContainText('Last one standing: Cora Pennington');
 });
 
-test('share images: PNG cards for titles, people and picks, linked from og:image', async ({ page, request }) => {
-  await page.goto('/movie/9001-midnight-ferry');
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', 'http://localhost:8788/og/movie/9001.png');
-  await expect(page.locator('meta[name="twitter:card"]')).toHaveAttribute('content', 'summary_large_image');
-  await page.goto('/person/1-ada-whitlock');
-  await expect(page.locator('meta[property="og:image"]')).toHaveAttribute('content', /\/og\/person\/1\.png$/);
+test('link previews: Open Graph and Twitter tags in the server HTML', async ({ request }) => {
+  // Crawlers (Messenger, iMessage, Slack, X) don't run scripts: read the raw HTML, as they do.
+  const meta = async (path: string) => {
+    const res = await request.get(path, { headers: { 'user-agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)' } });
+    expect(res.status(), path).toBe(200);
+    const html = await res.text();
+    const tags: Record<string, string> = {};
+    for (const m of html.matchAll(/<meta (?:property|name)="((?:og|twitter):[\w:]+)" content="([^"]*)"/g)) tags[m[1]] ??= m[2];
+    return tags;
+  };
 
-  for (const path of ['/og/movie/9001.png', '/og/tv/9100.png', '/og/person/1.png']) {
+  // A movie with a backdrop: the page's header image, wide card.
+  const movie = await meta('/movie/9001-midnight-ferry');
+  expect(movie).toMatchObject({
+    'og:type': 'video.movie',
+    'og:url': 'http://localhost:8788/movie/9001-midnight-ferry',
+    'og:image': 'http://127.0.0.1:8799/t/p/w1280/midnight-bg.jpg',
+    'og:image:width': '1280',
+    'og:image:height': '720',
+    'twitter:card': 'summary_large_image',
+    'twitter:image': 'http://127.0.0.1:8799/t/p/w1280/midnight-bg.jpg',
+  });
+  expect(movie['og:title']).toContain('Midnight Ferry (1958)');
+  expect(movie['twitter:title']).toBe(movie['og:title']);
+  expect(movie['og:description']).toMatch(/cast members of Midnight Ferry/);
+  expect(movie['twitter:description']).toBe(movie['og:description']);
+  expect(movie['og:image:alt']).toBe('Midnight Ferry');
+
+  // A show without a backdrop: its share card.
+  const tv = await meta('/tv/9100-harbor-lights');
+  expect(tv).toMatchObject({ 'og:type': 'video.tv_show', 'og:image': 'http://localhost:8788/og/tv/9100.png', 'og:image:width': '1200', 'twitter:card': 'summary_large_image' });
+
+  // A season without either: the poster, small card.
+  const season = await meta('/tv/9100-harbor-lights/season/1');
+  expect(season['og:image']).toMatch(/\/w342\/harbor\.jpg$/);
+  expect(season['twitter:card']).toBe('summary');
+
+  // People get their card; every other page gets the site card.
+  expect(await meta('/person/1-ada-whitlock')).toMatchObject({ 'og:type': 'profile', 'og:image': 'http://localhost:8788/og/person/1.png' });
+  for (const path of ['/', '/about', '/lists/recent-deaths']) {
+    expect(await meta(path), path).toMatchObject({ 'og:type': 'website', 'og:image': 'http://localhost:8788/og/site/default.png', 'twitter:card': 'summary_large_image' });
+  }
+});
+
+test('share images: PNG cards for titles, people and picks', async ({ page, request }) => {
+  for (const path of ['/og/movie/9001.png', '/og/tv/9100.png', '/og/person/1.png', '/og/site/default.png']) {
     const res = await request.get(path);
     expect(res.status(), path).toBe(200);
     expect(res.headers()['content-type']).toBe('image/png');
@@ -51,6 +89,7 @@ test('share images: PNG cards for titles, people and picks, linked from og:image
   expect((await request.get('/og/picks/nope-nope.png')).status()).toBe(404);
   expect((await request.get('/og/movie/9001.jpg')).status()).toBe(404);
   expect((await request.get('/og/nope/1.png')).status()).toBe(404);
+  expect((await request.get('/og/site/other.png')).status()).toBe(404);
 });
 
 test('status page and API', async ({ page, request }) => {
