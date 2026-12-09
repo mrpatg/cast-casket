@@ -17,7 +17,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /tv/{id}` | `TitlePage` with `kind: "tv"`: whole-series cast (top 150 by episodes), `seasons` |
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
-| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`). See `src/lib/lists.ts` |
+| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`: `titles` (up to 4, biggest cast first), `latest` (most recent saved title, with `kind` and `year`) and `credits` (`{ movies, shows }` counts)). See `src/lib/lists.ts` |
 
 ## Example
 
@@ -102,13 +102,14 @@ but is not endorsed or certified by TMDB."
 
 ## Accounts (for the app)
 
-Accounts use [Better Auth](https://www.better-auth.com/) at `/api/auth/*`, with email and password.
+Accounts use [Better Auth](https://www.better-auth.com/) at `/api/auth/*`, with email and password, or Google on the website.
 
 1. **Sign up:** `POST /api/auth/sign-up/email` with `{ "name", "email", "password" }`. **Sign in:** `POST /api/auth/sign-in/email` with `{ "email", "password" }`.
 2. Read the **`set-auth-token`** response header, then send `Authorization: Bearer <token>` on every request. Sessions last 60 days.
 3. **Sign out:** `POST /api/auth/sign-out`. **Current session:** `GET /api/auth/get-session`.
 4. **Confirm email:** sign-up sends a welcome email with a confirmation link (it opens the site and lands on `/account`). `GET /me` shows `user.emailVerified`. Send it again with `POST /api/auth/send-verification-email` `{ "email", "callbackURL": "/account?verified=1" }`.
 5. **Forgot password:** `POST /api/auth/request-password-reset` with `{ "email", "redirectTo": "/reset-password" }`. The answer is the same whether or not the account exists; the email links to `https://castcasket.com/reset-password?token=…` (works once, for 2 hours). The app can also set it directly: `POST /api/auth/reset-password` with `{ "token", "newPassword" }`. A reset signs out every session.
+6. **Google (website):** `POST /api/auth/sign-in/social` with `{ "provider": "google", "callbackURL": "/account", "errorCallbackURL": "/signin" }` answers `{ "url" }`; send the browser there. Google returns to `/api/auth/callback/google`, which signs the person in (same user as an email account with the same address) and redirects to `callbackURL`. Only offered when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set. The Android app will need its own Android OAuth client and `idToken` sign-in.
 
 Requests that send email are limited to 5 a minute per IP (`429`). Without `RESEND_API_KEY` on the server no email is sent: `GET /me/alerts` then has `emailEnabled: false`.
 

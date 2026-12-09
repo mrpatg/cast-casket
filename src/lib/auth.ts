@@ -1,5 +1,6 @@
 /**
- * Accounts with Better Auth: email + password, sessions in D1. Works for the
+ * Accounts with Better Auth: email + password, plus Google when
+ * GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set; sessions in D1. Works for the
  * website (cookie) and the Android app (bearer token: sign in, read the
  * `set-auth-token` response header, then send `Authorization: Bearer <token>`).
  * Endpoints live at /api/auth/* (see docs/api.md). Needs BETTER_AUTH_SECRET.
@@ -22,6 +23,11 @@ const allowedHosts = [
     .map((h) => h.trim())
     .filter(Boolean),
 ];
+
+const authVars = env as { BETTER_AUTH_SECRET?: string; GOOGLE_CLIENT_ID?: string; GOOGLE_CLIENT_SECRET?: string };
+
+/** True when "Continue with Google" should be offered (both Google secrets set). */
+export const googleConfigured = () => Boolean(authVars.GOOGLE_CLIENT_ID && authVars.GOOGLE_CLIENT_SECRET);
 
 function createAuth(secret: string) {
   return betterAuth({
@@ -57,6 +63,12 @@ function createAuth(secret: string) {
         inBackground(sendEmail({ to: user.email, ...verifyEmail(user.name, link, isNew) }));
       },
     },
+    // Google sign-in. Redirect URI: https://castcasket.com/api/auth/callback/google.
+    // Google confirms the address, so an existing email account with the same
+    // address signs in to the same user.
+    socialProviders: googleConfigured()
+      ? { google: { clientId: authVars.GOOGLE_CLIENT_ID!, clientSecret: authVars.GOOGLE_CLIENT_SECRET!, prompt: 'select_account' } }
+      : {},
     session: {
       expiresIn: 60 * 60 * 24 * 60, // 60 days
       updateAge: 60 * 60 * 24,
@@ -68,12 +80,12 @@ function createAuth(secret: string) {
 type Auth = ReturnType<typeof createAuth>;
 let instance: Auth | undefined;
 
-export const authConfigured = () => Boolean((env as { BETTER_AUTH_SECRET?: string }).BETTER_AUTH_SECRET);
+export const authConfigured = () => Boolean(authVars.BETTER_AUTH_SECRET);
 
 /** The Better Auth instance, created on first use (so the site runs without BETTER_AUTH_SECRET; only accounts are off). */
 export function getAuth(): Auth {
   if (!instance) {
-    const secret = (env as { BETTER_AUTH_SECRET?: string }).BETTER_AUTH_SECRET;
+    const secret = authVars.BETTER_AUTH_SECRET;
     if (!secret) throw new Error('BETTER_AUTH_SECRET is not set. Locally: .dev.vars. Production: npx wrangler secret put BETTER_AUTH_SECRET');
     instance = createAuth(secret);
   }

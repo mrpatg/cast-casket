@@ -139,3 +139,29 @@ test('person page answers "is X still alive?"', async ({ page }) => {
   await expect(page.locator('[data-person-answer]')).toHaveText('Is Ada Whitlock still alive? No. Ada Whitlock died on May 3, 1990 at the age of 70.');
   await expect(page.getByRole('link', { name: /Midnight Ferry/ })).toHaveAttribute('href', '/movie/9001-midnight-ferry');
 });
+
+test('Google sign-in: button on sign-in and sign-up, redirect to Google with our callback', async ({ page, request }) => {
+  const res = await request.post('/api/auth/sign-in/social', {
+    data: { provider: 'google', callbackURL: '/account', errorCallbackURL: '/signin' },
+    headers: { origin: 'http://localhost:8788' },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const url = new URL((await res.json()).url);
+  expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
+  expect(url.searchParams.get('client_id')).toBe('test-google-client.apps.googleusercontent.com');
+  expect(url.searchParams.get('redirect_uri')).toBe('http://localhost:8788/api/auth/callback/google');
+  expect(url.searchParams.get('scope')).toContain('email');
+
+  for (const path of ['/signin', '/signup']) {
+    await page.goto(path);
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeVisible();
+  }
+  // The button asks the server for Google's address and goes there.
+  await page.route('https://accounts.google.com/**', (route) => route.fulfill({ body: 'google', contentType: 'text/plain' }));
+  await page.getByRole('button', { name: 'Continue with Google' }).click();
+  await page.waitForURL(/accounts\.google\.com/);
+
+  // Coming back with an error shows a message.
+  await page.goto('/signin?error=access_denied');
+  await expect(page.getByRole('alert')).toContainText('Google sign-in didn’t work');
+});
