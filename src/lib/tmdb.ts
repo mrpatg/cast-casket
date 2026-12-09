@@ -73,6 +73,9 @@ export interface TmdbSearchItem {
   overview?: string;
   poster_path?: string | null;
   popularity?: number;
+  /** People only. */
+  profile_path?: string | null;
+  known_for?: { title?: string; name?: string }[];
 }
 export interface TmdbSearch {
   page: number;

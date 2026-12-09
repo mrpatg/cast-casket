@@ -1,6 +1,8 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import ErrorState from '../components/ErrorState.astro';
+import FavButton from '../components/FavButton.astro';
+import PickButton from '../components/PickButton.astro';
 import { load } from '../lib/page-load';
 import { search } from '../lib/titles';
 
@@ -16,11 +18,35 @@ const more = (p: number) => `/search?q=${encodeURIComponent(q)}&page=${p}`;
   {result.ok ? (
     <section class="pt-6">
       <h1 class="font-display text-2xl">Results for “{q}”</h1>
+      {result.data.people.length > 0 && (
+        <>
+          <h2 class="mt-5 font-display text-lg">People</h2>
+          <ul class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-people-results>
+            {result.data.people.map((p) => (
+              <li class="flex items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-soft ring-1 ring-line hover:ring-primary" data-person-result={p.id}>
+                <a href={p.path} class="flex min-w-0 flex-1 items-center gap-3">
+                  {p.photo ? <img src={p.photo} alt="" loading="lazy" width="44" height="64" class="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <span class="h-16 w-11 shrink-0 rounded-lg bg-ink/10"></span>}
+                  <span class="min-w-0">
+                    <span class="block font-semibold">{p.name}</span>
+                    {p.knownFor.length > 0 && <span class="block truncate text-xs text-muted">{p.knownFor.join(', ')}</span>}
+                  </span>
+                </a>
+                <span class="flex shrink-0 flex-col items-end gap-1">
+                  <FavButton kind="person" id={p.id} name={p.name} />
+                  <PickButton personId={p.id} name={p.name} />
+                </span>
+              </li>
+            ))}
+          </ul>
+          {result.data.results.length > 0 && <h2 class="mt-6 font-display text-lg">Movies and shows</h2>}
+        </>
+      )}
       {result.data.results.length ? (
         <ul class="mt-4 grid gap-3 sm:grid-cols-2" data-results>
           {result.data.results.map((r) => (
-            <li>
-              <a href={r.path} class="flex gap-3 rounded-2xl bg-surface p-3 shadow-soft ring-1 ring-line hover:ring-primary">
+            <li class="relative">
+              <span class="absolute right-3 top-3 z-10"><FavButton kind={r.kind} id={r.id} name={r.title} /></span>
+              <a href={r.path} class="flex gap-3 rounded-2xl bg-surface p-3 pr-10 shadow-soft ring-1 ring-line hover:ring-primary">
                 {r.poster ? <img src={r.poster} alt="" loading="lazy" width="64" height="96" class="h-24 w-16 shrink-0 rounded-lg object-cover" /> : <span class="h-24 w-16 shrink-0 rounded-lg bg-ink/10"></span>}
                 <span class="min-w-0">
                   <span class="block font-semibold">{r.title}</span>
@@ -34,8 +60,8 @@ const more = (p: number) => `/search?q=${encodeURIComponent(q)}&page=${p}`;
             </li>
           ))}
         </ul>
-      ) : (
-        <p class="mt-4 text-muted">No movies or shows matched. Check the spelling or try fewer words.</p>
+      ) : result.data.people.length ? null : (
+        <p class="mt-4 text-muted">Nothing matched. Check the spelling or try fewer words.</p>
       )}
       {result.data.totalPages > 1 && (
         <nav class="mt-6 flex items-center justify-between text-sm" aria-label="More results">

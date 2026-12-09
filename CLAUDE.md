@@ -31,7 +31,7 @@ src/
   lib/auth.ts           # Better Auth (email/password, Google when GOOGLE_CLIENT_ID/SECRET are set, bearer tokens for the app), currentUser(), looksSignedIn()
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
   lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList()
-  lib/person.ts         # person search and person pages (/person/{id}, "Is X still alive?")
+  lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
   lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
   lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
@@ -102,6 +102,7 @@ src/
   `storage` (size and rows per table), `traffic` (per day, edge bandwidth/visitors/cache, site activity) and `limits` (each plan limit with a
   status). Keep `site.costs` (prices and `limits`) in step with Cloudflare's
   and Resend's pages.
+- **One search.** The header/home search (`SearchBox`, `/search`) finds movies, shows and people, with Follow and Pick right in the results. Account and picks pages don't have their own search; they point to it (`[data-focus-search]`).
 - **Accounts are API first.** Every account feature is a `/api/v1/me/*`
   endpoint (docs/api.md); web pages call the same endpoints from the
   browser. `withUser()` in `lib/api.ts` checks the session (cookie or

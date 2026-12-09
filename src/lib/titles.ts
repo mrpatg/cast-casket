@@ -11,6 +11,7 @@ import { accentFor, type Accent } from './accent';
 import { titleCommunity, type Community } from './community';
 import { slugify } from './http';
 import { lifeOf, personRecords, type Life, type LifeStatus, type PersonRecord } from './people';
+import type { PersonResult } from './person';
 import {
   image,
   tmdb,
@@ -146,7 +147,10 @@ export interface SearchPage {
   page: number;
   totalPages: number;
   totalResults: number;
+  /** Movies and TV shows. */
   results: SearchResult[];
+  /** People on the same results page (same shape as /people/search), so the main search finds actors too. */
+  people: PersonResult[];
 }
 
 const yearOf = (date: string | null | undefined) => (date && /^\d{4}/.test(date) ? Number(date.slice(0, 4)) : null);
@@ -159,7 +163,7 @@ export const tvPath = (id: number, title: string) => `/tv/${id}-${slugify(title)
 
 export async function search(query: string, page = 1): Promise<SearchPage> {
   const q = query.trim().slice(0, 100);
-  if (!q) return { query: q, page: 1, totalPages: 0, totalResults: 0, results: [] };
+  if (!q) return { query: q, page: 1, totalPages: 0, totalResults: 0, results: [], people: [] };
   const data = await tmdb<TmdbSearch>('/search/multi', { query: q, page, include_adult: 'false' }, site.cache.search);
   const results: SearchResult[] = data.results
     .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
@@ -176,7 +180,16 @@ export async function search(query: string, page = 1): Promise<SearchPage> {
         path: kind === 'movie' ? moviePath(r.id, title) : tvPath(r.id, title),
       };
     });
-  return { query: q, page: data.page, totalPages: data.total_pages, totalResults: data.total_results, results };
+  const people: PersonResult[] = data.results
+    .filter((r) => r.media_type === 'person' && r.name)
+    .map((r) => ({
+      id: r.id,
+      name: r.name!,
+      photo: image(r.profile_path, 'w185'),
+      knownFor: (r.known_for ?? []).map((k) => k.title ?? k.name ?? '').filter(Boolean).slice(0, 3),
+      path: `/person/${r.id}-${slugify(r.name!)}`,
+    }));
+  return { query: q, page: data.page, totalPages: data.total_pages, totalResults: data.total_results, results, people };
 }
 
 /* ---------- Cast ---------- */

@@ -12,7 +12,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /search?q={query}&page={n}` | `SearchPage`: movies and TV shows (people are left out) |
+| `GET /search?q={query}&page={n}` | `SearchPage`: movies and TV shows in `results`, and people on the same TMDB results page in `people` (`{ id, name, photo, knownFor, path }`, as in `/people/search`) |
 | `GET /movie/{id}` | `TitlePage` with `kind: "movie"` |
 | `GET /tv/{id}` | `TitlePage` with `kind: "tv"`: whole-series cast (top 150 by episodes), `seasons` |
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |

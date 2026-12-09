@@ -110,6 +110,7 @@ test('website: sign up, favorite, pick from a cast list, share', async ({ page, 
 
   await page.goto('/account');
   await expect(page.getByRole('heading', { name: 'Hi, Pat' })).toBeVisible();
+  await expect(page.locator('[data-find-more] [data-focus-search]')).toBeVisible();
   await expect(page.locator('[data-fav-people] [data-person="1"]')).toHaveAttribute('data-status', 'dead');
   await expect(page.locator('[data-fav-titles]')).toContainText('Midnight Ferry');
   await page.locator('[data-my-picks] a', { hasText: 'Dream cast' }).click();
@@ -117,9 +118,18 @@ test('website: sign up, favorite, pick from a cast list, share', async ({ page, 
   await expect(page.locator('[data-picks-headline]')).toHaveText('Still alive');
   await expect(page.locator('[data-picks-people] [data-person="3"]')).toContainText('Role 3 in Midnight Ferry');
 
-  // Owner tools: add someone by search.
-  await page.getByPlaceholder('Search people').fill('ada');
-  await page.locator('[data-add-person="1"]').click();
+  // Owner tools point to the site search; add someone from its results with "Pick".
+  await expect(page.locator('[data-owner-panel] input[name="q"]')).toHaveCount(0);
+  const picksUrl = page.url();
+  await page.locator('[data-owner-panel] [data-focus-search]').click();
+  await expect(page.locator('#q-header')).toBeFocused();
+  await page.locator('#q-header').fill('ada');
+  await page.locator('#q-header').press('Enter');
+  await expect(page).toHaveURL(/\/search\?q=ada/);
+  await page.locator('[data-person-result="1"] [data-pick-person]').click();
+  await page.locator('#pick-dialog').getByRole('button', { name: /Dream cast/ }).click();
+  await expect(page.locator('#toast')).toContainText('Added to Dream cast.');
+  await page.goto(picksUrl);
   await expect(page.locator('[data-picks-headline]')).toHaveText('1 of 2 still alive');
 
   // Signed out, the share page shows the lineup without owner tools.

@@ -41,7 +41,7 @@ export const tmdb = {
     results: [
       { id: 9001, media_type: 'movie', title: 'Midnight Ferry', release_date: '1958-04-02', overview: 'A ferry crosses at midnight.', poster_path: '/midnight.jpg' },
       { id: 9100, media_type: 'tv', name: 'Harbor Lights', first_air_date: '1975-09-10', overview: 'Life in a harbor town.', poster_path: '/harbor.jpg' },
-      { id: 77, media_type: 'person', name: 'Somebody' },
+      { id: 1, media_type: 'person', name: 'Ada Whitlock', profile_path: '/p1.jpg', known_for: [{ title: 'Midnight Ferry' }] },
     ],
   },
   '/movie/9001': {
