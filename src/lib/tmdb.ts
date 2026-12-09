@@ -57,7 +57,7 @@ export async function tmdb<T>(path: string, params: Record<string, string | numb
   });
 }
 
-export function image(path: string | null | undefined, size: 'w92' | 'w185' | 'w342' | 'w500' | 'h632' | 'w780' | 'original'): string | null {
+export function image(path: string | null | undefined, size: 'w92' | 'w185' | 'w342' | 'w500' | 'h632' | 'w780' | 'w1280' | 'original'): string | null {
   return path ? `${imageBase()}/${size}${path}` : null;
 }
 

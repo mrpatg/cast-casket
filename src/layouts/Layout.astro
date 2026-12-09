@@ -10,13 +10,25 @@ import Logo from '../components/Logo.astro';
 import SearchBox from '../components/SearchBox.astro';
 import ThemeSwitch from '../components/ThemeSwitch.astro';
 import { looksSignedIn } from '../lib/auth';
+import { OG_HEIGHT, OG_WIDTH, SITE_CARD } from '../lib/og-meta';
 
 interface Props {
   title?: string;
   description?: string;
   noindex?: boolean;
-  /** Social preview image: a share card path (/og/…) or a full URL such as the poster. */
+  /**
+   * Link preview image (Open Graph / Twitter): a share card path (/og/…) or a
+   * full URL such as the header backdrop. Defaults to the site card.
+   */
   image?: string | null;
+  /** Size of `image` when known (share cards are always 1200×630). */
+  imageSize?: { width: number; height: number } | null;
+  /** Wide images get the large preview; a portrait poster gets the small one. */
+  imageWide?: boolean;
+  /** Alt text for the preview image. */
+  imageAlt?: string;
+  /** og:type, e.g. "video.movie". */
+  ogType?: string;
   /** Hide the header search (the home page has its own big one). */
   hideSearch?: boolean;
   /** Prefill the header search. */
@@ -25,8 +37,15 @@ interface Props {
   fullTitle?: string;
 }
 
-const { title, description = site.tagline, noindex = false, image, hideSearch = false, query = '' } = Astro.props;
+const { title, description = site.tagline, noindex = false, hideSearch = false, query = '', ogType = 'website' } = Astro.props;
 const fullTitle = Astro.props.fullTitle ?? (title ? `${title} · ${site.name}` : `${site.name}: ${site.home.heading}`);
+// Link previews (Messenger, iMessage, Slack, X…): crawlers read these from the server HTML, so every page has an absolute image URL.
+const image = Astro.props.image || SITE_CARD;
+const card = image.startsWith('/og/');
+const imageUrl = new URL(image, Astro.url.origin).href;
+const imageSize = card ? { width: OG_WIDTH, height: OG_HEIGHT } : (Astro.props.imageSize ?? null);
+const imageWide = card || (Astro.props.imageWide ?? false);
+const imageAlt = Astro.props.imageAlt ?? fullTitle;
 const hidden = noindex || Astro.url.hostname.endsWith('.workers.dev');
 const canonical = new URL(Astro.url.pathname, Astro.url.origin).href;
 const choice = themeChoice(Astro.cookies);
@@ -45,15 +64,22 @@ const signedIn = looksSignedIn(Astro.request);
     <meta name="theme-color" content={choice === 'dark' ? site.colors.dark.canvas : site.colors.light.canvas} media={choice === 'system' ? '(prefers-color-scheme: light)' : undefined} />
     {choice === 'system' && <meta name="theme-color" content={site.colors.dark.canvas} media="(prefers-color-scheme: dark)" />}
     {hidden ? <meta name="robots" content="noindex" /> : <link rel="canonical" href={canonical} />}
-    <meta property="og:type" content="website" />
+    <meta property="og:type" content={ogType} />
     <meta property="og:site_name" content={site.name} />
+    <meta property="og:locale" content="en_US" />
     <meta property="og:title" content={fullTitle} />
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
-    {image && <meta property="og:image" content={new URL(image, Astro.url.origin).href} />}
-    {image?.startsWith('/og/') && <meta property="og:image:width" content="1200" />}
-    {image?.startsWith('/og/') && <meta property="og:image:height" content="630" />}
-    <meta name="twitter:card" content={image?.startsWith('/og/') ? 'summary_large_image' : 'summary'} />
+    <meta property="og:image" content={imageUrl} />
+    {imageUrl.startsWith('https:') && <meta property="og:image:secure_url" content={imageUrl} />}
+    {imageSize && <meta property="og:image:width" content={String(imageSize.width)} />}
+    {imageSize && <meta property="og:image:height" content={String(imageSize.height)} />}
+    <meta property="og:image:alt" content={imageAlt} />
+    <meta name="twitter:card" content={imageWide ? 'summary_large_image' : 'summary'} />
+    <meta name="twitter:title" content={fullTitle} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={imageUrl} />
+    <meta name="twitter:image:alt" content={imageAlt} />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preconnect" href="https://image.tmdb.org" />
     <title>{fullTitle}</title>

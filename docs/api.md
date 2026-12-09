@@ -92,6 +92,8 @@ but is not endorsed or certified by TMDB."
 - `community`: `{ followers, picks, titleFollowers, views30d, history }`. `followers` is how many people follow it (favorites). For people, `picks` is how many pick lists include them, `titleFollowers` counts follows of the movies and shows in their top credits, and `history` is one entry per day with activity in the last year, oldest first: `{ day, views, followers, picks }` (follower and pick totals carried forward). Views count website and API views, not bots. Seasons and episodes report their show.
 - `accent`: `{ light, dark, hue }` CSS colors taken from the poster or main photo (one readable on light backgrounds, one on dark), or `null` for gray images.
 
+**Header image.** `TitlePage.backdrop` is the header image at 780px wide (for episodes, the episode still), and `backdropLarge` the same image at 1280px (the web page's link preview image). Both are `null` when TMDB has none.
+
 **Share links.** Every page has a readable, stable URL: `/movie/{id}-{slug}`, `/tv/{id}-{slug}`, `/tv/{id}-{slug}/season/{n}`, `/person/{id}-{slug}`, `/picks/{id}`. Only the id matters; any other slug redirects to the right one.
 
 **Last one standing.** `TitlePage.lastSurvivor` is `{ id, name, character, age, scope }` when exactly one cast member is alive and at least two have died: `scope` is `"cast"` for the whole cast on record, `"main"` for the top-billed 10. Otherwise `null`.

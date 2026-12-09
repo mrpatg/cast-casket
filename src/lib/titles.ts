@@ -93,6 +93,8 @@ export interface TitlePage {
   overview: string;
   poster: string | null;
   backdrop: string | null;
+  /** The same header image at 1280px wide: the link preview image (og:image). */
+  backdropLarge: string | null;
   genres: string[];
   /** Movies: release date. Episodes: air date. */
   released: string | null;
@@ -343,6 +345,7 @@ export async function buildMovie(id: number): Promise<TitlePage> {
     overview: m.overview ?? '',
     poster: image(m.poster_path, 'w342'),
     backdrop: image(m.backdrop_path, 'w780'),
+    backdropLarge: image(m.backdrop_path, 'w1280'),
     genres: (m.genres ?? []).map((g) => g.name),
     released: m.release_date || null,
     years: null,
@@ -444,6 +447,7 @@ export async function buildTv(id: number): Promise<TitlePage> {
     overview: t.overview ?? '',
     poster: image(t.poster_path, 'w342'),
     backdrop: image(t.backdrop_path, 'w780'),
+    backdropLarge: image(t.backdrop_path, 'w1280'),
     genres: (t.genres ?? []).map((g) => g.name),
     released: t.first_air_date || null,
     years,
@@ -500,6 +504,7 @@ async function buildSeason(id: number, seasonNumber: number): Promise<TitlePage>
     overview: s.overview || t.overview || '',
     poster: image(s.poster_path ?? t.poster_path, 'w342'),
     backdrop: image(t.backdrop_path, 'w780'),
+    backdropLarge: image(t.backdrop_path, 'w1280'),
     genres: (t.genres ?? []).map((g) => g.name),
     released: s.air_date ?? null,
     years: null,
@@ -551,6 +556,7 @@ async function buildEpisode(id: number, seasonNumber: number, episodeNumber: num
     overview: e.overview || '',
     poster: image(t.poster_path, 'w342'),
     backdrop: image(e.still_path ?? t.backdrop_path, 'w780'),
+    backdropLarge: image(e.still_path ?? t.backdrop_path, 'w1280'),
     genres: (t.genres ?? []).map((g) => g.name),
     released: e.air_date ?? null,
     years: null,

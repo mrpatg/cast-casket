@@ -6,14 +6,26 @@ import ErrorState from './ErrorState.astro';
 import type { Loaded } from '../lib/page-load';
 import type { TitlePage } from '../lib/titles';
 import { answer, jsonLd, ldScript, seoTitle } from '../lib/seo';
+import { BACKDROP_SIZE } from '../lib/og-meta';
 interface Props {
   result: Loaded<TitlePage>;
 }
 const { result } = Astro.props;
 const page = result.ok ? result.data : null;
+// Link preview: the page's header image (backdrop, or the still for episodes);
+// without one, the share card for movies and shows, else the poster.
+const preview = !page
+  ? null
+  : page.backdropLarge
+    ? { image: page.backdropLarge, imageSize: page.kind === 'episode' ? null : BACKDROP_SIZE, imageWide: true }
+    : page.kind === 'movie' || page.kind === 'tv'
+      ? { image: `/og/${page.kind}/${page.id}.png`, imageSize: null, imageWide: true }
+      : { image: page.poster, imageSize: null, imageWide: false };
+const ogType = page ? { movie: 'video.movie', tv: 'video.tv_show', season: 'video.tv_show', episode: 'video.episode' }[page.kind] : undefined;
+const imageAlt = page ? [page.title, page.subtitle].filter(Boolean).join(': ') : undefined;
 ---
 
-<Layout fullTitle={page ? seoTitle(page) : undefined} title={result.ok ? undefined : result.title} description={page ? answer(page) : undefined} image={page && (page.kind === 'movie' || page.kind === 'tv') ? `/og/${page.kind}/${page.id}.png` : page?.poster} noindex={!page}>
+<Layout fullTitle={page ? seoTitle(page) : undefined} title={result.ok ? undefined : result.title} description={page ? answer(page) : undefined} {...preview} imageAlt={imageAlt} ogType={ogType} noindex={!page}>
   {page && jsonLd(page).map((d) => <script type="application/ld+json" slot="head" set:html={ldScript(d)} />)}
   {page ? <TitleView page={page} /> : !result.ok && <ErrorState title={result.title} message={result.message} />}
 </Layout>

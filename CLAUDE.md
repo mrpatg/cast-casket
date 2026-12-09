@@ -83,6 +83,11 @@ src/
 - **Share images.** Hand-laid-out SVG + resvg, no satori (newer satori
   compiles wasm at runtime, which Workers forbid). Fonts are TTF in
   `src/assets/og` imported as `.bin`; wasm is imported with `?module`.
+- **Link previews.** `Layout.astro` writes Open Graph and Twitter tags into
+  the server HTML on every page (crawlers don't run scripts). Title pages use
+  their header backdrop (`backdropLarge`, 1280×720), falling back to the share
+  card, then the poster; people and picks use their cards; everything else
+  the site card (`/og/site/default.png`). Constants in `lib/og-meta.ts`.
 - **Pages and sharing.** Movie, show and person pages are themed from their
   poster/photo: the wrapper gets `.accented` plus `accentStyle()`, which
   re-points `--site-primary`, so primary utilities follow (still tokens, so
