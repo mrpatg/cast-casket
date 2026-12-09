@@ -10,6 +10,13 @@ TMDB_API_KEY=
 # Without it the site works but accounts are switched off.
 BETTER_AUTH_SECRET=
 
+# Google sign-in ("Continue with Google"). Optional; the button only shows with both set.
+# Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web application).
+# Redirect URIs: https://castcasket.com/api/auth/callback/google and
+# http://localhost:4321/api/auth/callback/google for local dev.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
 # Email (welcome + confirm, password reset, death alerts) through Resend:
 # resend.com → API Keys. The sender (site.email.from) must be on a domain
 # verified in Resend. Without it, emails are skipped and logged.
