@@ -116,6 +116,10 @@ src/
   No raw Tailwind colors (they break dark mode). Light/dark follows the
   device unless picked with `ThemeSwitch` (cookie, `/theme`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
+- **Privacy and terms.** `/privacy` and `/terms` are linked from the footer and
+  from Google's OAuth consent screen. Keep `/privacy` in step when accounts,
+  sign-in, email or cookies change. `public/castcasket-logo-120.png` is the
+  Google consent screen logo (120×120, from the favicon mark).
 - **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` ("Continue with Google" shows only with both; redirect URI `https://castcasket.com/api/auth/callback/google`), and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_ZONE_ID`: `.dev.vars` locally,
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.

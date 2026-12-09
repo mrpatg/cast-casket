@@ -163,3 +163,25 @@ test('owner usage and cost report: token only, Cloudflare usage priced, own coun
 
   expect((await (await request.get('/api/v1/admin/usage?month=2026-01', { headers: auth })).json()).period).toMatchObject({ start: '2026-01-01', end: '2026-01-31', current: false });
 });
+
+test('privacy, terms and the Google branding logo', async ({ page, request }) => {
+  await page.goto('/privacy');
+  await expect(page.locator('h1')).toHaveText('Privacy policy');
+  await expect(page.locator('article')).toContainText('profile picture');
+  await expect(page.locator('article')).toContainText('Resend');
+  await expect(page.locator('footer a[href="/terms"]')).toBeVisible();
+  await page.goto('/terms');
+  await expect(page.locator('h1')).toHaveText('Terms of service');
+  await expect(page.locator('footer a[href="/privacy"]')).toBeVisible();
+
+  const sitemap = await (await request.get('/sitemap.xml')).text();
+  expect(sitemap).toContain('/privacy</loc>');
+  expect(sitemap).toContain('/terms</loc>');
+
+  const logo = await request.get('/castcasket-logo-120.png');
+  expect(logo.status()).toBe(200);
+  expect(logo.headers()['content-type']).toBe('image/png');
+  const png = await logo.body();
+  expect(png.readUInt32BE(16)).toBe(120);
+  expect(png.readUInt32BE(20)).toBe(120);
+});
