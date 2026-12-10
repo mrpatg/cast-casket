@@ -1,0 +1,51 @@
+---
+/** Public changelog: one entry per merged pull request (src/config/changelog.ts). */
+import Layout from '../layouts/Layout.astro';
+import { site } from '../config/site';
+import { changelog } from '../config/changelog';
+import { build, shortCommit } from '../lib/build-info';
+import { formatDate } from '../lib/format';
+
+const repo = site.creator.github;
+Astro.response.headers.set('cache-control', 'public, max-age=300');
+---
+
+<Layout title="Changelog" description={`Every change to ${site.name}, newest first, with links to the code.`}>
+  <section class="mx-auto max-w-2xl pt-8">
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary">Changelog</p>
+    <h1 class="mt-1 font-display text-3xl">What's new</h1>
+    <p class="mt-2 text-muted">
+      Every change to {site.name}, newest first. Each one is a pull request on <a class="text-primary underline" href={repo} rel="noopener">GitHub</a>, where you can
+      read the whole story and the code.
+    </p>
+    <p class="mt-2 text-sm text-muted" data-build>
+      Running build{' '}
+      {build.commit ? (
+        <a class="font-mono text-primary underline" href={`${repo}/commit/${build.commit}`} rel="noopener">{shortCommit}</a>
+      ) : (
+        <span class="font-mono">{shortCommit}</span>
+      )}
+      {build.builtAt && <>, built {formatDate(build.builtAt.slice(0, 10))}</>}.
+    </p>
+
+    <ol class="mt-6 grid gap-4">
+      {changelog.map((e) => (
+        <li class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-change={e.pr ?? 'original'}>
+          <p class="text-sm text-muted">
+            <time datetime={e.date}>{formatDate(e.date)}</time>
+            {e.pr !== null && (
+              <>
+                {' · '}
+                <a class="text-primary underline" href={`${repo}/pull/${e.pr}`} rel="noopener">#{e.pr}</a>
+              </>
+            )}
+          </p>
+          <h2 class="mt-1 font-display text-xl">{e.title}</h2>
+          <ul class="mt-2 list-disc space-y-1 pl-5">
+            {e.changes.map((c) => <li>{c}</li>)}
+          </ul>
+        </li>
+      ))}
+    </ol>
+  </section>
+</Layout>

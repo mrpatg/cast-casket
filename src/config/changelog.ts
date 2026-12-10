@@ -1,0 +1,128 @@
+/**
+ * The public changelog (/changelog and /api/v1/changelog).
+ *
+ * One entry per merged pull request, newest first. Keep it short: a title and
+ * one to three plain bullets a visitor would understand. The PR has the detail.
+ * Add the entry in the same PR as the change, using the PR's number (open the
+ * PR first, then add the entry) and the day it merges (UTC).
+ */
+export interface ChangelogEntry {
+  /** Day merged, YYYY-MM-DD (UTC). */
+  date: string;
+  /** Pull request number on GitHub, or null for changes from before PRs. */
+  pr: number | null;
+  title: string;
+  changes: string[];
+}
+
+export const changelog: ChangelogEntry[] = [
+  {
+    date: '2026-12-10',
+    pr: 16,
+    title: 'Changelog',
+    changes: ['This page: every change to the site, newest first, with a link to the pull request behind it.', 'Also at /api/v1/changelog.'],
+  },
+  {
+    date: '2026-12-09',
+    pr: 14,
+    title: 'User numbers for the owner',
+    changes: ['A private report of sign-ups, sign-in methods, follows and picks, in totals only (no names or emails).'],
+  },
+  {
+    date: '2026-12-09',
+    pr: 13,
+    title: 'Follow and pick from the main search',
+    changes: ['Search now finds people too, with Follow and Pick right in the results.', 'The separate "add people" search on picks pages is gone.'],
+  },
+  {
+    date: '2026-12-09',
+    pr: 12,
+    title: 'Privacy policy and terms',
+    changes: ['New /privacy and /terms pages, linked in the footer.'],
+  },
+  {
+    date: '2026-12-09',
+    pr: 11,
+    title: 'Sign in with Google',
+    changes: ['"Continue with Google" on the sign-in and sign-up pages.'],
+  },
+  {
+    date: '2026-12-09',
+    pr: 10,
+    title: 'Shorter recent-death rows',
+    changes: ['Each person shows their latest title and "and N more" instead of a long list of roles.'],
+  },
+  {
+    date: '2026-12-09',
+    pr: 9,
+    title: 'Better link previews',
+    changes: ['Shared movie and show links show the header image, with full Open Graph and Twitter tags on every page.'],
+  },
+  {
+    date: '2026-12-08',
+    pr: 8,
+    title: 'Footer wording',
+    changes: ['The footer now asks "wait, are they still alive?"'],
+  },
+  {
+    date: '2026-12-08',
+    pr: 7,
+    title: 'Traffic in the usage report',
+    changes: ['The private usage report adds daily traffic, bandwidth and visitors.'],
+  },
+  {
+    date: '2026-12-08',
+    pr: 6,
+    title: 'Storage and plan limits in the usage report',
+    changes: ['The private usage report shows database size and how close the site is to each plan limit.'],
+  },
+  {
+    date: '2026-12-08',
+    pr: 5,
+    title: 'Pages worth sharing',
+    changes: [
+      'Person pages get more photos, a Known for grid and a 90-day interest chart.',
+      'Movie and show pages take their colors from the poster and show the main cast up top.',
+      '"Favorite" is now "Follow".',
+    ],
+  },
+  {
+    date: '2026-12-08',
+    pr: 4,
+    title: 'Accounts, follows and picks',
+    changes: [
+      'Optional accounts: follow movies, shows and people, and share picks (a lineup of up to 20 cast members).',
+      'Person pages, opt-in death alert emails, share images, the status page and a "last one standing" list.',
+    ],
+  },
+  {
+    date: '2026-12-08',
+    pr: 3,
+    title: 'Lists and search-friendly pages',
+    changes: [
+      'List pages: recent losses, recent deaths, most gone and still here.',
+      'Clearer page titles and summaries, a sitemap, and a background job that keeps popular titles fresh.',
+    ],
+  },
+  {
+    date: '2026-12-07',
+    pr: 2,
+    title: 'Deploy fix',
+    changes: ['Fixed the Cloudflare config so the new site could build and connect to its database.'],
+  },
+  {
+    date: '2026-12-07',
+    pr: 1,
+    title: 'The new CastCasket',
+    changes: [
+      'Rebuilt from scratch: search a movie or show and see who in the cast is still alive, by show, season or episode.',
+      'A public JSON API at /api/v1.',
+    ],
+  },
+  {
+    date: '2019-09-02',
+    pr: null,
+    title: 'The original site',
+    changes: ['The first CastCasket, a small jQuery page for movies (TV shows came later that year).'],
+  },
+];
