@@ -41,10 +41,24 @@ export async function setMany(entries: { key: string; value: unknown; ttl: numbe
     );
     const t = now();
     await env.DB.batch(entries.map((e) => stmt.bind(e.key, JSON.stringify(e.value), t + e.ttl)));
-    // Now and then, clear out expired rows so the table doesn't grow forever.
-    if (Math.random() < 0.02) await env.DB.prepare('DELETE FROM cache WHERE expires_at < ?').bind(t).run();
   } catch (err) {
     console.error('cache write failed', err);
+  }
+}
+
+/**
+ * Deletes expired rows so the table doesn't grow forever. There's no index on
+ * expires_at (it would add a written row to every cache write), so this reads
+ * the whole table: the cron job runs it once a day (src/worker.ts), never a
+ * request. Returns the number of rows deleted; never throws.
+ */
+export async function purgeExpired(): Promise<number> {
+  try {
+    const res = await env.DB.prepare('DELETE FROM cache WHERE expires_at < ?').bind(now()).run();
+    return res.meta.changes ?? 0;
+  } catch (err) {
+    console.error('cache purge failed', err);
+    return 0;
   }
 }
 

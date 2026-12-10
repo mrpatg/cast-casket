@@ -16,6 +16,8 @@ export interface CronRun {
   added: string[];
   refreshed: string[];
   alerts: { checked: number; newlyDead: number; emailed: number };
+  /** Expired cache rows deleted; only on the daily cleanup run (00:00 UTC), else absent. */
+  purged?: number;
 }
 
 export async function recordCronRun(run: CronRun): Promise<void> {
