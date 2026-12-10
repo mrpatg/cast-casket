@@ -31,6 +31,7 @@ src/
   lib/auth.ts           # Better Auth (email/password, Google when GOOGLE_CLIENT_ID/SECRET are set, bearer tokens for the app), currentUser(), looksSignedIn()
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
   lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList()
+  lib/profile.ts        # opt-in public profiles (/u/{handle}, table profile): settings, headline death stats over follows and picks
   lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
   lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
@@ -96,6 +97,13 @@ src/
   one row per thing per day with activity: views (middleware `VIEWED`, bots
   skipped) and follower/pick totals written by `snapshot()` on change.
   Keep it that light: no per-view rows, no history beyond what's charted.
+- **Public profiles** (`lib/profile.ts`, `/u/{handle}`, `/api/v1/users/{handle}`,
+  `/api/v1/me/profile`). Private by default; a private profile is 404 to
+  everyone but its owner (who sees a preview). Shows name, Google photo, bio,
+  follows, picks and the headline stats; never the email. `noindex` and not
+  in the sitemap. Title stats read saved tallies (D1) and look up at most
+  `site.profile.titleLookups` unsaved titles per view. Share card
+  `/og/profile/{handle}.png` is cached an hour.
 - **Usage and cost.** Every outside call that costs or is limited goes
   through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og). The
   report is owner only (`ADMIN_TOKEN` bearer, 404 otherwise) and keeps the

@@ -278,3 +278,21 @@ export const interestDay = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.kind, t.tmdbId, t.day] })],
 );
+
+/**
+ * Public profiles (src/lib/profile.ts): opt-in. When `public` is on,
+ * /u/{handle} shows the user's name, photo, favorites, picks and how much of
+ * it has died. Private (the default) answers 404 to everyone but the owner.
+ */
+export const profile = sqliteTable('profile', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  /** Lowercase letters, digits and hyphens; unique. */
+  handle: text('handle').notNull().unique(),
+  public: integer('public', { mode: 'boolean' }).notNull().default(false),
+  bio: text('bio'),
+  updatedAt: integer('updated_at', { mode: 'timestamp_ms' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+});

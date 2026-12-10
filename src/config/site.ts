@@ -50,6 +50,16 @@ export const site = {
     /** Re-check a saved title after this many seconds. */
     staleAfter: 60 * 60 * 24 * 3,
   },
+  /**
+   * Public profiles (/u/{handle}, src/lib/profile.ts). Favorite titles are
+   * read from saved tallies; up to `titleLookups` unsaved ones are looked up
+   * per view (they're saved, so the next view reads D1). At most `pickLists`
+   * pick lists are shown.
+   */
+  profile: {
+    titleLookups: 3,
+    pickLists: 12,
+  },
   /** Who made it: shown in the footer and on /about. */
   creator: {
     name: 'Patrick Godbey',
