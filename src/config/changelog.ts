@@ -23,6 +23,15 @@ export const changelog: ChangelogEntry[] = [
     changes: ['This page: every change to the site, newest first, with a link to the pull request behind it.', 'Also at /api/v1/changelog.'],
   },
   {
+    date: '2026-12-10',
+    pr: 15,
+    title: 'Public profiles',
+    changes: [
+      'Opt-in profile pages at /u/{name}: your follows and picks, and how much of their casts have died.',
+      'Private by default, with a share image when you make it public.',
+    ],
+  },
+  {
     date: '2026-12-09',
     pr: 14,
     title: 'User numbers for the owner',
