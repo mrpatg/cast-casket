@@ -104,7 +104,7 @@ test('website: turn on a public profile from the account page and share it', asy
   await page.request.post('/api/v1/me/favorites', { data: { kind: 'person', id: 1 }, headers: { 'content-type': 'application/json' } });
   await page.request.post('/api/v1/me/favorites', { data: { kind: 'tv', id: 9100 }, headers: { 'content-type': 'application/json' } });
 
-  await page.goto('/account');
+  await page.goto('/account?tab=settings');
   const section = page.locator('[data-profile-settings]');
   await expect(section).toContainText('Public profile');
   const toggle = section.getByLabel('Make my profile public');
@@ -137,7 +137,7 @@ test('website: turn on a public profile from the account page and share it', asy
   await expect(stranger.locator('body')).not.toContainText('@example.com');
 
   // Private again: strangers get a 404, the owner a preview.
-  await page.goto('/account');
+  await page.goto('/account?tab=settings');
   await page.locator('[data-profile-settings]').getByLabel('Make my profile public').uncheck();
   await expect(page.locator('#toast')).toContainText('Your profile is private.');
   const gone = await stranger.goto(`/u/${handle}`);

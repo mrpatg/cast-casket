@@ -1,0 +1,75 @@
+---
+/**
+ * The account entry in the header. Signed out: "Sign in". Signed in: the
+ * score (alive in green, dead in violet, across everything you follow and
+ * pick) and your avatar, which opens a menu with the breakdown, your account
+ * tabs, your public profile and Sign out. Drawn from the cookie alone (no
+ * database lookup); src/scripts/header.ts fills in the name, photo and score
+ * from GET /api/v1/me/stats.
+ */
+interface Props {
+  signedIn: boolean;
+}
+const { signedIn } = Astro.props;
+const item = 'flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm hover:bg-primary-soft';
+---
+
+{signedIn ? (
+  <div class="flex shrink-0 items-center gap-1.5" data-account-menu>
+    <a
+      href="/account"
+      hidden
+      class="score-pill inline-flex items-center gap-2 rounded-full bg-surface px-2.5 py-1 text-xs font-bold tabular-nums ring-1 ring-line hover:ring-primary"
+      data-score
+    >
+      <span class="inline-flex items-center gap-1 text-alive"><span class="h-2 w-2 rounded-full bg-alive" aria-hidden="true"></span><span data-score-alive>0</span></span>
+      <span class="inline-flex items-center gap-1 text-dead"><span class="h-2 w-2 rounded-full bg-dead" aria-hidden="true"></span><span data-score-dead>0</span></span>
+    </a>
+    <details class="relative" data-account-details>
+      <summary
+        class="flex cursor-pointer list-none items-center gap-1.5 rounded-full py-0.5 pl-0.5 pr-2 text-sm font-semibold ring-1 ring-line hover:ring-primary [&::-webkit-details-marker]:hidden"
+        aria-label="Your account"
+        data-account-link
+      >
+        <span class="flex h-7 w-7 items-center justify-center overflow-hidden rounded-full bg-primary text-primary-foreground" data-account-avatar>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+        </span>
+        <span class="hidden max-w-32 truncate sm:inline" data-account-name>Account</span>
+        <svg class="h-3.5 w-3.5 text-muted" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+      </summary>
+      <div class="absolute right-0 z-40 mt-2 w-[min(20rem,calc(100vw-2rem))] rounded-2xl bg-surface p-2 text-ink shadow-lift ring-1 ring-line" data-account-panel>
+        <div class="rounded-xl bg-canvas p-3 ring-1 ring-line" data-score-detail>
+          <p class="text-xs font-semibold uppercase tracking-widest text-muted">Your tally</p>
+          <p class="mt-1 text-sm text-muted" data-score-empty>Follow people, movies and shows to start your tally.</p>
+          <div hidden data-score-full>
+            <p class="mt-1 flex items-baseline gap-3 font-display text-2xl tabular-nums">
+              <span class="text-alive"><span data-score-alive>0</span> <span class="font-sans text-xs font-semibold">alive</span></span>
+              <span class="text-dead"><span data-score-dead>0</span> <span class="font-sans text-xs font-semibold">dead</span></span>
+            </p>
+            <div class="mt-2 flex h-2 w-full overflow-hidden rounded-full bg-ink/10" aria-hidden="true">
+              <span class="h-full bg-alive transition-[width] duration-700" data-score-bar-alive></span>
+              <span class="h-full bg-dead transition-[width] duration-700" data-score-bar-dead></span>
+            </div>
+            <p class="mt-2 text-sm"><strong data-score-pct></strong> <span class="text-muted" data-score-label></span></p>
+            <ul class="mt-2 grid gap-0.5 text-xs text-muted" data-score-parts></ul>
+          </div>
+          <p class="mt-2 text-xs text-muted">Green: still alive. Violet: has died. Counts the people you follow, the casts of movies and shows you follow, and your picks.</p>
+        </div>
+        <nav class="mt-2 grid gap-0.5" aria-label="Account">
+          <a class={item} href="/account">Following</a>
+          <a class={item} href="/account?tab=picks">Pick lists</a>
+          <a class={item} href="/account?tab=settings">Settings and alerts</a>
+          <a class={item} href="/account?tab=settings#profile" data-account-profile>Public profile</a>
+          <div class="mt-1 border-t border-line pt-1">
+            <button type="button" class={`${item} text-muted hover:text-ink`} data-sign-out>Sign out</button>
+          </div>
+        </nav>
+      </div>
+    </details>
+  </div>
+) : (
+  <a href="/signin" class="inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft" data-account-link>
+    <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21a8 8 0 0 1 16 0"></path></svg>
+    Sign in
+  </a>
+)}

@@ -135,6 +135,7 @@ Everything under `/me` needs a session (`401` without one). Changes must send `c
 | `GET /me/profile` | `{ public, handle, bio, path, shareUrl }`; private by default (a handle is made from your name on first use) |
 | `PUT /me/profile` | any of `{ "public": true \| false, "handle", "bio" }`. Handles are 3–30 lowercase letters, numbers and single hyphens (`400` otherwise, `409` when taken); bio up to 160 characters |
 | `GET /users/{handle}` | public: a `PublicProfile`. `404` when private, except to its owner (`mine: true`, `public: false`) |
+| `GET /me/stats` | `{ user: { name, image }, profile: { public, path }, tally: MyTally }`: the header score. `MyTally` is `{ alive, dead, percentDead, label, tone, people: { count, alive, dead, unknown }, titles: { count, checked, alive, dead, unknown }, picks: { lists, alive, dead }, byTitle: { "movie:603": { alive, dead, unknown, percentDead } }, checkedAt }`, counted over the people you follow, the casts of the movies and shows you follow (`checked` of `count` counted so far) and your picks. Cached; any follow or pick change counts again |
 | `GET /me/alerts` | `{ deathAlerts, emailVerified, emailEnabled }` |
 | `PUT /me/alerts` | `{ "deathAlerts": true \| false }` turns death alert emails on or off (`409` until the email is confirmed) |
 | `POST /alerts/unsubscribe?token=…` | no sign-in: turns alerts off with the token from an alert email (also the one-click `List-Unsubscribe` target) |

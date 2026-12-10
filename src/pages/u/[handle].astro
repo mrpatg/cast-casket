@@ -44,7 +44,7 @@ const initial = p ? (p.name.trim()[0] ?? '?').toUpperCase() : '';
       {p.mine && (
         <p class="mb-5 rounded-2xl bg-primary-soft p-3 text-sm ring-1 ring-line" data-owner-note>
           {p.public ? 'This is your public profile. Anyone with the link can see it.' : 'Only you can see this. Your profile is private.'}{' '}
-          <a href="/account#profile" class="font-semibold text-primary underline">Profile settings</a>
+          <a href="/account?tab=settings#profile" class="font-semibold text-primary underline">Profile settings</a>
         </p>
       )}
 

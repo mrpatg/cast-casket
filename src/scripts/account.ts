@@ -41,6 +41,16 @@ export function toast(text: string, link?: { href: string; label: string }) {
   el.dataset.timer = String(setTimeout(() => (el.hidden = true), 4000));
 }
 
+/** Drops the header score kept for this visit (scripts/header.ts), e.g. before a reload. */
+export function forgetScore() {
+  sessionStorage.removeItem('castcasket:stats');
+}
+
+/** Tells the header score (scripts/header.ts) to count again now. */
+export function changed() {
+  document.dispatchEvent(new CustomEvent('castcasket:changed'));
+}
+
 function markFavorites() {
   const keys = new Set((me?.favorites ?? []).map((f) => `${f.kind}:${f.id}`));
   for (const b of document.querySelectorAll<HTMLButtonElement>('[data-fav-kind]')) {
@@ -96,6 +106,7 @@ document.addEventListener('click', async (e) => {
       else await api('POST', '/api/v1/me/favorites', { kind, id });
       if (me) me.favorites = on ? me.favorites.filter((f) => !(f.kind === kind && f.id === id)) : [...me.favorites, { kind, id }];
       markFavorites();
+      changed();
       toast(on ? 'Unfollowed.' : 'Following. Turn on death alerts to hear first.', on ? undefined : { href: '/account', label: 'Your follows' });
     } catch (err) {
       fav.setAttribute('aria-pressed', String(on));
@@ -123,7 +134,7 @@ document.addEventListener('click', async (e) => {
     try {
       if (on) await api('DELETE', `/api/v1/me/followed-picks/${encodeURIComponent(id)}`);
       else await api('POST', '/api/v1/me/followed-picks', { id });
-      toast(on ? 'Unfollowed.' : 'Following this list.', on ? undefined : { href: '/account#followed-picks', label: 'Lists you follow' });
+      toast(on ? 'Unfollowed.' : 'Following this list.', on ? undefined : { href: '/account?tab=picks#followed-picks', label: 'Lists you follow' });
     } catch (err) {
       set(on, on ? 1 : -1);
       toast((err as Error).message);
@@ -184,6 +195,7 @@ async function addTo(list: Summary, personId: number, button: HTMLButtonElement,
     await api('POST', `/api/v1/me/picks/${list.id}/people`, { personId, note: button.dataset.pickNote || undefined });
     list.count += 1;
     button.dataset.picked = '';
+    changed();
     dialog.close();
     toast(`Added to ${list.name}.`, { href: list.path, label: 'See picks' });
   } catch (err) {

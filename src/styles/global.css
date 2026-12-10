@@ -134,3 +134,10 @@
 [data-cast][data-filter=unknown] [data-status]:not([data-status=unknown]) {
   display: none;
 }
+
+/* Header score (src/components/AccountMenu.astro): a soft ring when the numbers change. */
+@keyframes score-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in oklab, var(--site-primary) 55%, transparent); }
+  100% { box-shadow: 0 0 0 10px transparent; }
+}
+.score-pulse { animation: score-pulse 0.9s ease-out 2; }

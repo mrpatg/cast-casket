@@ -1,6 +1,6 @@
 ---
 /**
- * Page shell: <head>, theme, header (logo, search, theme switch) and footer
+ * Page shell: <head>, theme, header (logo, search, account menu) and footer
  * with the TMDB and Wikidata credits TMDB's terms require.
  */
 import '../styles/global.css';
@@ -9,6 +9,7 @@ import { themeChoice, themeCss } from '../lib/theme';
 import Logo from '../components/Logo.astro';
 import SearchBox from '../components/SearchBox.astro';
 import ThemeSwitch from '../components/ThemeSwitch.astro';
+import AccountMenu from '../components/AccountMenu.astro';
 import { looksSignedIn } from '../lib/auth';
 import { OG_HEIGHT, OG_WIDTH, SITE_CARD } from '../lib/og-meta';
 
@@ -91,7 +92,7 @@ const signedIn = looksSignedIn(Astro.request);
       <div class="mx-auto flex max-w-6xl items-center gap-3 px-4 py-2.5">
         <Logo />
         <div class="min-w-0 flex-1">{!hideSearch && <SearchBox compact value={query} />}</div>
-        <a href={signedIn ? '/account' : '/signin'} class="shrink-0 rounded-lg px-2 py-1 text-sm font-semibold text-primary hover:bg-primary-soft" data-account-link>{signedIn ? 'My picks' : 'Sign in'}</a>
+        <AccountMenu signedIn={signedIn} />
       </div>
     </header>
     <main class="mx-auto w-full max-w-6xl flex-1 px-4 pb-16">
@@ -157,6 +158,7 @@ const signedIn = looksSignedIn(Astro.request);
     <div id="toast" hidden role="status" class="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-sm rounded-2xl bg-ink px-4 py-3 text-sm text-canvas shadow-lift"></div>
     <script>
       import '../scripts/account';
+      import '../scripts/header';
     </script>
   </body>
 </html>

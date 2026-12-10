@@ -5,6 +5,7 @@
 import { and, desc, eq } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { snapshot } from './community';
+import { forgetTally } from './tally-key';
 import { lifeOf, personRecords, type LifeStatus } from './people';
 import { personPath } from './person';
 import { image, tmdb, UpstreamError, type TmdbMovie, type TmdbPerson, type TmdbTv } from './tmdb';
@@ -62,6 +63,7 @@ export async function addFavorite(userId: string, kind: FavoriteKind, id: number
   }
   const row = { userId, kind, tmdbId: id, name, image: img, path };
   await db.insert(favorite).values(row).onConflictDoNothing();
+  await forgetTally(userId);
   snapshot(kind, [id]);
   return { kind, id, name, image: img, path, addedAt: new Date().toISOString() };
 }
@@ -71,6 +73,7 @@ export async function removeFavorite(userId: string, kind: FavoriteKind, id: num
     .delete(favorite)
     .where(and(eq(favorite.userId, userId), eq(favorite.kind, kind), eq(favorite.tmdbId, id)))
     .run();
+  await forgetTally(userId);
   snapshot(kind, [id]);
   return (res.meta?.changes ?? 0) > 0;
 }

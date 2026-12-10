@@ -92,7 +92,7 @@ test('website: sign up, favorite, pick from a cast list, share', async ({ page, 
   await page.getByLabel('Password').fill('correct-horse-9');
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL(/\/movie\/9001-midnight-ferry$/);
-  await expect(page.locator('[data-account-link]')).toHaveText('My picks');
+  await expect(page.locator('[data-account-name]')).toHaveText('Pat');
 
   const star = page.locator('[data-person="1"] [data-fav-kind]');
   await star.click();
@@ -113,6 +113,8 @@ test('website: sign up, favorite, pick from a cast list, share', async ({ page, 
   await expect(page.locator('[data-find-more] [data-focus-search]')).toBeVisible();
   await expect(page.locator('[data-fav-people] [data-person="1"]')).toHaveAttribute('data-status', 'dead');
   await expect(page.locator('[data-fav-titles]')).toContainText('Midnight Ferry');
+  await expect(page.locator('[data-fav-titles] [data-title="movie:9001"]')).toContainText('5 alive · 5 dead');
+  await page.locator('[data-tab="picks"]').click();
   await page.locator('[data-my-picks] a', { hasText: 'Dream cast' }).click();
   await expect(page).toHaveURL(/\/picks\/\w+$/);
   await expect(page.locator('[data-picks-headline]')).toHaveText('Still alive');
@@ -148,8 +150,81 @@ async function webSignUp(page: import('@playwright/test').Page, name: string) {
   await page.getByLabel('Email').fill(`${name.toLowerCase()}-${unique()}@example.com`);
   await page.getByLabel('Password').fill('correct-horse-9');
   await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.locator('[data-account-link]')).toHaveText('My picks');
+  await expect(page.locator('[data-account-name]')).toHaveText(name);
 }
+
+test('header: account menu with the alive/dead tally, account tabs, sign out', async ({ page }) => {
+  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': '203.0.113.23' });
+  // Signed out: a plain "Sign in".
+  await page.goto('/');
+  await expect(page.locator('[data-account-link]')).toHaveText('Sign in');
+  await expect(page.locator('[data-score]')).toHaveCount(0);
+
+  await webSignUp(page, 'Tally');
+  // Nothing followed yet: no score, and the menu says how to start one.
+  await expect(page.locator('[data-score]')).toBeHidden();
+  const json = { 'content-type': 'application/json' };
+  await page.request.post('/api/v1/me/favorites', { data: { kind: 'person', id: 1 }, headers: json });
+  await page.request.post('/api/v1/me/favorites', { data: { kind: 'movie', id: 9001 }, headers: json });
+
+  // API: Ada (dead) plus Midnight Ferry's cast (5 alive, 5 dead, 2 unknown).
+  const stats = await (await page.request.get('/api/v1/me/stats')).json();
+  expect(stats).toMatchObject({
+    user: { name: 'Tally', image: null },
+    profile: { public: false },
+    tally: {
+      alive: 5,
+      dead: 6,
+      percentDead: 55,
+      people: { count: 1, alive: 0, dead: 1 },
+      titles: { count: 1, checked: 1, alive: 5, dead: 5, unknown: 2 },
+      picks: { lists: 0, alive: 0, dead: 0 },
+      byTitle: { 'movie:9001': { alive: 5, dead: 5, percentDead: 50 } },
+    },
+  });
+  const anon = await playwrightRequest.newContext({ baseURL: 'http://localhost:8788' });
+  expect((await anon.get('/api/v1/me/stats')).status()).toBe(401);
+  await anon.dispose();
+
+  // The header shows it (sessionStorage is fresh in a new page load after this).
+  await page.evaluate(() => sessionStorage.clear());
+  await page.goto('/movie/9001-midnight-ferry');
+  const pill = page.locator('[data-score]');
+  await expect(pill).toBeVisible();
+  await expect(pill.locator('[data-score-alive]')).toHaveText('5');
+  await expect(pill.locator('[data-score-dead]')).toHaveText('6');
+  await expect(pill).toHaveAttribute('title', /5 people alive, 6 dead/);
+
+  // Following someone alive counts again right away.
+  await page.locator('[data-person="3"] [data-fav-kind]').click();
+  await expect(pill.locator('[data-score-alive]')).toHaveText('6');
+
+  // The menu explains the numbers and leads to the account tabs.
+  await page.locator('[data-account-link]').click();
+  const panel = page.locator('[data-account-panel]');
+  await expect(panel).toBeVisible();
+  await expect(panel.locator('[data-score-parts]')).toContainText('2 people you follow: 1 alive, 1 dead');
+  await expect(panel.locator('[data-score-parts]')).toContainText('Casts of 1 movie or show: 5 alive, 5 dead');
+  await panel.getByRole('link', { name: 'Settings and alerts' }).click();
+  await expect(page).toHaveURL(/\/account\?tab=settings$/);
+  await expect(page.locator('[data-tab="settings"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('[data-profile-settings]')).toBeVisible();
+  await expect(page.locator('[data-fav-people]')).toBeHidden();
+  await expect(page.locator('[data-tally-alive]')).toContainText('6');
+  await expect(page.locator('[data-tally-dead]')).toContainText('6');
+  // No sign-out button on the page itself any more; it's in the menu.
+  await expect(page.locator('main [data-sign-out]')).toHaveCount(0);
+  await page.locator('[data-tab="following"]').click();
+  await expect(page.locator('[data-fav-people] [data-person="3"]')).toBeVisible();
+  // Old links to a section open its tab.
+  await page.goto('/account#followed-picks');
+  await expect(page.locator('#followed-picks-heading')).toBeVisible();
+
+  await page.locator('[data-account-link]').click();
+  await page.locator('[data-account-panel] [data-sign-out]').click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('[data-account-link]')).toHaveText('Sign in');
+});
 
 // These two tests make many limited requests; each gets its own IP so later tests keep their rate-limit budget.
 test('account page: start a named list, pick from search, come back with Back and see it', async ({ page }) => {
@@ -157,7 +232,11 @@ test('account page: start a named list, pick from search, come back with Back an
   await webSignUp(page, 'Lister');
   const res = await page.goto('/account');
   expect(res?.headers()['cache-control']).toBe('private, no-store');
-  // Lists come first, and the form says plainly that the text is the new list's name.
+  // Follows come first; pick lists have their own tab, and the form says plainly that the text is the new list's name.
+  await expect(page.locator('[data-tab="following"]')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('#picks-heading')).toBeHidden();
+  await page.locator('[data-tab="picks"]').click();
+  await expect(page).toHaveURL(/\/account\?tab=picks$/);
   await expect(page.locator('#picks-heading')).toHaveText('Your pick lists');
   await expect(page.locator('[data-no-picks]')).toBeVisible();
   const name = page.getByLabel('Start a new pick list');
@@ -179,7 +258,7 @@ test('account page: start a named list, pick from search, come back with Back an
   // Back, back: the account page must not be the old copy without the list.
   await page.goBack();
   await page.goBack();
-  await expect(page).toHaveURL(/\/account$/);
+  await expect(page).toHaveURL(/\/account\?tab=picks$/);
   await expect(page.locator('[data-my-picks] a', { hasText: 'Ferry favorites' })).toContainText('1 of 20');
   await page.locator('[data-my-picks] a', { hasText: 'Ferry favorites' }).click();
   await expect(page).toHaveURL(picksUrl);
@@ -217,7 +296,7 @@ test('pick lists can be followed (page and API) but never picked', async ({ page
   await page.reload();
   await expect(follow).toHaveAttribute('aria-pressed', 'true');
 
-  await page.goto('/account');
+  await page.goto('/account?tab=picks');
   await expect(page.locator('[data-followed-picks] a', { hasText: 'Boat people' })).toContainText("Maker’s picks");
   const shared = await (await request.get(`/api/v1/picks/${list.id}`)).json();
   expect(shared.followers).toBe(1);
@@ -227,7 +306,7 @@ test('pick lists can be followed (page and API) but never picked', async ({ page
   await follow.click();
   await expect(follow).toHaveAttribute('aria-pressed', 'false');
   await expect(follow.locator('[data-follow-count]')).toHaveText('0');
-  await page.goto('/account');
+  await page.goto('/account?tab=picks');
   await expect(page.locator('[data-followed-picks]')).toHaveCount(0);
 
   // API: follow, listed in /me, and gone when the owner deletes the list.
