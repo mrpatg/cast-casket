@@ -6,6 +6,7 @@ import { answer } from '../lib/seo';
 import StatsPanel from './StatsPanel.astro';
 import CastList from './CastList.astro';
 import FavButton from './FavButton.astro';
+import WatchStrip from './WatchStrip.astro';
 import { accentStyle } from '../lib/accent';
 import { personPath } from '../lib/person';
 interface Props {
@@ -71,6 +72,8 @@ const mainCast = page.cast.filter((c) => !c.guest).slice(0, 8);
     </div>
   </div>
 </div>
+
+<WatchStrip watch={page.watch} />
 
 {page.warnings.length > 0 && (
   <div class="mt-5 rounded-2xl bg-warning/10 p-3 text-sm text-warning ring-1 ring-warning/30" role="status">

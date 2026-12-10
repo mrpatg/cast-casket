@@ -74,6 +74,13 @@ createServer((req, res) => {
   if (url.pathname === '/__emails') return send(res, 200, emails);
   if (url.pathname.startsWith('/t/p/')) {
     res.writeHead(200, { 'content-type': 'image/png' });
+    // Watch provider logos (/svc{id}.png): a different color per service.
+    const svc = url.pathname.match(/\/svc(\d+)\./);
+    if (svc) {
+      const palette = [[200, 30, 45], [30, 90, 200], [240, 170, 20], [110, 50, 160], [20, 140, 80], [60, 60, 70]];
+      const [r, g, b] = palette[Number(svc[1]) % palette.length];
+      return res.end(png(r, g, b, 8, 8));
+    }
     return res.end(url.pathname.includes('/gray') ? png(128, 128, 128) : png(20, 150, 140));
   }
   // Cloudflare GraphQL Analytics (usage report): fixed numbers per dataset.

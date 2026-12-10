@@ -126,6 +126,26 @@ tmdb['/movie/9003'] = {
   credits: { cast: [1, 10, 21, 3].map((id, i) => ({ ...person(id, people[id].name), character: `Lead ${id}`, order: i })) },
   external_ids: {},
 };
+// Where to watch (JustWatch via TMDB): made-up services. 9002 and 9003 have none.
+const svc = (id, name, prio) => ({ provider_id: id, provider_name: name, logo_path: `/svc${id}.png`, display_priority: prio });
+tmdb['/movie/9001/watch/providers'] = {
+  id: 9001,
+  results: {
+    US: {
+      link: 'https://www.themoviedb.org/movie/9001-midnight-ferry/watch?locale=US',
+      flatrate: [svc(2, 'Streamly', 2), svc(1, 'FlixBox', 1)],
+      free: [svc(3, 'Free Reels', 5)],
+      rent: [svc(10, 'Corner Video', 1)],
+      buy: [svc(10, 'Corner Video', 1), svc(11, 'Disc Shop', 2)],
+    },
+    GB: { link: 'https://www.themoviedb.org/movie/9001-midnight-ferry/watch?locale=GB', buy: [svc(11, 'Disc Shop', 1)] },
+  },
+};
+tmdb['/movie/9002/watch/providers'] = { id: 9002, results: {} };
+tmdb['/tv/9100/watch/providers'] = {
+  id: 9100,
+  results: { US: { link: 'https://www.themoviedb.org/tv/9100-harbor-lights/watch?locale=US', ads: [svc(3, 'Free Reels', 1)] } },
+};
 const discover = { page: 1, total_pages: 1, total_results: 2, results: [{ id: 9001, media_type: 'movie', title: 'Midnight Ferry' }, { id: 9002, media_type: 'movie', title: 'Quiet Harbor' }] };
 tmdb['/trending/all/day'] = discover;
 tmdb['/movie/top_rated'] = { ...discover, results: discover.results.map(({ media_type, ...r }) => r) };
