@@ -86,7 +86,7 @@ but is not endorsed or certified by TMDB."
 | --- | --- |
 | `GET /people/search?q={query}` | `{ query, results: [{ id, name, photo, knownFor, path }] }` |
 | `GET /person/{id}` | `PersonPage`: status, dates, photo, `photos` (up to 4), links, `knownFor` (top 24 credits, each with `date`), `recentCredits` (last year and upcoming), `community`, `accent`. See `src/lib/person.ts` |
-| `GET /status` | `{ status: "ok" \| "degraded" \| "down", version, services: [{ name, ok, detail }], lastCronRun, counts }` (same as `/status`) |
+| `GET /status` | `{ status: "ok" \| "degraded" \| "down", version, services: [{ name, ok, detail }], lastCronRun, counts }` (same as `/status`). `lastCronRun.purged` (expired cache rows deleted) is there only after the daily cleanup run at 00:00 UTC |
 
 **Followers, interest and colors.** Movie, show, season, episode and person responses include:
 

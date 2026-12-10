@@ -239,6 +239,18 @@ test('the scheduled refresh adds popular titles nobody has looked up', async ({ 
     .toEqual(['Quiet Harbor']);
 });
 
+test('only the midnight cron run cleans out expired cache rows', async ({ request }) => {
+  const lastRun = async () => (await (await request.get('/api/v1/status')).json()).lastCronRun;
+  const before = (await lastRun())?.at;
+  // 2026-12-12 12:00 UTC: no cleanup.
+  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797076800000')).ok()).toBe(true);
+  await expect.poll(async () => (await lastRun())?.at !== before, { timeout: 15_000 }).toBe(true);
+  expect((await lastRun()).purged).toBeUndefined();
+  // 2026-12-13 00:00 UTC: the daily cleanup.
+  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797120000000')).ok()).toBe(true);
+  await expect.poll(async () => typeof (await lastRun())?.purged, { timeout: 15_000 }).toBe('number');
+});
+
 test('works at 375px wide in dark mode', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 800 });
   await page.emulateMedia({ colorScheme: 'dark' });
