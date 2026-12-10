@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-10',
+    pr: 21,
+    title: 'Where to watch',
+    changes: [
+      'Movie and show pages now show where you can stream, rent or buy them in your country, just under the title.',
+      'Where-to-watch data comes from JustWatch.',
+    ],
+  },
+  {
+    date: '2026-12-10',
     pr: 19,
     title: 'Easier pick lists, following them, and a tidier footer',
     changes: [
