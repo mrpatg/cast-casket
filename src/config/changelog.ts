@@ -18,6 +18,16 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-10',
+    pr: 19,
+    title: 'Easier pick lists, and following them',
+    changes: [
+      'Your account page now puts your pick lists first, and making a new list clearly asks for its name.',
+      'Fixed: going Back to your account page could show an old copy without your newest list.',
+      "Follow other people's pick lists from their page; the ones you follow are listed on your account page.",
+    ],
+  },
+  {
+    date: '2026-12-10',
     pr: 18,
     title: 'Lighter database cleanup',
     changes: ['Old cached lookups are now cleared once a day overnight instead of during visits, which keeps the site well inside its database limits.'],

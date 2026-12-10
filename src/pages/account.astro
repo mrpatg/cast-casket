@@ -50,7 +50,7 @@ const titles = favorites.filter((f) => f.kind !== 'person');
         <h2 id="picks-heading" class="font-display text-xl">Your pick lists</h2>
         {picks.length > 0 && <span class="text-sm text-muted">{picks.length} of {MAX_LISTS}</span>}
       </div>
-      <p class="mt-1 text-sm text-muted">A pick list is a named lineup of up to {MAX_PICKS} cast members that you can share, like “still alive” bragging rights.</p>
+      <p class="mt-1 text-sm text-muted">A pick list is a named lineup of up to {MAX_PICKS} cast members that you can share.</p>
       {failed.has(1) ? (
         <p class="mt-4 text-sm text-danger" role="alert">{loadError}</p>
       ) : picks.length > 0 ? (
