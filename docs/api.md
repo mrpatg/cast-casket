@@ -18,6 +18,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
 | `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`: `titles` (up to 4, biggest cast first), `latest` (most recent saved title, with `kind` and `year`) and `credits` (`{ movies, shows }` counts)). See `src/lib/lists.ts` |
+| `GET /changelog` | `{ build: { version, built }, items }`: the running build (short commit, build time) and every change to the site, newest first. Items are `{ date, pr, title, changes, url }` (`pr` and `url` are null for changes from before pull requests). Same data as `/changelog`, from `src/config/changelog.ts` |
 
 ## Example
 

@@ -20,6 +20,7 @@ with Drizzle, Playwright tests, Workers Builds deploying `master`.
 ```
 src/
   config/site.ts        # name, copy, colors, cache times, caps
+  config/changelog.ts   # public changelog (/changelog, /api/v1/changelog): one entry per merged PR
   lib/tmdb.ts           # TMDB client (TMDB_API_KEY, v3 key or v4 token), response types, image URLs
   lib/wikidata.ts       # batched SPARQL lookup by TMDB person id (P4985): dates + precision, enwiki, IMDb, Commons photo
   lib/people.ts         # person records: D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
@@ -133,6 +134,11 @@ src/
   caching, lists, sitemap, JSON-LD, the cron job
   (`GET /cdn-cgi/handler/scheduled`) and 375px dark mode. Add a test for every feature. In a sandbox
   with its own Chrome, set `PW_CHROMIUM_PATH`.
+- **Changelog.** Every PR adds its entry at the top of
+  `src/config/changelog.ts`: the PR number (open the PR, then add it), the
+  merge day (UTC), a short title and one to three plain bullets a visitor
+  would understand. Owner-only and behind-the-scenes changes count too; the
+  PR holds the detail.
 - Every schema change gets a migration (`npm run db:generate`).
 - Run `npm run check` before committing.
 

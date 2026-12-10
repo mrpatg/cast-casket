@@ -247,3 +247,23 @@ test('privacy, terms and the Google branding logo', async ({ page, request }) =>
   expect(png.readUInt32BE(16)).toBe(120);
   expect(png.readUInt32BE(20)).toBe(120);
 });
+
+test('changelog page and API', async ({ page, request }) => {
+  await page.goto('/changelog');
+  await expect(page.locator('h1')).toHaveText("What's new");
+  await expect(page.locator('[data-build]')).toContainText('Running build');
+  const first = page.locator('[data-change]').first();
+  await expect(first.locator('a[href*="/pull/"]')).toHaveAttribute('href', /github\.com\/mrpatg\/cast-casket\/pull\/\d+$/);
+  await expect(page.locator('[data-change="1"]')).toContainText('The new CastCasket');
+  await expect(page.locator('[data-change="original"] a')).toHaveCount(0);
+  await expect(page.locator('footer a[href="/changelog"]')).toBeVisible();
+
+  const api = await (await request.get('/api/v1/changelog')).json();
+  expect(api.build).toHaveProperty('version');
+  expect(api.items.length).toBeGreaterThan(10);
+  const dates = api.items.map((i: { date: string }) => i.date);
+  expect(dates).toEqual([...dates].sort().reverse());
+  expect(api.items.find((i: { pr: number | null }) => i.pr === 11).url).toBe('https://github.com/mrpatg/cast-casket/pull/11');
+  expect((await (await request.get('/api/v1')).json()).endpoints.changelog).toBe('/api/v1/changelog');
+  expect(await (await request.get('/sitemap.xml')).text()).toContain('/changelog</loc>');
+});
