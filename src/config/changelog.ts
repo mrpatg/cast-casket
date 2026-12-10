@@ -18,6 +18,12 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-10',
+    pr: 18,
+    title: 'Lighter database cleanup',
+    changes: ['Old cached lookups are now cleared once a day overnight instead of during visits, which keeps the site well inside its database limits.'],
+  },
+  {
+    date: '2026-12-10',
     pr: 16,
     title: 'Changelog',
     changes: ['This page: every change to the site, newest first, with a link to the pull request behind it.', 'Also at /api/v1/changelog.'],
