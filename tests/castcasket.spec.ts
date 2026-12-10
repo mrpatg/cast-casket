@@ -240,7 +240,8 @@ test('the scheduled refresh adds popular titles nobody has looked up', async ({ 
 });
 
 test('only the midnight cron run cleans out expired cache rows', async ({ request }) => {
-  const lastRun = async () => (await (await request.get('/api/v1/status')).json()).lastCronRun;
+  // Its own IP, so polling doesn't use up the shared per-IP lookup limit the later tests need.
+  const lastRun = async () => (await (await request.get('/api/v1/status', { headers: { 'cf-connecting-ip': '203.0.113.7' } })).json()).lastCronRun;
   const before = (await lastRun())?.at;
   // 2026-12-12 12:00 UTC: no cleanup.
   expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797076800000')).ok()).toBe(true);
