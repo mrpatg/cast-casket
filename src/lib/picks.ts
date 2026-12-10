@@ -7,6 +7,7 @@
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { site } from '../config/site';
 import { getDb, schema } from '../db';
+import { forgetTally } from './tally-key';
 import { snapshot } from './community';
 import { lifeOf, personRecords, type LifeStatus } from './people';
 import { personPath } from './person';
@@ -187,6 +188,7 @@ export async function createPickList(userId: string, input: { name?: unknown; no
   await getDb()
     .insert(pickList)
     .values({ id, userId, name, note: clean(input.note, 300) || null });
+  await forgetTally(userId);
   return id;
 }
 
@@ -207,6 +209,7 @@ export async function deletePickList(id: string, userId: string): Promise<void> 
   const db = getDb();
   const people = await db.select({ personId: pickItem.personId }).from(pickItem).where(eq(pickItem.listId, id)).all();
   await db.batch([db.delete(pickItem).where(eq(pickItem.listId, id)), db.delete(pickFollow).where(eq(pickFollow.listId, id)), db.delete(pickList).where(eq(pickList.id, id))]);
+  await forgetTally(userId);
   snapshot('person', people.map((p) => p.personId));
 }
 
@@ -225,6 +228,7 @@ export async function addPick(id: string, userId: string, input: { personId?: un
     db.insert(pickItem).values({ listId: id, personId, name: p.name, profilePath: p.profile_path ?? null, note: clean(input.note, 120) || null, position }),
     db.update(pickList).set({ updatedAt: new Date() }).where(eq(pickList.id, id)),
   ]);
+  await forgetTally(userId);
   snapshot('person', [personId]);
 }
 
@@ -235,6 +239,7 @@ export async function removePick(id: string, userId: string, personId: number): 
     db.delete(pickItem).where(and(eq(pickItem.listId, id), eq(pickItem.personId, personId))),
     db.update(pickList).set({ updatedAt: new Date() }).where(eq(pickList.id, id)),
   ]);
+  await forgetTally(userId);
   snapshot('person', [personId]);
 }
 

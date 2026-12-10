@@ -284,6 +284,35 @@ function headlineFor(name: string, peopleStats: CastStats, titleStats: CastStats
   return { text: `${name} hasn't followed anyone yet`, tone: 'unknown' };
 }
 
+export interface Tally {
+  favorites: Favorite[];
+  people: Favorite[];
+  titles: ProfileTitle[];
+  picks: ProfilePickList[];
+  peopleStats: CastStats;
+  titleStats: CastStats;
+  /** Alive and dead across followed people, the casts of followed titles and picks. */
+  score: PublicProfile['score'];
+}
+
+/**
+ * Everything a user follows with alive/dead counts: the numbers behind the
+ * profile page, the account page and the header score (src/lib/tally.ts).
+ */
+export async function tallyFor(userId: string): Promise<Tally> {
+  const favorites = await listFavorites(userId);
+  const people = favorites.filter((f) => f.kind === 'person');
+  const [titles, picks] = await Promise.all([titlesFor(favorites), picksFor(userId)]);
+  const peopleStats = statsFor(people.map((p) => ({ status: p.status ?? 'unknown' })));
+  const titleSum = titles.reduce((t, x) => (x.stats ? { alive: t.alive + x.stats.alive, dead: t.dead + x.stats.dead, unknown: t.unknown + x.stats.unknown } : t), { alive: 0, dead: 0, unknown: 0 });
+  const titleStats = titles.length ? statsFromCounts(titleSum.alive, titleSum.dead, titleSum.unknown) : emptyStats();
+  const alive = peopleStats.alive + titleSum.alive + picks.reduce((n, p) => n + p.stats.alive, 0);
+  const dead = peopleStats.dead + titleSum.dead + picks.reduce((n, p) => n + p.stats.dead, 0);
+  const all = statsFromCounts(alive, dead, 0);
+  const score = { percentDead: all.percentDead, alive, dead, label: scoreLabel(all.percentDead), tone: all.tone };
+  return { favorites, people, titles, picks, peopleStats, titleStats, score };
+}
+
 /**
  * The profile at /u/{handle}. 404 unless it's public or the viewer owns it.
  */
@@ -299,16 +328,7 @@ export async function getPublicProfile(handle: string, viewerId: string | null):
   const mine = !!row && viewerId === row.p.userId;
   if (!row || (!row.p.public && !mine)) throw new UpstreamError('No profile with that name.', 404);
 
-  const favorites = await listFavorites(row.p.userId);
-  const people = favorites.filter((f) => f.kind === 'person');
-  const [titles, picks] = await Promise.all([titlesFor(favorites), picksFor(row.p.userId)]);
-  const peopleStats = statsFor(people.map((p) => ({ status: p.status ?? 'unknown' })));
-  const titleSum = titles.reduce((t, x) => (x.stats ? { alive: t.alive + x.stats.alive, dead: t.dead + x.stats.dead, unknown: t.unknown + x.stats.unknown } : t), { alive: 0, dead: 0, unknown: 0 });
-  const titleStats = titles.length ? statsFromCounts(titleSum.alive, titleSum.dead, titleSum.unknown) : emptyStats();
-  const alive = peopleStats.alive + titleSum.alive + picks.reduce((n, p) => n + p.stats.alive, 0);
-  const dead = peopleStats.dead + titleSum.dead + picks.reduce((n, p) => n + p.stats.dead, 0);
-  const all = statsFromCounts(alive, dead, 0);
-  const score = { percentDead: all.percentDead, alive, dead, label: scoreLabel(all.percentDead), tone: all.tone };
+  const { people, titles, picks, peopleStats, titleStats, score } = await tallyFor(row.p.userId);
   const name = row.name;
   const headline = headlineFor(name, peopleStats, titleStats, score);
   return {

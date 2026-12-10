@@ -62,6 +62,16 @@ export const site = {
     titleLookups: 3,
     pickLists: 12,
   },
+  /**
+   * The signed-in score in the header and on the account page
+   * (src/lib/tally.ts): cached per user, dropped on every follow or pick
+   * change, otherwise recounted after `ttl` seconds so new deaths show up.
+   */
+  tally: {
+    ttl: 60 * 60 * 6,
+    /** While some followed titles haven't been counted yet. */
+    partialTtl: 60 * 5,
+  },
   /** Who made it: shown in the footer and on /about. */
   creator: {
     name: 'Patrick Godbey',

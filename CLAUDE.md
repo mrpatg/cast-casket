@@ -32,6 +32,7 @@ src/
   lib/auth.ts           # Better Auth (email/password, Google when GOOGLE_CLIENT_ID/SECRET are set, bearer tokens for the app), currentUser(), looksSignedIn()
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
   lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList(), follow others' lists (table pick_follow)
+  lib/tally.ts          # per-user alive/dead tally (header score, account page), cached; dropped on follow/pick changes (tally-key.ts)
   lib/profile.ts        # opt-in public profiles (/u/{handle}, table profile): settings, headline death stats over follows and picks
   lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
@@ -44,6 +45,7 @@ src/
   lib/user-metrics.ts   # owner user metrics (/api/v1/admin/users): aggregates only, no personal data
   lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
+  scripts/header.ts     # header account menu: name, photo and score from /api/v1/me/stats (sessionStorage, 2 min)
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
   lib/rate-limit.ts     # per-IP limit via the LOOKUP_LIMITER binding
@@ -109,6 +111,15 @@ src/
   never pickable itself. The account page lists your own lists first, then the
   ones you follow; it's `no-store` and reloads when restored by Back, so it never
   shows an old copy. Its sections load independently (one failure never hides the rest).
+- **Account page and header.** `/account` has three tabs (`?tab=`): Following
+  (default: people, then movies and shows with their cast counts), Pick lists
+  (yours, then ones you follow) and Settings (alerts, public profile). Sign out
+  lives only in the header menu (`AccountMenu.astro`). The header score is the
+  user's tally (`lib/tally.ts`, same numbers as the public profile): alive in
+  `alive` green, dead in `dead` violet, across followed people, casts of
+  followed titles and picks. It's cached per user (`site.tally`) and
+  `forgetTally()` runs on every favorite/pick write, so a page view is one D1
+  cache read; keep it that way (no per-view TMDB calls).
 - **Public profiles** (`lib/profile.ts`, `/u/{handle}`, `/api/v1/users/{handle}`,
   `/api/v1/me/profile`). Private by default; a private profile is 404 to
   everyone but its owner (who sees a preview). Shows name, Google photo, bio,

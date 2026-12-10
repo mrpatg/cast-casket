@@ -79,6 +79,7 @@ const field = 'mt-1 w-full rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focu
         const body = (await res.json().catch(() => ({}))) as { message?: string; error?: string };
         throw new Error(body.message ?? body.error ?? 'That didn’t work. Please try again.');
       }
+      sessionStorage.removeItem('castcasket:stats'); // the header score of whoever was here before
       location.href = form.dataset.next || '/account';
     } catch (err) {
       error.textContent = (err as Error).message;

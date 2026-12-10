@@ -6,6 +6,9 @@ import { listFavorites, type Favorite } from '../lib/favorites';
 import { followedLists, listsFor, MAX_LISTS, MAX_PICKS, type FollowedPickList, type PickListSummary } from '../lib/picks';
 import { getAlertPrefs, type AlertPrefs } from '../lib/alerts';
 import { getProfileSettings, HANDLE_MAX, HANDLE_MIN, type ProfileSettings } from '../lib/profile';
+import { myTally, type MyTally } from '../lib/tally';
+import { statsFor } from '../lib/titles';
+import StatusBar from '../components/StatusBar.astro';
 
 const me = await currentUser(Astro.request);
 if (!me) return Astro.redirect('/signin?next=/account', 302);
@@ -14,7 +17,7 @@ if (!me) return Astro.redirect('/signin?next=/account', 302);
 Astro.response.headers.set('cache-control', 'private, no-store');
 const justVerified = Astro.url.searchParams.has('verified');
 // Each part loads on its own, so one failing (say, a slow lookup for follows) never hides your picks.
-const settled = await Promise.allSettled([listFavorites(me.id), listsFor(me.id), followedLists(me.id), getAlertPrefs(me.id), getProfileSettings(me.id, me.name)]);
+const settled = await Promise.allSettled([listFavorites(me.id), listsFor(me.id), followedLists(me.id), getAlertPrefs(me.id), getProfileSettings(me.id, me.name), myTally(me.id)]);
 const failed = new Set<number>();
 const part = <T,>(i: number, fallback: T): T => {
   const r = settled[i];
@@ -28,156 +31,225 @@ const picks = part<PickListSummary[]>(1, []);
 const followed = part<FollowedPickList[]>(2, []);
 const alerts = part<AlertPrefs>(3, { deathAlerts: false, emailVerified: me.emailVerified, emailEnabled: false });
 const profile = part<ProfileSettings | null>(4, null);
+const tally = part<MyTally | null>(5, null);
 const loadError = 'This part of your account didn’t load. Reload the page to try again.';
 const people = favorites.filter((f) => f.kind === 'person');
 const titles = favorites.filter((f) => f.kind !== 'person');
+// Three tabs: what you follow first, then pick lists, then settings. ?tab= picks one
+// (links work without JS); the script below switches tabs in place.
+const TABS = [
+  { id: 'following', label: 'Following', count: failed.has(0) ? null : favorites.length },
+  { id: 'picks', label: 'Pick lists', count: failed.has(1) ? null : picks.length + followed.length },
+  { id: 'settings', label: 'Settings', count: null },
+] as const;
+type Tab = (typeof TABS)[number]['id'];
+const asked = Astro.url.searchParams.get('tab');
+// Just confirmed your email: open Settings, where death alerts can now be turned on.
+const tab: Tab = TABS.some((t) => t.id === asked) ? (asked as Tab) : justVerified ? 'settings' : 'following';
+const known = tally ? tally.alive + tally.dead : 0;
+const tallyStats = tally ? { ...statsFor([]), total: known, alive: tally.alive, dead: tally.dead, unknown: 0 } : null;
+const n = (v: number) => v.toLocaleString('en-US');
+const plural = (v: number, one: string, many: string) => `${n(v)} ${v === 1 ? one : many}`;
 ---
 
-<Layout title="My picks and follows" noindex>
+<Layout title="Your account" noindex>
   <section class="pt-8">
-    <div class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <p class="text-sm text-muted">Signed in as {me.email}</p>
-        <h1 class="font-display text-3xl">Hi, {me.name}</h1>
-      </div>
-      <button type="button" class="rounded-xl px-3 py-1.5 text-sm text-muted ring-1 ring-line hover:text-ink" data-sign-out>Sign out</button>
+    <div>
+      <p class="text-sm text-muted">Signed in as {me.email}</p>
+      <h1 class="font-display text-3xl">Hi, {me.name}</h1>
     </div>
 
     {justVerified && me.emailVerified && <p class="mt-6 rounded-2xl bg-alive/10 p-3 text-sm ring-1 ring-alive/30" role="status">Thanks, your email is confirmed.</p>}
 
-    <section id="picks" class="mt-8 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" aria-labelledby="picks-heading">
-      <div class="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 id="picks-heading" class="font-display text-xl">Your pick lists</h2>
-        {picks.length > 0 && <span class="text-sm text-muted">{picks.length} of {MAX_LISTS}</span>}
-      </div>
-      <p class="mt-1 text-sm text-muted">A pick list is a named lineup of up to {MAX_PICKS} cast members that you can share.</p>
-      {failed.has(1) ? (
-        <p class="mt-4 text-sm text-danger" role="alert">{loadError}</p>
-      ) : picks.length > 0 ? (
-        <ul class="mt-4 grid gap-2 sm:grid-cols-2" data-my-picks>
-          {picks.map((p) => (
-            <li>
-              <a href={p.path} class="flex items-center justify-between gap-3 rounded-2xl bg-canvas px-4 py-3 ring-1 ring-line hover:ring-primary">
-                <span class="min-w-0 truncate font-semibold">{p.name}</span>
-                <span class="shrink-0 text-sm text-muted">{p.count} of {MAX_PICKS} <span aria-hidden="true">›</span></span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p class="mt-4 text-sm text-muted" data-no-picks>You haven’t made a pick list yet. Start one below, or tap “Pick” next to anyone in the search and make a list from there.</p>
-      )}
-
-      <form class="mt-5 max-w-lg rounded-2xl bg-canvas p-4 ring-1 ring-line" data-new-picks>
-        <label class="font-semibold" for="picks-name">Start a new pick list</label>
-        <p id="picks-name-help" class="mt-0.5 text-sm text-muted">First give your list a name. Next, add people with “Pick” from the search, cast lists or person pages.</p>
-        <div class="mt-3 flex flex-wrap gap-2">
-          <input id="picks-name" name="name" required maxlength="80" aria-describedby="picks-name-help" placeholder="List name, e.g. My all-time sitcom cast" class="min-w-0 flex-1 basis-56 rounded-xl bg-surface px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
-          <button class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90">
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
-            Create list</button>
-        </div>
-      </form>
-    </section>
-
-    <section id="followed-picks" class="mt-6" aria-labelledby="followed-picks-heading">
-      <h2 id="followed-picks-heading" class="font-display text-xl">Pick lists you follow</h2>
-      {failed.has(2) ? (
-        <p class="mt-2 text-sm text-danger" role="alert">{loadError}</p>
-      ) : followed.length ? (
-        <ul class="mt-3 grid gap-2 sm:grid-cols-2" data-followed-picks>
-          {followed.map((p) => (
-            <li>
-              <a href={p.path} class="flex items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3 shadow-soft ring-1 ring-line hover:ring-primary">
-                <span class="min-w-0">
-                  <span class="block truncate font-semibold">{p.name}</span>
-                  <span class="block truncate text-xs text-muted">{p.owner.name}’s picks</span>
-                </span>
-                <span class="shrink-0 text-sm text-muted">{p.count} of {MAX_PICKS} <span aria-hidden="true">›</span></span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p class="mt-2 text-sm text-muted">When someone shares their picks with you, tap “Follow” on the list to keep it here.</p>
-      )}
-    </section>
-
-    <section class="mt-10 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-alerts aria-labelledby="alerts-heading">
-      <h2 id="alerts-heading" class="font-display text-xl">Death alerts</h2>
-      <p class="mt-1 text-sm text-muted">Get an email when someone you follow dies: people you follow, everyone in your picks, and the cast of movies and shows you follow.</p>
-      {!alerts.emailEnabled ? (
-        <p class="mt-3 text-sm text-muted">Email isn't switched on for this site yet.</p>
-      ) : alerts.emailVerified ? (
-        <label class="mt-3 flex items-center gap-2 font-semibold">
-          <input type="checkbox" class="h-5 w-5 accent-primary" data-alert-toggle checked={alerts.deathAlerts} />
-          Email me death alerts
-        </label>
-      ) : (
-        <div class="mt-3 flex flex-wrap items-center gap-3 text-sm">
-          <span>Confirm your email ({me.email}) to turn alerts on.</span>
-          <button type="button" class="rounded-xl px-3 py-1.5 font-semibold text-primary ring-1 ring-line hover:bg-primary-soft" data-resend-verify={me.email}>Send the link again</button>
-        </div>
-      )}
-    </section>
-
-    {profile && (
-      <section id="profile" class="mt-6 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-profile-settings aria-labelledby="profile-heading">
-        <h2 id="profile-heading" class="font-display text-xl">Public profile</h2>
-        <p class="mt-1 text-sm text-muted">
-          Show off your follows and picks, and how many of them have died, on a page anyone with the link can see. Your email is never shown. Off by default.
-        </p>
-        <label class="mt-3 flex items-center gap-2 font-semibold">
-          <input type="checkbox" class="h-5 w-5 accent-primary" data-profile-toggle checked={profile.public} />
-          Make my profile public
-        </label>
-        <form class="mt-3 grid max-w-md gap-2" data-profile-form>
-          <label class="text-sm font-semibold" for="profile-handle">Profile link</label>
-          <div class="flex items-center gap-1 rounded-2xl bg-canvas px-3 ring-1 ring-line focus-within:ring-2 focus-within:ring-primary">
-            <span class="text-sm text-muted">castcasket.com/u/</span>
-            <input id="profile-handle" name="handle" value={profile.handle} required minlength={HANDLE_MIN} maxlength={HANDLE_MAX} pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" autocapitalize="off" spellcheck="false" class="min-w-0 flex-1 bg-transparent py-2 focus:outline-none" />
+    {tally && tallyStats && known > 0 && (
+      <section class="mt-6 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-tally aria-labelledby="tally-heading">
+        <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+          <div>
+            <h2 id="tally-heading" class="text-xs font-semibold uppercase tracking-widest text-muted">Your tally</h2>
+            <p class="mt-1 flex flex-wrap items-baseline gap-x-5 font-display text-4xl tabular-nums">
+              <span class="text-alive" data-tally-alive>{n(tally.alive)} <span class="font-sans text-sm font-semibold">alive</span></span>
+              <span class="text-dead" data-tally-dead>{n(tally.dead)} <span class="font-sans text-sm font-semibold">dead</span></span>
+            </p>
           </div>
-          <label class="text-sm font-semibold" for="profile-bio">About you <span class="font-normal text-muted">(optional)</span></label>
-          <input id="profile-bio" name="bio" value={profile.bio ?? ''} maxlength="160" placeholder="e.g. Sitcoms, noir and anything with Ada Whitlock" class="rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
-          <div class="flex flex-wrap items-center gap-3">
-            <button class="rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ring-line hover:bg-primary-soft">Save</button>
-            <a href={profile.path} class="text-sm font-semibold text-primary underline" data-profile-link>{profile.public ? 'View your profile' : 'Preview your profile'}</a>
-          </div>
-        </form>
+          <p class="text-right"><strong class="text-lg">{tally.percentDead}% gone</strong><span class="block text-sm text-muted">{tally.label}</span></p>
+        </div>
+        <StatusBar stats={tallyStats} class="mt-3 h-2.5" />
+        <ul class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-muted">
+          {tally.people.count > 0 && <li>{plural(tally.people.count, 'person', 'people')} you follow: <span class="text-alive">{tally.people.alive} alive</span>, <span class="text-dead">{tally.people.dead} dead</span></li>}
+          {tally.titles.count > 0 && <li>Casts of {plural(tally.titles.count, 'movie or show', 'movies and shows')}: <span class="text-alive">{n(tally.titles.alive)} alive</span>, <span class="text-dead">{n(tally.titles.dead)} dead</span>{tally.titles.checked < tally.titles.count && ' (still counting some)'}</li>}
+          {tally.picks.alive + tally.picks.dead > 0 && <li>Your picks: <span class="text-alive">{tally.picks.alive} alive</span>, <span class="text-dead">{tally.picks.dead} dead</span></li>}
+        </ul>
       </section>
     )}
 
-    <div class="mt-10 flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-surface p-5 ring-1 ring-line" data-find-more>
-      <p class="text-sm text-muted">Follow or pick anyone: search for a person, movie or show at the top, then tap the star or “Pick”.</p>
-      <a href="/" class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90" data-focus-search>
-            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-            Search</a>
+    <nav class="mt-8 flex gap-1 overflow-x-auto border-b border-line" aria-label="Account sections" data-account-tabs>
+      {TABS.map((t) => (
+        <a
+          href={t.id === 'following' ? '/account' : `/account?tab=${t.id}`}
+          class="-mb-px inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-semibold text-muted hover:text-ink aria-[current=page]:border-primary aria-[current=page]:text-ink border-transparent"
+          aria-current={t.id === tab ? 'page' : undefined}
+          data-tab={t.id}
+        >
+          {t.label}
+          {t.count !== null && t.count > 0 && <span class="rounded-full bg-ink/10 px-1.5 text-xs tabular-nums">{t.count}</span>}
+        </a>
+      ))}
+    </nav>
+
+    <div id="following" class="pt-6" data-panel="following" hidden={tab !== 'following'}>
+      <h2 class="font-display text-xl">People you follow</h2>
+      {people.length ? (
+        <ul class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-fav-people>
+          {people.map((f) => <PersonTile id={f.id} name={f.name} path={f.path} photo={f.image} status={f.status} born={f.born} died={f.died} age={f.age} />)}
+        </ul>
+      ) : (
+        <p class="mt-2 text-sm text-muted">{failed.has(0) ? loadError : 'Search for someone, or tap the star on any cast member, to keep them here.'}</p>
+      )}
+
+      <h2 class="mt-10 font-display text-xl">Movies and shows you follow</h2>
+      {titles.length ? (
+        <ul class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-fav-titles>
+          {titles.map((f) => {
+            const c = tally?.byTitle[`${f.kind}:${f.id}`];
+            return (
+              <li>
+                <a href={f.path} class="flex items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-soft ring-1 ring-line hover:ring-primary" data-title={`${f.kind}:${f.id}`}>
+                  {f.image ? <img src={f.image} alt="" loading="lazy" class="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <span class="h-16 w-11 shrink-0 rounded-lg bg-ink/10"></span>}
+                  <span class="flex min-w-0 flex-1 flex-col">
+                    <span class="truncate font-semibold">{f.name}</span>
+                    {c && c.alive + c.dead > 0 ? (
+                      <>
+                        <StatusBar stats={{ ...statsFor([]), total: c.alive + c.dead + c.unknown, alive: c.alive, dead: c.dead, unknown: c.unknown }} class="mt-1.5 h-1.5" />
+                        <span class="mt-1 text-xs"><span class="text-alive">{c.alive} alive</span> · <span class="text-dead">{c.dead} dead</span>{c.percentDead !== null && <span class="text-muted"> · {c.percentDead}% gone</span>}</span>
+                      </>
+                    ) : (
+                      <span class="text-xs text-muted">Cast not counted yet</span>
+                    )}
+                  </span>
+                </a>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p class="mt-2 text-sm text-muted">Search for a movie or show and tap the star, or use “Follow” on its page.</p>
+      )}
+
+      <div class="mt-10 flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-surface p-5 ring-1 ring-line" data-find-more>
+        <p class="text-sm text-muted">Follow or pick anyone: search for a person, movie or show at the top, then tap the star or “Pick”.</p>
+        <a href="/" class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90" data-focus-search>
+          <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+          Search</a>
+      </div>
     </div>
 
-    <h2 class="mt-10 font-display text-xl">People you follow</h2>
-    {people.length ? (
-      <ul class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-fav-people>
-        {people.map((f) => <PersonTile id={f.id} name={f.name} path={f.path} photo={f.image} status={f.status} born={f.born} died={f.died} age={f.age} />)}
-      </ul>
-    ) : (
-      <p class="mt-2 text-sm text-muted">{failed.has(0) ? loadError : 'Search for someone, or tap the star on any cast member, to keep them here.'}</p>
-    )}
+    <div id="picks" class="pt-6" data-panel="picks" hidden={tab !== 'picks'}>
+      <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" aria-labelledby="picks-heading">
+        <div class="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="picks-heading" class="font-display text-xl">Your pick lists</h2>
+          {picks.length > 0 && <span class="text-sm text-muted">{picks.length} of {MAX_LISTS}</span>}
+        </div>
+        <p class="mt-1 text-sm text-muted">A pick list is a named lineup of up to {MAX_PICKS} cast members that you can share.</p>
+        {failed.has(1) ? (
+          <p class="mt-4 text-sm text-danger" role="alert">{loadError}</p>
+        ) : picks.length > 0 ? (
+          <ul class="mt-4 grid gap-2 sm:grid-cols-2" data-my-picks>
+            {picks.map((p) => (
+              <li>
+                <a href={p.path} class="flex items-center justify-between gap-3 rounded-2xl bg-canvas px-4 py-3 ring-1 ring-line hover:ring-primary">
+                  <span class="min-w-0 truncate font-semibold">{p.name}</span>
+                  <span class="shrink-0 text-sm text-muted">{p.count} of {MAX_PICKS} <span aria-hidden="true">›</span></span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="mt-4 text-sm text-muted" data-no-picks>You haven’t made a pick list yet. Start one below, or tap “Pick” next to anyone in the search and make a list from there.</p>
+        )}
 
-    <h2 class="mt-10 font-display text-xl">Movies and shows you follow</h2>
-    {titles.length ? (
-      <ul class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-fav-titles>
-        {titles.map((f) => (
-          <li>
-            <a href={f.path} class="flex items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-soft ring-1 ring-line hover:ring-primary">
-              {f.image ? <img src={f.image} alt="" loading="lazy" class="h-16 w-11 rounded-lg object-cover" /> : <span class="h-16 w-11 rounded-lg bg-ink/10"></span>}
-              <span class="font-semibold">{f.name}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    ) : (
-      <p class="mt-2 text-sm text-muted">Search for a movie or show and tap the star, or use “Follow” on its page.</p>
-    )}
+        <form class="mt-5 max-w-lg rounded-2xl bg-canvas p-4 ring-1 ring-line" data-new-picks>
+          <label class="font-semibold" for="picks-name">Start a new pick list</label>
+          <p id="picks-name-help" class="mt-0.5 text-sm text-muted">First give your list a name. Next, add people with “Pick” from the search, cast lists or person pages.</p>
+          <div class="mt-3 flex flex-wrap gap-2">
+            <input id="picks-name" name="name" required maxlength="80" aria-describedby="picks-name-help" placeholder="List name, e.g. My all-time sitcom cast" class="min-w-0 flex-1 basis-56 rounded-xl bg-surface px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
+            <button class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+              Create list</button>
+          </div>
+        </form>
+      </section>
+
+      <section id="followed-picks" class="mt-6" aria-labelledby="followed-picks-heading">
+        <h2 id="followed-picks-heading" class="font-display text-xl">Pick lists you follow</h2>
+        {failed.has(2) ? (
+          <p class="mt-2 text-sm text-danger" role="alert">{loadError}</p>
+        ) : followed.length ? (
+          <ul class="mt-3 grid gap-2 sm:grid-cols-2" data-followed-picks>
+            {followed.map((p) => (
+              <li>
+                <a href={p.path} class="flex items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3 shadow-soft ring-1 ring-line hover:ring-primary">
+                  <span class="min-w-0">
+                    <span class="block truncate font-semibold">{p.name}</span>
+                    <span class="block truncate text-xs text-muted">{p.owner.name}’s picks</span>
+                  </span>
+                  <span class="shrink-0 text-sm text-muted">{p.count} of {MAX_PICKS} <span aria-hidden="true">›</span></span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p class="mt-2 text-sm text-muted">When someone shares their picks with you, tap “Follow” on the list to keep it here.</p>
+        )}
+      </section>
+    </div>
+
+    <div id="settings" class="grid gap-6 pt-6" data-panel="settings" hidden={tab !== 'settings'}>
+      <section class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-alerts aria-labelledby="alerts-heading">
+        <h2 id="alerts-heading" class="font-display text-xl">Death alerts</h2>
+        <p class="mt-1 text-sm text-muted">Get an email when someone you follow dies: people you follow, everyone in your picks, and the cast of movies and shows you follow.</p>
+        {!alerts.emailEnabled ? (
+          <p class="mt-3 text-sm text-muted">Email isn't switched on for this site yet.</p>
+        ) : alerts.emailVerified ? (
+          <label class="mt-3 flex items-center gap-2 font-semibold">
+            <input type="checkbox" class="h-5 w-5 accent-primary" data-alert-toggle checked={alerts.deathAlerts} />
+            Email me death alerts
+          </label>
+        ) : (
+          <div class="mt-3 flex flex-wrap items-center gap-3 text-sm">
+            <span>Confirm your email ({me.email}) to turn alerts on.</span>
+            <button type="button" class="rounded-xl px-3 py-1.5 font-semibold text-primary ring-1 ring-line hover:bg-primary-soft" data-resend-verify={me.email}>Send the link again</button>
+          </div>
+        )}
+      </section>
+
+      {profile && (
+        <section id="profile" class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-profile-settings aria-labelledby="profile-heading">
+          <h2 id="profile-heading" class="font-display text-xl">Public profile</h2>
+          <p class="mt-1 text-sm text-muted">
+            Show off your follows and picks, and how many of them have died, on a page anyone with the link can see. Your email is never shown. Off by default.
+          </p>
+          <label class="mt-3 flex items-center gap-2 font-semibold">
+            <input type="checkbox" class="h-5 w-5 accent-primary" data-profile-toggle checked={profile.public} />
+            Make my profile public
+          </label>
+          <form class="mt-3 grid max-w-md gap-2" data-profile-form>
+            <label class="text-sm font-semibold" for="profile-handle">Profile link</label>
+            <div class="flex items-center gap-1 rounded-2xl bg-canvas px-3 ring-1 ring-line focus-within:ring-2 focus-within:ring-primary">
+              <span class="text-sm text-muted">castcasket.com/u/</span>
+              <input id="profile-handle" name="handle" value={profile.handle} required minlength={HANDLE_MIN} maxlength={HANDLE_MAX} pattern="[a-z0-9]([a-z0-9\-]*[a-z0-9])?" autocapitalize="off" spellcheck="false" class="min-w-0 flex-1 bg-transparent py-2 focus:outline-none" />
+            </div>
+            <label class="text-sm font-semibold" for="profile-bio">About you <span class="font-normal text-muted">(optional)</span></label>
+            <input id="profile-bio" name="bio" value={profile.bio ?? ''} maxlength="160" placeholder="e.g. Sitcoms, noir and anything with Ada Whitlock" class="rounded-2xl bg-canvas px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
+            <div class="flex flex-wrap items-center gap-3">
+              <button class="rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ring-line hover:bg-primary-soft">Save</button>
+              <a href={profile.path} class="text-sm font-semibold text-primary underline" data-profile-link>{profile.public ? 'View your profile' : 'Preview your profile'}</a>
+            </div>
+          </form>
+        </section>
+      )}
+
+      <p class="text-sm text-muted">Signed in as {me.email}. Sign out from the menu under your name at the top.</p>
+    </div>
   </section>
 </Layout>
 
@@ -188,10 +260,33 @@ const titles = favorites.filter((f) => f.kind !== 'person');
   addEventListener('pageshow', (e) => {
     if (e.persisted) location.reload();
   });
-  document.querySelector('[data-sign-out]')?.addEventListener('click', async () => {
-    await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-    location.href = '/';
-  });
+  // Tabs switch in place (the links also work on their own, via ?tab=).
+  const tabs = [...document.querySelectorAll<HTMLAnchorElement>('[data-tab]')];
+  const show = (id: string) => {
+    for (const t of tabs) {
+      if (t.dataset.tab === id) t.setAttribute('aria-current', 'page');
+      else t.removeAttribute('aria-current');
+    }
+    for (const p of document.querySelectorAll<HTMLElement>('[data-panel]')) p.hidden = p.dataset.panel !== id;
+  };
+  for (const t of tabs) {
+    t.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault();
+      show(t.dataset.tab!);
+      history.replaceState(null, '', t.href);
+    });
+  }
+  // Old links (#picks, #followed-picks, #profile…) open the tab that holds them.
+  const openHash = () => {
+    const target = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+    const panel = target?.closest<HTMLElement>('[data-panel]');
+    if (!target || !panel?.hidden) return;
+    show(panel.dataset.panel!);
+    target.scrollIntoView();
+  };
+  openHash();
+  addEventListener('hashchange', openHash);
   const toggle = document.querySelector<HTMLInputElement>('[data-alert-toggle]');
   toggle?.addEventListener('change', async () => {
     const res = await fetch('/api/v1/me/alerts', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ deathAlerts: toggle.checked }) });
