@@ -21,7 +21,7 @@ const options: { value: ThemeChoice; label: string; icon: string }[] = [
 
 <form method="post" action="/theme" class={`print:hidden ${extra}`} data-theme-switch>
   <input type="hidden" name="next" value={next} />
-  <div class="flex items-center gap-0.5 rounded-xl bg-ink/5 p-0.5 ring-1 ring-line" role="group" aria-label="Color theme">
+  <div class="inline-flex items-center gap-0.5 rounded-xl bg-ink/5 p-0.5 ring-1 ring-line" role="group" aria-label="Color theme">
     {options.map((o) => (
       <button
         type="submit"

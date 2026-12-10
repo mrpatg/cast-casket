@@ -271,3 +271,23 @@ test('changelog page and API', async ({ page, request }) => {
   expect((await (await request.get('/api/v1')).json()).endpoints.changelog).toBe('/api/v1/changelog');
   expect(await (await request.get('/sitemap.xml')).text()).toContain('/changelog</loc>');
 });
+
+test('footer: links grouped by topic, theme switch lives there (not the header)', async ({ page }) => {
+  await page.goto('/about');
+  await expect(page.locator('header [data-theme-switch]')).toHaveCount(0);
+  const footer = page.locator('footer');
+  for (const [group, hrefs] of [
+    ['Explore', ['/lists', '/about', '/changelog']],
+    ['Developers', ['/api/v1', '/status']],
+    ['Legal', ['/privacy', '/terms']],
+  ] as const) {
+    for (const href of hrefs) await expect(footer.getByRole('navigation', { name: group }).locator(`a[href="${href}"]`)).toBeVisible();
+  }
+  const dark = footer.locator('[data-footer-theme]').getByRole('button', { name: 'Dark' });
+  await dark.click();
+  await expect(page).toHaveURL(/\/about$/);
+  await expect(page.locator('footer [data-footer-theme]').getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect(page.locator('footer [data-theme-switch]')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});

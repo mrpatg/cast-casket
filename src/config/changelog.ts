@@ -19,11 +19,11 @@ export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-10',
     pr: 19,
-    title: 'Easier pick lists, and following them',
+    title: 'Easier pick lists, following them, and a tidier footer',
     changes: [
-      'Your account page now puts your pick lists first, and making a new list clearly asks for its name.',
-      'Fixed: going Back to your account page could show an old copy without your newest list.',
+      'Your account page puts your pick lists first, makes clear you are naming a new list, and no longer shows an old copy when you go Back.',
       "Follow other people's pick lists from their page; the ones you follow are listed on your account page.",
+      'The light/dark switch moved to the footer, and the footer links are now grouped by topic.',
     ],
   },
   {

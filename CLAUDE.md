@@ -130,7 +130,7 @@ src/
 - **Colors.** Use theme tokens: `primary`, `canvas`, `surface`, `ink`, `muted`,
   `line`, plus `alive` (green) and `dead` (mourning violet) for cast status.
   No raw Tailwind colors (they break dark mode). Light/dark follows the
-  device unless picked with `ThemeSwitch` (cookie, `/theme`).
+  device unless picked with `ThemeSwitch` in the footer (cookie, `/theme`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
 - **Privacy and terms.** `/privacy` and `/terms` are linked from the footer and
   from Google's OAuth consent screen. Keep `/privacy` in step when accounts,
