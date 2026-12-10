@@ -39,6 +39,7 @@ src/
   lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
   lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
   lib/community.ts      # followers ("follow" = favorite), picks, daily interest log (table interest_day), personCommunity()/titleCommunity()
+  lib/watch.ts          # where to watch (TMDB watch providers = JustWatch data): one cached call per title, country from CF-IPCountry (pages) or ?region= (API), default US
   lib/accent.ts         # page accent color from a poster/photo (resvg shrink → dominant hue), cached; .accented in global.css
   lib/usage.ts          # owner usage + cost report (/api/v1/admin/usage): own counters, Cloudflare GraphQL, site.costs prices
   lib/user-metrics.ts   # owner user metrics (/api/v1/admin/users): aggregates only, no personal data
@@ -93,6 +94,11 @@ src/
   their header backdrop (`backdropLarge`, 1280×720), falling back to the share
   card, then the poster; people and picks use their cards; everything else
   the site card (`/og/site/default.png`). Constants in `lib/og-meta.ts`.
+- **Where to watch.** A thin strip under the title header (`WatchStrip`):
+  streaming logos, then rent or buy, linking to TMDB's watch page, with the
+  JustWatch credit (required). Hidden when the country has nothing. Pages use
+  the visitor's country; the API takes `?region=` (default US) so shared
+  caches stay right. Only the page functions given a region look it up.
 - **Pages and sharing.** Movie, show and person pages are themed from their
   poster/photo: the wrapper gets `.accented` plus `accentStyle()`, which
   re-points `--site-primary`, so primary utilities follow (still tokens, so

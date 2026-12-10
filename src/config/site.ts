@@ -39,6 +39,8 @@ export const site = {
     personAlive: 60 * 60 * 24,
     personDead: 60 * 60 * 24 * 30,
   },
+  /** "Where to watch" strip (src/lib/watch.ts): most logos per group (stream, rent, buy). */
+  watch: { maxPerGroup: 8 },
   /** Most cast members listed for a whole TV series (aggregate credits can run to thousands). */
   maxSeriesCast: 150,
   /** Cast members missing from Wikidata are looked up one by one on TMDB, up to this many per title. */

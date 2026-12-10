@@ -176,3 +176,23 @@ export interface TmdbPerson {
   imdb_id?: string | null;
   external_ids?: TmdbExternalIds;
 }
+
+/** /movie/{id}/watch/providers and /tv/{id}/watch/providers (JustWatch data), keyed by country code. */
+export interface TmdbWatchProvider {
+  provider_id: number;
+  provider_name: string;
+  logo_path?: string | null;
+  display_priority?: number;
+}
+export interface TmdbWatchRegion {
+  link?: string;
+  flatrate?: TmdbWatchProvider[];
+  free?: TmdbWatchProvider[];
+  ads?: TmdbWatchProvider[];
+  rent?: TmdbWatchProvider[];
+  buy?: TmdbWatchProvider[];
+}
+export interface TmdbWatchProviders {
+  id: number;
+  results?: Record<string, TmdbWatchRegion>;
+}

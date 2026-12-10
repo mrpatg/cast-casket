@@ -176,6 +176,52 @@ test('API: search, movie, show, season, episode', async ({ request }) => {
   expect(await missing.json()).toEqual({ error: 'Not found on TMDB.' });
 });
 
+test('where to watch: thin strip under the header, by country, hidden when none', async ({ page, request }) => {
+  // Its own IP, so later tests keep their rate-limit budget.
+  const ip = { 'cf-connecting-ip': '203.0.113.31' };
+  await page.setExtraHTTPHeaders(ip);
+  await page.goto('/movie/9001-midnight-ferry');
+  const strip = page.locator('[data-watch]');
+  await expect(strip).toHaveAttribute('data-watch', 'US');
+  // Streaming first, in TMDB's priority order, then rent or buy (each service once).
+  expect(await strip.locator('[data-watch-stream] img').evaluateAll((els) => els.map((e) => e.getAttribute('alt')))).toEqual(['FlixBox', 'Streamly', 'Free Reels']);
+  expect(await strip.locator('[data-watch-paid] img').evaluateAll((els) => els.map((e) => e.getAttribute('alt')))).toEqual(['Corner Video', 'Disc Shop']);
+  await expect(strip.locator('[data-watch-credit]')).toContainText('JustWatch');
+  await expect(strip.locator('[data-watch-credit]')).toHaveAttribute('href', 'https://www.themoviedb.org/movie/9001-midnight-ferry/watch?locale=US');
+  // Between the header and the cast.
+  const [stripY, statsY] = await Promise.all([strip.boundingBox(), page.locator('[data-stats]').boundingBox()]);
+  expect(stripY!.y).toBeLessThan(statsY!.y);
+  const box = await strip.boundingBox();
+  expect(box!.height).toBeLessThan(60);
+
+  // The visitor's country picks the list; nothing there means no strip.
+  await page.setExtraHTTPHeaders({ ...ip, 'cf-ipcountry': 'GB' });
+  await page.goto('/movie/9001-midnight-ferry');
+  await expect(page.locator('[data-watch]')).toHaveAttribute('data-watch', 'GB');
+  await expect(page.locator('[data-watch-stream]')).toHaveCount(0);
+  await page.setExtraHTTPHeaders({ ...ip, 'cf-ipcountry': 'FR' });
+  await page.goto('/movie/9001-midnight-ferry');
+  await expect(page.locator('[data-title]')).toHaveText('Midnight Ferry');
+  await expect(page.locator('[data-watch]')).toHaveCount(0);
+  await page.setExtraHTTPHeaders(ip);
+  await page.goto('/movie/9002');
+  await expect(page.locator('[data-watch]')).toHaveCount(0);
+
+  // Shows, and their seasons, use the show's list.
+  await page.goto('/tv/9100-harbor-lights/season/1');
+  expect(await page.locator('[data-watch-stream] img').evaluateAll((els) => els.map((e) => e.getAttribute('alt')))).toEqual(['Free Reels']);
+
+  // API: ?region=, default US; one TMDB call per title covers every country.
+  const us = await (await request.get('/api/v1/movie/9001', { headers: ip })).json();
+  expect(us.watch).toMatchObject({ region: 'US', attribution: 'JustWatch', rent: [{ id: 10, name: 'Corner Video' }], buy: [{ id: 11, name: 'Disc Shop' }] });
+  expect(us.watch.stream.map((p: { name: string }) => p.name)).toEqual(['FlixBox', 'Streamly', 'Free Reels']);
+  const gb = await (await request.get('/api/v1/movie/9001?region=gb', { headers: ip })).json();
+  expect(gb.watch).toMatchObject({ region: 'GB', stream: [], rent: [], buy: [{ name: 'Disc Shop' }] });
+  expect((await (await request.get('/api/v1/movie/9001?region=FR', { headers: ip })).json()).watch).toBeNull();
+  const calls = await (await request.get(`${MOCK}/__calls`)).json();
+  expect(calls['/movie/9001/watch/providers']).toBe(1);
+});
+
 test('lookups are cached in D1', async ({ request }) => {
   await request.get('/api/v1/movie/9001');
   await request.get('/movie/9001-midnight-ferry');

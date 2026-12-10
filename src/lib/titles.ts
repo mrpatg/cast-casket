@@ -24,6 +24,7 @@ import {
   type TmdbTv,
 } from './tmdb';
 import { wikipediaVia } from './wikidata';
+import { watchProviders, type WatchInfo } from './watch';
 
 export type TitleKind = 'movie' | 'tv' | 'season' | 'episode';
 
@@ -130,6 +131,12 @@ export interface TitlePage {
   accent?: Accent | null;
   /** Followers and recent views of the movie or show (for seasons and episodes: the show). */
   community?: Community;
+  /**
+   * Where to watch the movie or show in `watch.region` (JustWatch data via
+   * TMDB; seasons and episodes use the show's). Null when nothing is listed
+   * there; absent when the caller didn't ask for a country.
+   */
+  watch?: WatchInfo | null;
 }
 
 export interface SearchResult {
@@ -311,10 +318,18 @@ export function survivorOf(cast: CastMember[], stats: CastStats, scope: LastSurv
 }
 
 /** Saves the page for the lists and sitemap after the response is sent (src/lib/lists.ts). */
-/** Adds the accent and follower counts (not part of the saved or cached title). */
-async function enrich(page: TitlePage): Promise<TitlePage> {
-  const [accent, community] = await Promise.all([accentFor(page.poster?.replace(/\/w\d+\//, '/w92/')), titleCommunity(page.kind === 'movie' ? 'movie' : 'tv', page.id)]);
-  return { ...page, accent, community };
+/**
+ * Adds the accent, follower counts and, when a country is given, where to
+ * watch (none of it part of the saved or cached title).
+ */
+async function enrich(page: TitlePage, region?: string): Promise<TitlePage> {
+  const kind = page.kind === 'movie' ? 'movie' : 'tv';
+  const [accent, community, watch] = await Promise.all([
+    accentFor(page.poster?.replace(/\/w\d+\//, '/w92/')),
+    titleCommunity(kind, page.id),
+    region ? watchProviders(kind, page.id, region) : undefined,
+  ]);
+  return { ...page, accent, community, ...(region ? { watch } : {}) };
 }
 
 function remember(page: TitlePage): TitlePage {
@@ -328,8 +343,9 @@ function remember(page: TitlePage): TitlePage {
 
 /* ---------- Movies ---------- */
 
-export async function moviePage(id: number): Promise<TitlePage> {
-  return enrich(remember(await buildMovie(id)));
+/** `region`: also look up where to watch it in that country (src/lib/watch.ts). */
+export async function moviePage(id: number, region?: string): Promise<TitlePage> {
+  return enrich(remember(await buildMovie(id)), region);
 }
 
 export async function buildMovie(id: number): Promise<TitlePage> {
@@ -428,8 +444,8 @@ const seasonList = (t: TmdbTv, base: string) =>
       path: `${base}/season/${s.season_number}`,
     }));
 
-export async function tvPage(id: number): Promise<TitlePage> {
-  return enrich(remember(await buildTv(id)));
+export async function tvPage(id: number, region?: string): Promise<TitlePage> {
+  return enrich(remember(await buildTv(id)), region);
 }
 
 export async function buildTv(id: number): Promise<TitlePage> {
@@ -483,8 +499,8 @@ export async function buildTv(id: number): Promise<TitlePage> {
   };
 }
 
-export async function seasonPage(id: number, seasonNumber: number): Promise<TitlePage> {
-  return enrich(await buildSeason(id, seasonNumber));
+export async function seasonPage(id: number, seasonNumber: number, region?: string): Promise<TitlePage> {
+  return enrich(await buildSeason(id, seasonNumber), region);
 }
 
 async function buildSeason(id: number, seasonNumber: number): Promise<TitlePage> {
@@ -540,8 +556,8 @@ async function buildSeason(id: number, seasonNumber: number): Promise<TitlePage>
   };
 }
 
-export async function episodePage(id: number, seasonNumber: number, episodeNumber: number): Promise<TitlePage> {
-  return enrich(await buildEpisode(id, seasonNumber, episodeNumber));
+export async function episodePage(id: number, seasonNumber: number, episodeNumber: number, region?: string): Promise<TitlePage> {
+  return enrich(await buildEpisode(id, seasonNumber, episodeNumber), region);
 }
 
 async function buildEpisode(id: number, seasonNumber: number, episodeNumber: number): Promise<TitlePage> {

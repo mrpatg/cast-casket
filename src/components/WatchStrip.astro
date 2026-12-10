@@ -1,0 +1,51 @@
+---
+/**
+ * Thin "Where to watch" strip under a title's header: streaming logos first,
+ * then rent or buy. Data from JustWatch via TMDB (src/lib/watch.ts); the
+ * JustWatch credit is required. Hidden when nothing is listed.
+ */
+import type { WatchInfo, WatchProvider } from '../lib/watch';
+interface Props {
+  watch: WatchInfo | null | undefined;
+}
+const { watch } = Astro.props;
+const paid: WatchProvider[] = watch ? [...watch.rent, ...watch.buy] : [];
+---
+
+{watch && (
+  <section aria-label="Where to watch" data-watch={watch.region} class="mt-1 flex items-center gap-3 rounded-2xl bg-surface/80 px-3 py-2 ring-1 ring-line">
+    <!-- Logos scroll sideways on narrow screens; the JustWatch credit stays in view. -->
+    <div class="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto [scrollbar-width:none]">
+    <span class="shrink-0 text-xs font-semibold uppercase tracking-wide text-muted">Watch</span>
+    {watch.stream.length > 0 && (
+      <ul class="flex shrink-0 items-center gap-1.5" data-watch-stream aria-label="Stream">
+        {watch.stream.map((p) => (
+          <li>
+            <a href={watch.link} target="_blank" rel="noopener" title={`Stream on ${p.name}`} class="block rounded-lg ring-primary hover:ring-2">
+              {p.logo ? <img src={p.logo} alt={p.name} width="32" height="32" loading="lazy" class="h-8 w-8 rounded-lg" /> : <span class="block rounded-lg bg-canvas px-2 py-1.5 text-xs font-semibold">{p.name}</span>}
+            </a>
+          </li>
+        ))}
+      </ul>
+    )}
+    {paid.length > 0 && (
+      <>
+        {watch.stream.length > 0 && <span class="h-5 w-px shrink-0 bg-line" aria-hidden="true"></span>}
+        <span class="hidden shrink-0 text-xs text-muted sm:inline">Rent or buy</span>
+        <ul class="flex shrink-0 items-center gap-1" data-watch-paid aria-label="Rent or buy">
+          {paid.map((p) => (
+            <li>
+              <a href={watch.link} target="_blank" rel="noopener" title={`Rent or buy on ${p.name}`} class="block rounded-md opacity-80 ring-primary hover:opacity-100 hover:ring-2">
+                {p.logo ? <img src={p.logo} alt={p.name} width="24" height="24" loading="lazy" class="h-6 w-6 rounded-md" /> : <span class="block rounded-md bg-canvas px-1.5 py-1 text-xs">{p.name}</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    )}
+    </div>
+    <a href={watch.link} target="_blank" rel="noopener" class="shrink-0 whitespace-nowrap text-xs text-muted hover:text-ink hover:underline" data-watch-credit>
+      <span class="hidden sm:inline">All options · by </span>JustWatch
+    </a>
+  </section>
+)}
