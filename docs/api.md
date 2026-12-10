@@ -118,7 +118,7 @@ Everything under `/me` needs a session (`401` without one). Changes must send `c
 
 | Endpoint | Does |
 | --- | --- |
-| `GET /me` | `{ user, favorites: [{kind, id}], picks: [PickListSummary] }` |
+| `GET /me` | `{ user, favorites: [{kind, id}], picks: [PickListSummary], followedPicks: [FollowedPickList] }` |
 | `GET /me/favorites` | `{ items: [Favorite] }`, people with current `status`, `born`, `died`, `age` |
 | `POST /me/favorites` | `{ "kind": "movie" \| "tv" \| "person", "id": tmdbId }` adds one (names come from TMDB) |
 | `DELETE /me/favorites/{kind}/{id}` | removes one |
@@ -128,7 +128,10 @@ Everything under `/me` needs a session (`401` without one). Changes must send `c
 | `DELETE /me/picks/{id}` | deletes the list |
 | `POST /me/picks/{id}/people` | `{ "personId", "note"? }` adds a person (max 20; adding twice does nothing) and returns the `PickList` |
 | `DELETE /me/picks/{id}/people/{personId}` | removes a person and returns the `PickList` |
-| `GET /picks/{id}` | public: anyone with the link. `mine` is true for the owner |
+| `GET /picks/{id}` | public: anyone with the link. `mine` is true for the owner, `following` when you follow it |
+| `GET /me/followed-picks` | `{ items: [FollowedPickList] }`: other people's lists you follow, newest follow first |
+| `POST /me/followed-picks` | `{ "id" }` follows someone's pick list and returns the `PickList` (`400` for your own list, `404` for none; following twice does nothing; up to 200) |
+| `DELETE /me/followed-picks/{id}` | stops following; `{ removed }` |
 | `GET /me/profile` | `{ public, handle, bio, path, shareUrl }`; private by default (a handle is made from your name on first use) |
 | `PUT /me/profile` | any of `{ "public": true \| false, "handle", "bio" }`. Handles are 3–30 lowercase letters, numbers and single hyphens (`400` otherwise, `409` when taken); bio up to 160 characters |
 | `GET /users/{handle}` | public: a `PublicProfile`. `404` when private, except to its owner (`mine: true`, `public: false`) |
@@ -140,7 +143,7 @@ Everything under `/me` needs a session (`401` without one). Changes must send `c
 
 A `PublicProfile` (`src/lib/profile.ts`) has `handle`, `name`, `avatar` (Google photo or null), `bio`, `public`, `mine`, `path` (`/u/{handle}`), `shareUrl`, `joinedAt`, `headline` (for example "Most of Pat's favorite actors are dead") and its `headlineTone`, `score` (`{ percentDead, alive, dead, label, tone }` over everyone in their follows and picks, each title's cast counted), `facts` (`[{ text, tone }]`), `people` (`{ stats, items: [Favorite] }`), `titles` (`{ stats, items: [{ kind, id, name, path, poster, year, stats | null, lastSurvivor }] }`; `stats` is null until that cast has been checked) and `picks` (`[{ id, name, path, count, stats }]`, the 12 most recently changed). Its share image is `/og/profile/{handle}.png` (public profiles only, cached an hour).
 
-A `PickList` (`src/lib/picks.ts`) has `id`, `name`, `note`, `owner.name`, `mine`, `path`, `shareUrl`, `people` (each with `status`, `born`, `died`, `age`, `photo`, `links`, `note`, `position`), `stats` (same as a title's), and `headline` (for example "14 of 20 still alive").
+A `PickList` (`src/lib/picks.ts`) has `id`, `name`, `note`, `owner.name`, `mine`, `path`, `shareUrl`, `people` (each with `status`, `born`, `died`, `age`, `photo`, `links`, `note`, `position`), `stats` (same as a title's), `headline` (for example "14 of 20 still alive"), `followers` (how many people follow the list) and `following` (whether you do). Lists can be followed but never added to another pick list. A `PickListSummary` is `{ id, name, count, path, updatedAt }`; a `FollowedPickList` adds `owner.name`.
 
 ## Owner: usage and cost
 

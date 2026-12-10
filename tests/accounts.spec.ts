@@ -142,6 +142,99 @@ test('website: sign up, favorite, pick from a cast list, share', async ({ page, 
   await guest.close();
 });
 
+async function webSignUp(page: import('@playwright/test').Page, name: string) {
+  await page.goto('/signup');
+  await page.getByLabel('Display name').fill(name);
+  await page.getByLabel('Email').fill(`${name.toLowerCase()}-${unique()}@example.com`);
+  await page.getByLabel('Password').fill('correct-horse-9');
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.locator('[data-account-link]')).toHaveText('My picks');
+}
+
+test('account page: start a named list, pick from search, come back with Back and see it', async ({ page }) => {
+  await webSignUp(page, 'Lister');
+  const res = await page.goto('/account');
+  expect(res?.headers()['cache-control']).toBe('private, no-store');
+  // Lists come first, and the form says plainly that the text is the new list's name.
+  await expect(page.locator('#picks-heading')).toHaveText('Your pick lists');
+  await expect(page.locator('[data-no-picks]')).toBeVisible();
+  const name = page.getByLabel('Start a new pick list');
+  await expect(name).toHaveAttribute('placeholder', /^List name/);
+  await name.fill('Ferry favorites');
+  await page.getByRole('button', { name: 'Create list' }).click();
+  await expect(page).toHaveURL(/\/picks\/\w+$/);
+  const picksUrl = page.url();
+
+  await page.locator('[data-owner-panel] [data-focus-search]').click();
+  await page.locator('#q-header').fill('ada');
+  await page.locator('#q-header').press('Enter');
+  await expect(page).toHaveURL(/\/search\?q=ada/);
+  await page.locator('[data-person-result="1"] [data-pick-person]').click();
+  await expect(page.locator('[data-pick-new-label]')).toHaveText('Or start a new list');
+  await page.locator('#pick-dialog').getByRole('button', { name: /Ferry favorites/ }).click();
+  await expect(page.locator('#toast')).toContainText('Added to Ferry favorites.');
+
+  // Back, back: the account page must not be the old copy without the list.
+  await page.goBack();
+  await page.goBack();
+  await expect(page).toHaveURL(/\/account$/);
+  await expect(page.locator('[data-my-picks] a', { hasText: 'Ferry favorites' })).toContainText('1 of 20');
+  await page.locator('[data-my-picks] a', { hasText: 'Ferry favorites' }).click();
+  await expect(page).toHaveURL(picksUrl);
+  // The owner sees how many follow it, but no Follow button of their own.
+  await expect(page.locator('[data-picks-followers]')).toHaveText('0 followers');
+  await expect(page.locator('[data-follow-picks]')).toHaveCount(0);
+});
+
+test('pick lists can be followed (page and API) but never picked', async ({ page, request }) => {
+  const owner = await appSignUp(request, 'Maker');
+  const list = await (await request.post('/api/v1/me/picks', { headers: owner, data: { name: 'Boat people' } })).json();
+  await request.post(`/api/v1/me/picks/${list.id}/people`, { headers: owner, data: { personId: 3 } });
+  expect(list).toMatchObject({ followers: 0, following: false });
+  // You can't follow your own list, or one that doesn't exist.
+  expect((await request.post('/api/v1/me/followed-picks', { headers: owner, data: { id: list.id } })).status()).toBe(400);
+  expect((await request.post('/api/v1/me/followed-picks', { headers: owner, data: { id: 'nope' } })).status()).toBe(404);
+
+  // Signed out, Follow goes to sign in.
+  await page.goto(list.path);
+  await expect(page.locator('[data-pick-person]')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Follow Boat people' }).click();
+  await expect(page).toHaveURL(/\/signin\?next=%2Fpicks%2F/);
+
+  await webSignUp(page, 'Fan');
+  await page.goto(list.path);
+  const follow = page.getByRole('button', { name: 'Follow Boat people' });
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await expect(follow.locator('[data-follow-count]')).toHaveText('1');
+  await expect(page.locator('#toast')).toContainText('Following this list.');
+  await page.reload();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+
+  await page.goto('/account');
+  await expect(page.locator('[data-followed-picks] a', { hasText: 'Boat people' })).toContainText("Maker’s picks");
+  const shared = await (await request.get(`/api/v1/picks/${list.id}`)).json();
+  expect(shared.followers).toBe(1);
+
+  // Unfollow from the list page.
+  await page.goto(list.path);
+  await follow.click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await expect(follow.locator('[data-follow-count]')).toHaveText('0');
+  await page.goto('/account');
+  await expect(page.locator('[data-followed-picks]')).toHaveCount(0);
+
+  // API: follow, listed in /me, and gone when the owner deletes the list.
+  const fan = await appSignUp(request, 'Droidfan');
+  const followed = await (await request.post('/api/v1/me/followed-picks', { headers: fan, data: { id: list.id } })).json();
+  expect(followed).toMatchObject({ id: list.id, followers: 1, following: true, mine: false });
+  expect((await (await request.get('/api/v1/me', { headers: fan })).json()).followedPicks).toMatchObject([{ id: list.id, name: 'Boat people', count: 1, owner: { name: 'Maker' } }]);
+  expect((await request.delete(`/api/v1/me/picks/${list.id}`, { headers: owner })).ok()).toBe(true);
+  expect((await (await request.get('/api/v1/me/followed-picks', { headers: fan })).json()).items).toEqual([]);
+  expect((await (await request.delete(`/api/v1/me/followed-picks/${list.id}`, { headers: fan })).json()).removed).toBe(false);
+});
+
 test('person page answers "is X still alive?"', async ({ page }) => {
   await page.goto('/person/1');
   await expect(page).toHaveURL(/\/person\/1-ada-whitlock$/);

@@ -261,7 +261,10 @@ test('changelog page and API', async ({ page, request }) => {
   const api = await (await request.get('/api/v1/changelog')).json();
   expect(api.build).toHaveProperty('version');
   expect(api.items.length).toBeGreaterThan(10);
-  expect(api.items.map((i: { pr: number | null }) => i.pr).slice(0, 2)).toEqual([16, 15]);
+  // Newest first: PR numbers only go down (entries from before PRs have none).
+  const prs = api.items.map((i: { pr: number | null }) => i.pr).filter((n: number | null) => n !== null);
+  expect(prs).toEqual([...prs].sort((a: number, b: number) => b - a));
+  expect(prs).toContain(16);
   const dates = api.items.map((i: { date: string }) => i.date);
   expect(dates).toEqual([...dates].sort().reverse());
   expect(api.items.find((i: { pr: number | null }) => i.pr === 11).url).toBe('https://github.com/mrpatg/cast-casket/pull/11');

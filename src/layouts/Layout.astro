@@ -129,10 +129,12 @@ const signedIn = looksSignedIn(Astro.request);
         <button class="rounded-lg px-2 text-muted hover:text-ink" aria-label="Close">✕</button>
       </form>
       <ul class="mt-3 grid max-h-72 gap-2 overflow-y-auto" data-pick-lists></ul>
-      <form class="mt-4 flex gap-2" data-pick-new>
-        <label class="sr-only" for="new-pick-name">New pick list name</label>
-        <input id="new-pick-name" name="name" maxlength="80" required placeholder="New list, e.g. My dream sitcom" class="min-w-0 flex-1 rounded-2xl bg-canvas px-3 py-2 text-sm ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
-        <button class="rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Create</button>
+      <form class="mt-4 border-t border-line pt-4" data-pick-new>
+        <label class="text-sm font-semibold" for="new-pick-name" data-pick-new-label>Or start a new list</label>
+        <div class="mt-2 flex gap-2">
+          <input id="new-pick-name" name="name" maxlength="80" required placeholder="New list name, e.g. My dream sitcom" class="min-w-0 flex-1 rounded-2xl bg-canvas px-3 py-2 text-sm ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
+          <button class="shrink-0 rounded-xl bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Create list</button>
+        </div>
       </form>
     </dialog>
     <div id="toast" hidden role="status" class="fixed inset-x-4 bottom-4 z-50 mx-auto max-w-sm rounded-2xl bg-ink px-4 py-3 text-sm text-canvas shadow-lift"></div>
