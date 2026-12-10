@@ -116,7 +116,7 @@ const shareText = list ? `${list.name}: ${list.headline}. My CastCasket picks` :
 </Layout>
 
 <script>
-  import { toast } from '../../scripts/account';
+  import { forgetScore, toast } from '../../scripts/account';
 
   const root = document.querySelector<HTMLElement>('[data-picks]');
   const id = root?.dataset.picks;
@@ -124,6 +124,7 @@ const shareText = list ? `${list.name}: ${list.headline}. My CastCasket picks` :
     const res = await fetch(path, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
     const data = (await res.json().catch(() => ({}))) as { error?: string };
     if (!res.ok) throw new Error(data.error ?? 'Something went wrong.');
+    if (method === 'DELETE') forgetScore(); // someone left your picks: the header score counts again
     return data;
   };
   const reload = () => location.reload();

@@ -4,6 +4,9 @@
  */
 import { expect, request as playwrightRequest, test, type APIRequestContext } from '@playwright/test';
 
+// Own IPs: by now earlier tests (and the signed-in header's score requests) have used much of the default IP's rate-limit budget.
+test.use({ extraHTTPHeaders: { 'cf-connecting-ip': '203.0.113.31' } });
+
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
 
 async function appSignUp(request: APIRequestContext, name: string) {
@@ -16,7 +19,7 @@ async function appSignUp(request: APIRequestContext, name: string) {
 }
 
 const anonGet = async (path: string) => {
-  const anon = await playwrightRequest.newContext({ baseURL: 'http://localhost:8788' });
+  const anon = await playwrightRequest.newContext({ baseURL: 'http://localhost:8788', extraHTTPHeaders: { 'cf-connecting-ip': '203.0.113.32' } });
   const res = await anon.get(path);
   const out = { status: res.status(), body: res.headers()['content-type']?.includes('json') ? await res.json() : null, type: res.headers()['content-type'] };
   await anon.dispose();
@@ -104,7 +107,7 @@ test('website: turn on a public profile from the account page and share it', asy
   await page.request.post('/api/v1/me/favorites', { data: { kind: 'person', id: 1 }, headers: { 'content-type': 'application/json' } });
   await page.request.post('/api/v1/me/favorites', { data: { kind: 'tv', id: 9100 }, headers: { 'content-type': 'application/json' } });
 
-  await page.goto('/account');
+  await page.goto('/account?tab=settings');
   const section = page.locator('[data-profile-settings]');
   await expect(section).toContainText('Public profile');
   const toggle = section.getByLabel('Make my profile public');
@@ -137,7 +140,7 @@ test('website: turn on a public profile from the account page and share it', asy
   await expect(stranger.locator('body')).not.toContainText('@example.com');
 
   // Private again: strangers get a 404, the owner a preview.
-  await page.goto('/account');
+  await page.goto('/account?tab=settings');
   await page.locator('[data-profile-settings]').getByLabel('Make my profile public').uncheck();
   await expect(page.locator('#toast')).toContainText('Your profile is private.');
   const gone = await stranger.goto(`/u/${handle}`);

@@ -70,3 +70,14 @@ export async function cached<T>(key: string, ttl: number, load: () => Promise<T>
   await setMany([{ key, value, ttl }]);
   return value;
 }
+
+/** Deletes the given keys (e.g. a per-user tally after a change). Never throws. */
+export async function forget(keys: string[]): Promise<void> {
+  if (!keys.length) return;
+  try {
+    const stmt = env.DB.prepare('DELETE FROM cache WHERE key = ?');
+    await env.DB.batch(keys.map((k) => stmt.bind(k)));
+  } catch (err) {
+    console.error('cache delete failed', err);
+  }
+}
