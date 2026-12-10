@@ -4,7 +4,7 @@
  * buttons send you to sign in and come back.
  */
 type Summary = { id: string; name: string; count: number; path: string };
-type Me = { user: { name: string }; favorites: { kind: string; id: number }[]; picks: Summary[] };
+type Me = { user: { name: string }; favorites: { kind: string; id: number }[]; picks: Summary[]; followedPicks?: (Summary & { owner: { name: string } })[] };
 
 const signedIn = document.body.dataset.signedIn === 'true';
 let me: Me | null = null;
@@ -104,6 +104,32 @@ document.addEventListener('click', async (e) => {
     }
     return;
   }
+  const followList = (e.target as Element).closest<HTMLButtonElement>('[data-follow-picks]');
+  if (followList) {
+    // Follow someone's pick list (the button is drawn already pressed or not by the server).
+    e.preventDefault();
+    if (!signedIn) return toSignIn();
+    const on = followList.getAttribute('aria-pressed') === 'true';
+    const id = followList.dataset.followPicks!;
+    const count = followList.querySelector<HTMLElement>('[data-follow-count]');
+    const set = (pressed: boolean, by: number) => {
+      followList.setAttribute('aria-pressed', String(pressed));
+      if (!count) return;
+      const n = Math.max(0, Number(count.textContent) + by);
+      count.textContent = String(n);
+      count.setAttribute('aria-label', `${n} followers`);
+    };
+    set(!on, on ? -1 : 1);
+    try {
+      if (on) await api('DELETE', `/api/v1/me/followed-picks/${encodeURIComponent(id)}`);
+      else await api('POST', '/api/v1/me/followed-picks', { id });
+      toast(on ? 'Unfollowed.' : 'Following this list.', on ? undefined : { href: '/account#followed-picks', label: 'Lists you follow' });
+    } catch (err) {
+      set(on, on ? 1 : -1);
+      toast((err as Error).message);
+    }
+    return;
+  }
   const pick = (e.target as Element).closest<HTMLButtonElement>('[data-pick-person]');
   if (pick) {
     e.preventDefault();
@@ -134,6 +160,8 @@ function openPickDialog(button: HTMLButtonElement) {
     }),
   );
   const form = dialog.querySelector<HTMLFormElement>('[data-pick-new]')!;
+  const label = form.querySelector('[data-pick-new-label]');
+  if (label) label.textContent = me?.picks.length ? 'Or start a new list' : 'Name your first pick list';
   form.onsubmit = async (ev) => {
     ev.preventDefault();
     const name = (form.elements.namedItem('name') as HTMLInputElement).value.trim();

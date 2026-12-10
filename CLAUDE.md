@@ -31,7 +31,7 @@ src/
   lib/seo.ts            # <title>, answer sentence (meta description), schema.org JSON-LD
   lib/auth.ts           # Better Auth (email/password, Google when GOOGLE_CLIENT_ID/SECRET are set, bearer tokens for the app), currentUser(), looksSignedIn()
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
-  lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList()
+  lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList(), follow others' lists (table pick_follow)
   lib/profile.ts        # opt-in public profiles (/u/{handle}, table profile): settings, headline death stats over follows and picks
   lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
@@ -98,6 +98,11 @@ src/
   one row per thing per day with activity: views (middleware `VIEWED`, bots
   skipped) and follower/pick totals written by `snapshot()` on change.
   Keep it that light: no per-view rows, no history beyond what's charted.
+- **Pick lists** can be followed by other signed-in users (`pick_follow`,
+  `/api/v1/me/followed-picks`, Follow button on `/picks/{id}`), but a list is
+  never pickable itself. The account page lists your own lists first, then the
+  ones you follow; it's `no-store` and reloads when restored by Back, so it never
+  shows an old copy. Its sections load independently (one failure never hides the rest).
 - **Public profiles** (`lib/profile.ts`, `/u/{handle}`, `/api/v1/users/{handle}`,
   `/api/v1/me/profile`). Private by default; a private profile is 404 to
   everyone but its owner (who sees a preview). Shows name, Google photo, bio,
@@ -125,7 +130,7 @@ src/
 - **Colors.** Use theme tokens: `primary`, `canvas`, `surface`, `ink`, `muted`,
   `line`, plus `alive` (green) and `dead` (mourning violet) for cast status.
   No raw Tailwind colors (they break dark mode). Light/dark follows the
-  device unless picked with `ThemeSwitch` (cookie, `/theme`).
+  device unless picked with `ThemeSwitch` in the footer (cookie, `/theme`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
 - **Privacy and terms.** `/privacy` and `/terms` are linked from the footer and
   from Google's OAuth consent screen. Keep `/privacy` in step when accounts,

@@ -3,22 +3,32 @@ import Layout from '../layouts/Layout.astro';
 import PersonTile from '../components/PersonTile.astro';
 import { currentUser } from '../lib/auth';
 import { listFavorites, type Favorite } from '../lib/favorites';
-import { listsFor, type PickListSummary } from '../lib/picks';
+import { followedLists, listsFor, MAX_LISTS, MAX_PICKS, type FollowedPickList, type PickListSummary } from '../lib/picks';
 import { getAlertPrefs, type AlertPrefs } from '../lib/alerts';
 import { getProfileSettings, HANDLE_MAX, HANDLE_MIN, type ProfileSettings } from '../lib/profile';
 
 const me = await currentUser(Astro.request);
 if (!me) return Astro.redirect('/signin?next=/account', 302);
-let favorites: Favorite[] = [];
-let picks: PickListSummary[] = [];
-let alerts: AlertPrefs = { deathAlerts: false, emailVerified: me.emailVerified, emailEnabled: false };
-let profile: ProfileSettings | null = null;
+// Always fresh: this page changes whenever you pick or follow somewhere else, so the
+// browser must not show an old copy (see also the pageshow reload below).
+Astro.response.headers.set('cache-control', 'private, no-store');
 const justVerified = Astro.url.searchParams.has('verified');
-try {
-  [favorites, picks, alerts, profile] = await Promise.all([listFavorites(me.id), listsFor(me.id), getAlertPrefs(me.id), getProfileSettings(me.id, me.name)]);
-} catch (err) {
-  console.error('account page failed', err);
-}
+// Each part loads on its own, so one failing (say, a slow lookup for follows) never hides your picks.
+const settled = await Promise.allSettled([listFavorites(me.id), listsFor(me.id), followedLists(me.id), getAlertPrefs(me.id), getProfileSettings(me.id, me.name)]);
+const failed = new Set<number>();
+const part = <T,>(i: number, fallback: T): T => {
+  const r = settled[i];
+  if (r.status === 'fulfilled') return r.value as T;
+  console.error('account page part failed', i, r.reason);
+  failed.add(i);
+  return fallback;
+};
+const favorites = part<Favorite[]>(0, []);
+const picks = part<PickListSummary[]>(1, []);
+const followed = part<FollowedPickList[]>(2, []);
+const alerts = part<AlertPrefs>(3, { deathAlerts: false, emailVerified: me.emailVerified, emailEnabled: false });
+const profile = part<ProfileSettings | null>(4, null);
+const loadError = 'This part of your account didn’t load. Reload the page to try again.';
 const people = favorites.filter((f) => f.kind === 'person');
 const titles = favorites.filter((f) => f.kind !== 'person');
 ---
@@ -35,7 +45,65 @@ const titles = favorites.filter((f) => f.kind !== 'person');
 
     {justVerified && me.emailVerified && <p class="mt-6 rounded-2xl bg-alive/10 p-3 text-sm ring-1 ring-alive/30" role="status">Thanks, your email is confirmed.</p>}
 
-    <section class="mt-8 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-alerts aria-labelledby="alerts-heading">
+    <section id="picks" class="mt-8 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" aria-labelledby="picks-heading">
+      <div class="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="picks-heading" class="font-display text-xl">Your pick lists</h2>
+        {picks.length > 0 && <span class="text-sm text-muted">{picks.length} of {MAX_LISTS}</span>}
+      </div>
+      <p class="mt-1 text-sm text-muted">A pick list is a named lineup of up to {MAX_PICKS} cast members that you can share.</p>
+      {failed.has(1) ? (
+        <p class="mt-4 text-sm text-danger" role="alert">{loadError}</p>
+      ) : picks.length > 0 ? (
+        <ul class="mt-4 grid gap-2 sm:grid-cols-2" data-my-picks>
+          {picks.map((p) => (
+            <li>
+              <a href={p.path} class="flex items-center justify-between gap-3 rounded-2xl bg-canvas px-4 py-3 ring-1 ring-line hover:ring-primary">
+                <span class="min-w-0 truncate font-semibold">{p.name}</span>
+                <span class="shrink-0 text-sm text-muted">{p.count} of {MAX_PICKS} <span aria-hidden="true">›</span></span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="mt-4 text-sm text-muted" data-no-picks>You haven’t made a pick list yet. Start one below, or tap “Pick” next to anyone in the search and make a list from there.</p>
+      )}
+
+      <form class="mt-5 max-w-lg rounded-2xl bg-canvas p-4 ring-1 ring-line" data-new-picks>
+        <label class="font-semibold" for="picks-name">Start a new pick list</label>
+        <p id="picks-name-help" class="mt-0.5 text-sm text-muted">First give your list a name. Next, add people with “Pick” from the search, cast lists or person pages.</p>
+        <div class="mt-3 flex flex-wrap gap-2">
+          <input id="picks-name" name="name" required maxlength="80" aria-describedby="picks-name-help" placeholder="List name, e.g. My all-time sitcom cast" class="min-w-0 flex-1 basis-56 rounded-xl bg-surface px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
+          <button class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90">
+            <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+            Create list</button>
+        </div>
+      </form>
+    </section>
+
+    <section id="followed-picks" class="mt-6" aria-labelledby="followed-picks-heading">
+      <h2 id="followed-picks-heading" class="font-display text-xl">Pick lists you follow</h2>
+      {failed.has(2) ? (
+        <p class="mt-2 text-sm text-danger" role="alert">{loadError}</p>
+      ) : followed.length ? (
+        <ul class="mt-3 grid gap-2 sm:grid-cols-2" data-followed-picks>
+          {followed.map((p) => (
+            <li>
+              <a href={p.path} class="flex items-center justify-between gap-3 rounded-2xl bg-surface px-4 py-3 shadow-soft ring-1 ring-line hover:ring-primary">
+                <span class="min-w-0">
+                  <span class="block truncate font-semibold">{p.name}</span>
+                  <span class="block truncate text-xs text-muted">{p.owner.name}’s picks</span>
+                </span>
+                <span class="shrink-0 text-sm text-muted">{p.count} of {MAX_PICKS} <span aria-hidden="true">›</span></span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p class="mt-2 text-sm text-muted">When someone shares their picks with you, tap “Follow” on the list to keep it here.</p>
+      )}
+    </section>
+
+    <section class="mt-10 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-alerts aria-labelledby="alerts-heading">
       <h2 id="alerts-heading" class="font-display text-xl">Death alerts</h2>
       <p class="mt-1 text-sm text-muted">Get an email when someone you follow dies: people you follow, everyone in your picks, and the cast of movies and shows you follow.</p>
       {!alerts.emailEnabled ? (
@@ -79,28 +147,6 @@ const titles = favorites.filter((f) => f.kind !== 'person');
       </section>
     )}
 
-    <h2 class="mt-8 font-display text-xl">Your picks</h2>
-    <p class="text-sm text-muted">Draft up to 20 cast members, name the lineup, and share the link.</p>
-    <form class="mt-3 flex max-w-md gap-2" data-new-picks>
-      <label class="sr-only" for="picks-name">Name</label>
-      <input id="picks-name" name="name" required maxlength="80" placeholder="e.g. My all-time sitcom cast" class="min-w-0 flex-1 rounded-2xl bg-surface px-3 py-2 ring-1 ring-line focus:outline-none focus:ring-2 focus:ring-primary" />
-      <button class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">New picks</button>
-    </form>
-    {picks.length > 0 ? (
-      <ul class="mt-4 grid gap-2 sm:grid-cols-2" data-my-picks>
-        {picks.map((p) => (
-          <li>
-            <a href={p.path} class="flex items-center justify-between rounded-2xl bg-surface px-4 py-3 shadow-soft ring-1 ring-line hover:ring-primary">
-              <span class="font-semibold">{p.name}</span>
-              <span class="text-sm text-muted">{p.count}/20</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    ) : (
-      <p class="mt-4 text-sm text-muted">No picks yet. Create one above, or search for someone and tap “Pick”.</p>
-    )}
-
     <div class="mt-10 flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-surface p-5 ring-1 ring-line" data-find-more>
       <p class="text-sm text-muted">Follow or pick anyone: search for a person, movie or show at the top, then tap the star or “Pick”.</p>
       <a href="/" class="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90" data-focus-search>
@@ -114,7 +160,7 @@ const titles = favorites.filter((f) => f.kind !== 'person');
         {people.map((f) => <PersonTile id={f.id} name={f.name} path={f.path} photo={f.image} status={f.status} born={f.born} died={f.died} age={f.age} />)}
       </ul>
     ) : (
-      <p class="mt-2 text-sm text-muted">Search for someone, or tap the star on any cast member, to keep them here.</p>
+      <p class="mt-2 text-sm text-muted">{failed.has(0) ? loadError : 'Search for someone, or tap the star on any cast member, to keep them here.'}</p>
     )}
 
     <h2 class="mt-10 font-display text-xl">Movies and shows you follow</h2>
@@ -137,6 +183,11 @@ const titles = favorites.filter((f) => f.kind !== 'person');
 
 <script>
   import { toast } from '../scripts/account';
+  // Coming back with the Back button can restore an old copy of this page from memory;
+  // reload so lists you made or changed elsewhere show up.
+  addEventListener('pageshow', (e) => {
+    if (e.persisted) location.reload();
+  });
   document.querySelector('[data-sign-out]')?.addEventListener('click', async () => {
     await fetch('/api/auth/sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
     location.href = '/';

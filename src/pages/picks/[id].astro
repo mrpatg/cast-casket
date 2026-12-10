@@ -3,7 +3,8 @@
  * A shared lineup of picks. Anyone with the link sees it; the owner also
  * gets controls to rename, remove, reorder and delete (people are added with
  * "+ Pick" from the site search, cast lists and person pages),
- * all through /api/v1/me/picks/*.
+ * all through /api/v1/me/picks/*. Anyone else signed in can follow the list
+ * (/api/v1/me/followed-picks); a list itself can't be picked.
  */
 import Layout from '../../layouts/Layout.astro';
 import ErrorState from '../../components/ErrorState.astro';
@@ -23,6 +24,8 @@ try {
   if (failed) console.error('picks page failed', err);
   Astro.response.status = failed ? 500 : 404;
 }
+// Owner tools, "following" and counts depend on who's looking, and the owner comes back here after changes.
+Astro.response.headers.set('cache-control', 'private, no-store');
 const toneText = list ? { alive: 'text-alive', dead: 'text-dead', mixed: 'text-ink', unknown: 'text-muted' }[list.stats.tone] : '';
 const shareText = list ? `${list.name}: ${list.headline}. My CastCasket picks` : '';
 ---
@@ -50,6 +53,23 @@ const shareText = list ? `${list.name}: ${list.headline}. My CastCasket picks` :
         <StatusBar stats={list.stats} class="mt-4" />
         <div class="mt-4 flex flex-wrap gap-2">
           <button type="button" class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground" data-share data-url={list.shareUrl} data-text={shareText}>Share</button>
+          {list.mine ? (
+            <span class="self-center rounded-lg bg-ink/8 px-2 py-1 text-xs tabular-nums" data-picks-followers>{list.followers} {list.followers === 1 ? 'follower' : 'followers'}</span>
+          ) : (
+            <button
+              type="button"
+              data-follow-picks={list.id}
+              aria-pressed={list.following ? 'true' : 'false'}
+              aria-label={`Follow ${list.name}`}
+              title="Follow this list"
+              class="group inline-flex items-center gap-1.5 rounded-xl bg-surface px-3 py-2 text-sm font-semibold text-muted ring-1 ring-line hover:bg-primary-soft hover:text-primary aria-pressed:text-primary"
+            >
+              <svg class="h-4 w-4 group-aria-pressed:fill-current" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"></path></svg>
+              <span class="group-aria-pressed:hidden">Follow</span>
+              <span class="hidden group-aria-pressed:inline">Following</span>
+              <span class="ml-0.5 rounded-md bg-ink/8 px-1.5 text-xs tabular-nums text-ink" data-follow-count aria-label={`${list.followers} followers`}>{list.followers}</span>
+            </button>
+          )}
           <span class="self-center text-xs text-muted">Updated {formatDate(list.updatedAt.slice(0, 10))}</span>
         </div>
       </div>

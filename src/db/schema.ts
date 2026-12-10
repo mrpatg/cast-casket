@@ -214,6 +214,26 @@ export const pickItem = sqliteTable(
 );
 
 /**
+ * Someone following another user's pick list (the Follow button on
+ * /picks/<id>). Lists can be followed but never picked into another list.
+ */
+export const pickFollow = sqliteTable(
+  'pick_follow',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    listId: text('list_id')
+      .notNull()
+      .references(() => pickList.id, { onDelete: 'cascade' }),
+    createdAt: integer('created_at', { mode: 'timestamp_ms' })
+      .notNull()
+      .$defaultFn(() => new Date()),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.listId] }), index('pick_follow_list_idx').on(t.listId)],
+);
+
+/**
  * Death alert emails (src/lib/alerts.ts): opt-in per user. The token makes
  * the unsubscribe link in every alert work without signing in.
  */

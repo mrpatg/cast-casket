@@ -17,7 +17,7 @@ import { wikipediaVia } from './wikidata';
 export const MAX_PICKS = 20;
 export const MAX_LISTS = 50;
 
-const { pickList, pickItem, user } = schema;
+const { pickList, pickItem, pickFollow, user } = schema;
 
 export interface PickPerson {
   id: number;
@@ -45,6 +45,11 @@ export interface PickListSummary {
   updatedAt: string;
 }
 
+/** A list someone else made that the user follows. */
+export interface FollowedPickList extends PickListSummary {
+  owner: { name: string };
+}
+
 export interface PickList {
   id: string;
   name: string;
@@ -57,6 +62,10 @@ export interface PickList {
   createdAt: string;
   updatedAt: string;
   maxPeople: number;
+  /** How many people follow this list (lists can be followed, never picked). */
+  followers: number;
+  /** True when the signed-in viewer follows it (always false for the owner). */
+  following: boolean;
   people: PickPerson[];
   stats: CastStats;
   /** Share line, e.g. "14 of 20 still alive". */
@@ -99,7 +108,17 @@ export async function getPickList(id: string, viewerId: string | null): Promise<
     .where(eq(pickList.id, id))
     .get();
   if (!row) throw new UpstreamError('No picks with that link.', 404);
-  const items = await db.select().from(pickItem).where(eq(pickItem.listId, id)).orderBy(asc(pickItem.position)).all();
+  const [items, follow] = await Promise.all([
+    db.select().from(pickItem).where(eq(pickItem.listId, id)).orderBy(asc(pickItem.position)).all(),
+    db
+      .select({
+        followers: sql<number>`count(*)`,
+        mine: viewerId ? sql<number>`sum(CASE WHEN ${pickFollow.userId} = ${viewerId} THEN 1 ELSE 0 END)` : sql<number>`0`,
+      })
+      .from(pickFollow)
+      .where(eq(pickFollow.listId, id))
+      .get(),
+  ]);
   const warnings: string[] = [];
   const records = items.length ? await personRecords(items.map((i) => i.personId), warnings) : new Map();
   const people: PickPerson[] = items.map((i) => {
@@ -144,6 +163,8 @@ export async function getPickList(id: string, viewerId: string | null): Promise<
     createdAt: row.list.createdAt.toISOString(),
     updatedAt: row.list.updatedAt.toISOString(),
     maxPeople: MAX_PICKS,
+    followers: Number(follow?.followers ?? 0),
+    following: Number(follow?.mine ?? 0) > 0,
     people,
     stats,
     headline: headlineFor(stats),
@@ -185,7 +206,7 @@ export async function deletePickList(id: string, userId: string): Promise<void> 
   await owned(id, userId);
   const db = getDb();
   const people = await db.select({ personId: pickItem.personId }).from(pickItem).where(eq(pickItem.listId, id)).all();
-  await db.batch([db.delete(pickItem).where(eq(pickItem.listId, id)), db.delete(pickList).where(eq(pickList.id, id))]);
+  await db.batch([db.delete(pickItem).where(eq(pickItem.listId, id)), db.delete(pickFollow).where(eq(pickFollow.listId, id)), db.delete(pickList).where(eq(pickList.id, id))]);
   snapshot('person', people.map((p) => p.personId));
 }
 
@@ -242,4 +263,47 @@ export async function pickedIn(userId: string, personIds: number[]): Promise<Rec
   const out: Record<number, string[]> = {};
   for (const r of rows) (out[r.personId] ??= []).push(r.listId);
   return out;
+}
+
+/* ---------- Following other people's lists ---------- */
+
+export const MAX_FOLLOWED_LISTS = 200;
+
+/** Lists the user follows, most recently followed first. */
+export async function followedLists(userId: string): Promise<FollowedPickList[]> {
+  const rows = await getDb()
+    .select({
+      id: pickList.id,
+      name: pickList.name,
+      updatedAt: pickList.updatedAt,
+      ownerName: user.name,
+      count: sql<number>`(SELECT count(*) FROM pick_item WHERE pick_item.list_id = ${pickList.id})`,
+    })
+    .from(pickFollow)
+    .innerJoin(pickList, eq(pickList.id, pickFollow.listId))
+    .innerJoin(user, eq(user.id, pickList.userId))
+    .where(eq(pickFollow.userId, userId))
+    .orderBy(desc(pickFollow.createdAt))
+    .all();
+  return rows.map((r) => ({ id: r.id, name: r.name, count: Number(r.count), path: `/picks/${r.id}`, updatedAt: r.updatedAt.toISOString(), owner: { name: r.ownerName } }));
+}
+
+/** Follows someone else's list. Following your own list is refused; following twice does nothing. */
+export async function followPickList(userId: string, id: unknown): Promise<void> {
+  const listId = typeof id === 'string' ? id.trim() : '';
+  const db = getDb();
+  const row = listId ? await db.select({ userId: pickList.userId }).from(pickList).where(eq(pickList.id, listId)).get() : undefined;
+  if (!row) throw new UpstreamError('No picks with that link.', 404);
+  if (row.userId === userId) throw new UpstreamError("That's your own list.", 400);
+  const count = (await db.select({ n: sql<number>`count(*)` }).from(pickFollow).where(eq(pickFollow.userId, userId)).get())?.n ?? 0;
+  if (Number(count) >= MAX_FOLLOWED_LISTS) throw new UpstreamError(`You can follow up to ${MAX_FOLLOWED_LISTS} pick lists.`, 400);
+  await db.insert(pickFollow).values({ userId, listId }).onConflictDoNothing();
+}
+
+export async function unfollowPickList(userId: string, id: string): Promise<boolean> {
+  const res = await getDb()
+    .delete(pickFollow)
+    .where(and(eq(pickFollow.userId, userId), eq(pickFollow.listId, id)))
+    .run();
+  return (res.meta?.changes ?? 0) > 0;
 }
