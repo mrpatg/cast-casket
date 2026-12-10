@@ -151,7 +151,9 @@ async function webSignUp(page: import('@playwright/test').Page, name: string) {
   await expect(page.locator('[data-account-link]')).toHaveText('My picks');
 }
 
+// These two tests make many limited requests; each gets its own IP so later tests keep their rate-limit budget.
 test('account page: start a named list, pick from search, come back with Back and see it', async ({ page }) => {
+  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': '203.0.113.21' });
   await webSignUp(page, 'Lister');
   const res = await page.goto('/account');
   expect(res?.headers()['cache-control']).toBe('private, no-store');
@@ -186,7 +188,10 @@ test('account page: start a named list, pick from search, come back with Back an
   await expect(page.locator('[data-follow-picks]')).toHaveCount(0);
 });
 
-test('pick lists can be followed (page and API) but never picked', async ({ page, request }) => {
+test('pick lists can be followed (page and API) but never picked', async ({ page }) => {
+  const ip = { 'cf-connecting-ip': '203.0.113.22' };
+  await page.setExtraHTTPHeaders(ip);
+  const request = await playwrightRequest.newContext({ baseURL: 'http://localhost:8788', extraHTTPHeaders: ip });
   const owner = await appSignUp(request, 'Maker');
   const list = await (await request.post('/api/v1/me/picks', { headers: owner, data: { name: 'Boat people' } })).json();
   await request.post(`/api/v1/me/picks/${list.id}/people`, { headers: owner, data: { personId: 3 } });
@@ -233,6 +238,7 @@ test('pick lists can be followed (page and API) but never picked', async ({ page
   expect((await request.delete(`/api/v1/me/picks/${list.id}`, { headers: owner })).ok()).toBe(true);
   expect((await (await request.get('/api/v1/me/followed-picks', { headers: fan })).json()).items).toEqual([]);
   expect((await (await request.delete(`/api/v1/me/followed-picks/${list.id}`, { headers: fan })).json()).removed).toBe(false);
+  await request.dispose();
 });
 
 test('person page answers "is X still alive?"', async ({ page }) => {
