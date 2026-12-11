@@ -7,15 +7,16 @@ interface Props {
 }
 const { page } = Astro.props;
 const { stats } = page;
+// Same colors as the verdict bar; the pressed tab fills with its status color.
 const tabs = [
-  { value: 'all', label: 'All', count: stats.total },
-  { value: 'alive', label: 'Alive', count: stats.alive },
-  { value: 'dead', label: 'Dead', count: stats.dead },
-  { value: 'unknown', label: 'Unknown', count: stats.unknown },
+  { value: 'all', label: 'All', count: stats.total, dot: '', pressed: 'aria-pressed:bg-surface aria-pressed:text-ink' },
+  { value: 'alive', label: 'Alive', count: stats.alive, dot: 'bg-alive', pressed: 'aria-pressed:bg-alive/15 aria-pressed:text-alive aria-pressed:ring-1 aria-pressed:ring-alive/40' },
+  { value: 'dead', label: 'Dead', count: stats.dead, dot: 'bg-dead', pressed: 'aria-pressed:bg-dead/15 aria-pressed:text-dead aria-pressed:ring-1 aria-pressed:ring-dead/40' },
+  { value: 'unknown', label: 'Unknown', count: stats.unknown, dot: 'bg-ink/25', pressed: 'aria-pressed:bg-surface aria-pressed:text-ink' },
 ].filter((t) => t.value === 'all' || t.count > 0);
 ---
 
-<section class="mt-8" data-cast data-filter="all" aria-labelledby="cast-heading">
+<section id="cast" class="mt-8 scroll-mt-20" data-cast data-filter="all" aria-labelledby="cast-heading">
   <div class="flex flex-wrap items-end justify-between gap-3">
     <h2 id="cast-heading" class="font-display text-xl">
       Full cast
@@ -27,8 +28,9 @@ const tabs = [
           type="button"
           data-filter-button={t.value}
           aria-pressed={t.value === 'all' ? 'true' : 'false'}
-          class="rounded-lg px-2.5 py-1 text-sm text-muted aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-soft"
+          class={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm text-muted aria-pressed:font-semibold aria-pressed:shadow-soft ${t.pressed}`}
         >
+          {t.dot && <span class={`h-2 w-2 rounded-full ${t.dot}`} aria-hidden="true"></span>}
           {t.label} <span class="text-xs">{t.count}</span>
         </button>
       ))}
@@ -44,13 +46,25 @@ const tabs = [
 </section>
 
 <script>
-  for (const section of document.querySelectorAll<HTMLElement>('[data-cast]')) {
-    const buttons = section.querySelectorAll<HTMLButtonElement>('[data-filter-button]');
-    for (const b of buttons) {
-      b.addEventListener('click', () => {
-        section.dataset.filter = b.dataset.filterButton;
-        for (const other of buttons) other.setAttribute('aria-pressed', String(other === b));
-      });
+  // Tabs, plus any [data-filter-link] on the page (verdict bar, legend, "Gone" row, main cast note).
+  const setFilter = (section: HTMLElement, value: string) => {
+    section.dataset.filter = value;
+    for (const b of section.querySelectorAll<HTMLButtonElement>('[data-filter-button]')) {
+      b.setAttribute('aria-pressed', String(b.dataset.filterButton === value));
     }
+  };
+  for (const section of document.querySelectorAll<HTMLElement>('[data-cast]')) {
+    for (const b of section.querySelectorAll<HTMLButtonElement>('[data-filter-button]')) {
+      b.addEventListener('click', () => setFilter(section, b.dataset.filterButton!));
+    }
+  }
+  for (const link of document.querySelectorAll<HTMLAnchorElement>('[data-filter-link]')) {
+    link.addEventListener('click', (e) => {
+      const section = document.querySelector<HTMLElement>('[data-cast]');
+      if (!section) return;
+      e.preventDefault();
+      setFilter(section, link.dataset.filterLink!);
+      section.scrollIntoView({ block: 'start' });
+    });
   }
 </script>

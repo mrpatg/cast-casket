@@ -1,6 +1,6 @@
 ---
 /**
- * One cast member. Alive: full-color photo with a green edge. Dead: the photo
+ * One cast member. Alive: full-color photo with a green ring and edge. Dead: the photo
  * fades to grey, a violet edge and the † with their dates. Unknown: neutral.
  */
 import type { CastMember } from '../lib/titles';
@@ -17,6 +17,7 @@ const { person: p, context = '' } = Astro.props;
 const page = personPath(p.id, p.name);
 const note = [p.character, context].filter(Boolean).join(' in ').slice(0, 120);
 const edge = { alive: 'border-l-alive', dead: 'border-l-dead', unknown: 'border-l-line' }[p.status];
+const photoRing = { alive: 'ring-2 ring-alive', dead: 'ring-2 ring-dead', unknown: 'ring-2 ring-line' }[p.status];
 const approx = p.ageApproximate ? 'about ' : '';
 let line: string;
 if (p.status === 'dead') {
@@ -35,7 +36,7 @@ const links = [
 ---
 
 <li class={`flex gap-3 rounded-2xl border-l-4 bg-surface p-3 shadow-soft ring-1 ring-line ${edge}`} data-status={p.status} data-person={p.id}>
-  <a href={page} class="shrink-0" aria-label={`About ${p.name}`}>
+  <a href={page} class={`shrink-0 self-start rounded-lg ${photoRing}`} aria-label={`About ${p.name}`}>
     {p.photo ? (
       <img
         src={p.photo.small}
@@ -44,10 +45,10 @@ const links = [
         decoding="async"
         width="64"
         height="96"
-        class={`h-24 w-16 rounded-lg bg-ink/10 object-cover ${p.status === 'dead' ? 'grayscale-[85%] sepia-[15%]' : ''}`}
+        class={`block h-24 w-16 rounded-lg bg-ink/10 object-cover ${p.status === 'dead' ? 'grayscale-[85%] sepia-[15%]' : ''}`}
       />
     ) : (
-      <div class="flex h-24 w-16 items-center justify-center rounded-lg bg-ink/10 font-display text-lg text-muted" aria-hidden="true">
+      <div class={`flex h-24 w-16 items-center justify-center rounded-lg bg-ink/10 font-display text-lg text-muted`} aria-hidden="true">
         {p.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('')}
       </div>
     )}

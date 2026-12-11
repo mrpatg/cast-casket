@@ -1,16 +1,39 @@
 ---
-/** Stacked bar: alive (green), dead (violet), unknown (grey), in cast order of size. */
+/**
+ * Stacked bar: alive (green), dead (violet), unknown (grey), in cast order of size.
+ * With `filter`, each segment links to the cast list below and picks that
+ * filter (script in CastList.astro; without JavaScript it just scrolls there).
+ */
 import type { CastStats } from '../lib/titles';
 interface Props {
   stats: CastStats;
   class?: string;
+  filter?: boolean;
 }
-const { stats, class: extra = '' } = Astro.props;
+const { stats, class: extra = '', filter = false } = Astro.props;
 const pct = (n: number) => (stats.total ? (n / stats.total) * 100 : 0);
+const segments = [
+  { status: 'alive', n: stats.alive, color: 'bg-alive' },
+  { status: 'dead', n: stats.dead, color: 'bg-dead' },
+  { status: 'unknown', n: stats.unknown, color: 'bg-ink/20' },
+] as const;
 ---
 
-<div class={`flex h-3 w-full overflow-hidden rounded-full bg-ink/10 ${extra}`} role="img" aria-label={`${stats.alive} alive, ${stats.dead} dead, ${stats.unknown} unknown`}>
-  <span class="h-full bg-alive" style={`width:${pct(stats.alive)}%`}></span>
-  <span class="h-full bg-dead" style={`width:${pct(stats.dead)}%`}></span>
-  <span class="h-full bg-ink/20" style={`width:${pct(stats.unknown)}%`}></span>
-</div>
+{filter ? (
+  <div class={`flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-ink/10 ${extra}`} role="group" aria-label={`${stats.alive} alive, ${stats.dead} dead, ${stats.unknown} unknown`} data-status-bar>
+    {segments.filter((s) => s.n > 0).map((s) => (
+      <a
+        href="#cast"
+        data-filter-link={s.status}
+        aria-label={`Show the ${s.n} ${s.status}`}
+        title={`Show the ${s.n} ${s.status}`}
+        class={`h-full ${s.color} transition-opacity hover:opacity-80 focus-visible:outline-offset-1`}
+        style={`width:${pct(s.n)}%`}
+      ></a>
+    ))}
+  </div>
+) : (
+  <div class={`flex h-3 w-full overflow-hidden rounded-full bg-ink/10 ${extra}`} role="img" aria-label={`${stats.alive} alive, ${stats.dead} dead, ${stats.unknown} unknown`}>
+    {segments.map((s) => <span class={`h-full ${s.color}`} style={`width:${pct(s.n)}%`}></span>)}
+  </div>
+)}

@@ -23,10 +23,23 @@ const followKind = page.kind === 'movie' ? 'movie' : 'tv';
 const followName = page.show?.title ?? page.title;
 // The faces people come for: top-billed regulars, photo first.
 const mainCast = page.cast.filter((c) => !c.guest).slice(0, 8);
+// Dead people billed below the main cast: say so, so they're not missed.
+const goneBelow = page.cast.filter((c) => c.status === 'dead' && !mainCast.includes(c)).length;
+const statusStyle = {
+  alive: { ring: 'ring-2 ring-alive', badge: 'bg-alive text-canvas', label: 'Alive' },
+  dead: { ring: 'ring-2 ring-dead', badge: 'bg-dead text-canvas', label: '† Dead' },
+  unknown: { ring: 'ring-2 ring-line', badge: 'bg-surface text-muted ring-1 ring-line', label: 'Unknown' },
+} as const;
+const caption = (c: (typeof mainCast)[number]) =>
+  [c.status === 'dead' ? (c.died ? `Died ${c.died.slice(0, 4)}${c.age !== null ? ` at ${c.age}` : ''}` : 'Died') : c.age !== null ? `Age ${c.age}` : '', c.character]
+    .filter(Boolean)
+    .join(' · ');
 ---
 
 <div class="accented" style={accentStyle(page.accent ?? null)} data-accent={page.accent ? page.accent.hue : undefined}>
 
+<!-- Phones: verdict first, then the blurb and where to watch. Wider screens keep the blurb beside the poster. -->
+<div class="flex flex-col">
 <div class="relative -mx-4 overflow-hidden pb-4">
   <div class="absolute inset-0 -z-10" aria-hidden="true">
     {page.backdrop && <img src={page.backdrop} alt="" class="h-full w-full object-cover opacity-25 blur-sm" />}
@@ -54,7 +67,7 @@ const mainCast = page.cast.filter((c) => !c.guest).slice(0, 8);
       {page.subtitle && <p class="text-lg text-muted">{page.title}</p>}
       <p class="mt-2 font-semibold" data-summary>{page.summary}</p>
       {page.genres.length > 0 && <p class="mt-1 text-sm text-muted">{page.genres.join(', ')}</p>}
-      {page.overview && <p class="mt-3 line-clamp-4 max-w-prose text-sm leading-relaxed">{page.overview}</p>}
+      {page.overview && <p class="mt-3 hidden max-w-prose text-sm leading-relaxed sm:line-clamp-4">{page.overview}</p>}
       {page.community && (
         <p class="mt-2 text-sm text-muted" data-community>
           <strong class="text-ink" data-followers>{page.community.followers.toLocaleString('en-US')}</strong> following · <strong class="text-ink">{page.community.views30d.toLocaleString('en-US')}</strong> views in 30 days
@@ -73,19 +86,24 @@ const mainCast = page.cast.filter((c) => !c.guest).slice(0, 8);
   </div>
 </div>
 
-<WatchStrip watch={page.watch} />
+<div class="order-3 max-sm:[&>*]:mt-4 sm:order-1">
+  <WatchStrip watch={page.watch} />
+</div>
 
 {page.warnings.length > 0 && (
-  <div class="mt-5 rounded-2xl bg-warning/10 p-3 text-sm text-warning ring-1 ring-warning/30" role="status">
+  <div class="order-4 mt-5 rounded-2xl bg-warning/10 p-3 text-sm text-warning ring-1 ring-warning/30" role="status">
     {page.warnings.map((w) => <p>{w}</p>)}
   </div>
 )}
 
-<div class="mt-6">
+<div class="order-1 mt-2 sm:order-5 sm:mt-6">
   <StatsPanel page={page} />
   <p class="mt-3 text-sm text-muted" data-answer>
     {answer(page)} <span class="whitespace-nowrap">Cast status checked <time datetime={page.checkedAt} data-checked>{formatDate(page.checkedAt.slice(0, 10))}</time>.</span>
   </p>
+</div>
+
+{page.overview && <p class="order-2 mt-5 text-sm leading-relaxed sm:hidden" data-overview-phone>{page.overview}</p>}
 </div>
 
 {page.seasons.length > 0 && (
@@ -132,18 +150,25 @@ const mainCast = page.cast.filter((c) => !c.guest).slice(0, 8);
     <h2 id="main-cast-heading" class="font-display text-xl">Main cast</h2>
     <ul class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4" data-main-cast>
       {mainCast.map((c) => (
-        <li>
-          <a href={personPath(c.id, c.name)} class="block rounded-2xl bg-surface p-2 ring-1 ring-line hover:ring-primary">
-            {c.photo ? <img src={c.photo.small} alt="" loading="lazy" width="185" height="278" class={`aspect-[2/3] w-full rounded-xl object-cover ${c.status === 'dead' ? 'grayscale-[85%]' : ''}`} /> : <span class="block aspect-[2/3] w-full rounded-xl bg-ink/10"></span>}
-            <span class="mt-1.5 flex items-center gap-1.5">
-              <span class={`h-2 w-2 shrink-0 rounded-full ${c.status === 'alive' ? 'bg-alive' : c.status === 'dead' ? 'bg-dead' : 'bg-ink/25'}`} aria-hidden="true"></span>
-              <span class="truncate text-sm font-semibold">{c.name}</span>
+        <li data-main-status={c.status}>
+          <a href={personPath(c.id, c.name)} class={`block rounded-2xl p-2 ring-1 hover:ring-primary ${c.status === 'dead' ? 'bg-dead/8 ring-dead/40' : 'bg-surface ring-line'}`}>
+            <span class={`relative block rounded-xl ${statusStyle[c.status].ring}`}>
+              {c.photo ? <img src={c.photo.small} alt="" loading="lazy" width="185" height="278" class={`aspect-[2/3] w-full rounded-xl object-cover ${c.status === 'dead' ? 'grayscale-[85%]' : ''}`} /> : <span class="block aspect-[2/3] w-full rounded-xl bg-ink/10"></span>}
+              <span class={`absolute left-1.5 top-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide shadow-soft ${statusStyle[c.status].badge}`} data-main-badge>{statusStyle[c.status].label}</span>
             </span>
-            <span class="block truncate text-xs text-muted">{c.character || '\u00a0'}{c.status === 'dead' && c.died ? ` · died ${c.died.slice(0, 4)}` : c.age !== null ? ` · ${c.age}` : ''}</span>
+            <span class="mt-2 block truncate text-sm font-semibold">{c.name}</span>
+            <span class={`block truncate text-xs ${c.status === 'dead' ? 'text-dead' : 'text-muted'}`}>{caption(c) || '\u00a0'}</span>
           </a>
         </li>
       ))}
     </ul>
+    {goneBelow > 0 && (
+      <p class="mt-3 text-sm" data-gone-below>
+        <a href="#cast" data-filter-link="dead" class="font-semibold text-dead hover:underline">
+          {goneBelow === 1 ? '1 more cast member has died' : `${goneBelow} more cast members have died`}: see {goneBelow === 1 ? 'who' : 'them all'} →
+        </a>
+      </p>
+    )}
   </section>
 )}
 
