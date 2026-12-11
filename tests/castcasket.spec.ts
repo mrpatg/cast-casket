@@ -100,6 +100,38 @@ test('cast filter shows only the chosen status', async ({ page }) => {
   await expect(page.locator('[data-status]:visible')).toHaveCount(12);
 });
 
+test('dead cast are easy to spot: gone row, photo badges, and the bar filters the cast', async ({ page }) => {
+  await page.goto('/movie/9001-midnight-ferry');
+  // Everyone who died, in billing order, right under the verdict, including June (billed below the main cast).
+  const gone = page.locator('[data-gone] [data-gone-person]');
+  expect(await gone.evaluateAll((els) => els.map((e) => e.getAttribute('data-gone-person')))).toEqual(['1', '2', '5', '7', '10']);
+  await expect(page.locator('[data-gone]')).toContainText('June Calloway');
+  // Main cast photos carry their status; a note points to the dead billed lower.
+  await expect(page.locator('[data-main-status="dead"]')).toHaveCount(4);
+  await expect(page.locator('[data-main-status="dead"] [data-main-badge]').first()).toHaveText('† Dead');
+  await expect(page.locator('[data-main-status="alive"] [data-main-badge]').first()).toHaveText('Alive');
+  await expect(page.locator('[data-gone-below]')).toHaveText(/1 more cast member has died/);
+  // Tapping the violet part of the bar shows only the dead.
+  await page.locator('[data-status-bar] [data-filter-link="dead"]').click();
+  await expect(page.locator('[data-filter-button="dead"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-status]:visible')).toHaveCount(5);
+  await page.locator('[data-stats] li [data-filter-link="unknown"]').click();
+  await expect(page.locator('[data-status]:visible')).toHaveCount(2);
+  await page.locator('[data-gone-below] a').click();
+  await expect(page.locator('[data-filter-button="dead"]')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('on phones the verdict comes before the blurb and where to watch', async ({ page }) => {
+  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': '203.0.113.32' });
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto('/movie/9001-midnight-ferry');
+  const y = async (sel: string) => (await page.locator(sel).boundingBox())!.y;
+  const stats = await y('[data-stats]');
+  expect(stats).toBeLessThan(await y('[data-overview-phone]'));
+  expect(stats).toBeLessThan(await y('[data-watch]'));
+  expect(await y('[data-overview-phone]')).toBeLessThan(await y('[data-watch]'));
+});
+
 test('show, season and episode pages', async ({ page }) => {
   await page.goto('/tv/9100');
   await expect(page).toHaveURL(/\/tv\/9100-harbor-lights$/);

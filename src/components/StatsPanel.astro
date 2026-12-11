@@ -3,11 +3,21 @@
 import type { TitlePage } from '../lib/titles';
 import { formatDate } from '../lib/format';
 import StatusBar from './StatusBar.astro';
+import { personPath } from '../lib/person';
 interface Props {
   page: TitlePage;
 }
 const { page } = Astro.props;
 const { stats, mainCastStats, latestDeath, lastSurvivor } = page;
+// Who has died, in billing order, right under the verdict, so nobody has to dig for them.
+const GONE_SHOWN = 6;
+const gone = page.cast.filter((c) => c.status === 'dead');
+const goneShown = gone.slice(0, GONE_SHOWN);
+const legend = [
+  { status: 'alive', n: stats.alive, label: 'alive', dot: 'bg-alive', attr: 'data-count-alive' },
+  { status: 'dead', n: stats.dead, label: 'dead', dot: 'bg-dead', attr: 'data-count-dead' },
+  { status: 'unknown', n: stats.unknown, label: 'unknown', dot: 'bg-ink/25', attr: 'data-count-unknown' },
+].filter((l) => l.status !== 'unknown' || l.n > 0);
 const toneText = { alive: 'text-alive', dead: 'text-dead', mixed: 'text-ink', unknown: 'text-muted' }[stats.tone];
 const toneRing = { alive: 'ring-alive/30', dead: 'ring-dead/30', mixed: 'ring-line', unknown: 'ring-line' }[stats.tone];
 ---
@@ -25,12 +35,51 @@ const toneRing = { alive: 'ring-alive/30', dead: 'ring-dead/30', mixed: 'ring-li
       </p>
     )}
   </div>
-  <StatusBar stats={stats} class="mt-4" />
-  <dl class="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-    <div class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-alive"></span><dt class="sr-only">Alive</dt><dd><strong data-count-alive>{stats.alive}</strong> alive</dd></div>
-    <div class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-dead"></span><dt class="sr-only">Dead</dt><dd><strong data-count-dead>{stats.dead}</strong> dead</dd></div>
-    {stats.unknown > 0 && <div class="flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-full bg-ink/25"></span><dt class="sr-only">Unknown</dt><dd><strong>{stats.unknown}</strong> unknown</dd></div>}
-  </dl>
+  <StatusBar stats={stats} class="mt-4 h-4" filter />
+  <ul class="mt-2 flex flex-wrap gap-1.5 text-sm" aria-label="Show the cast by status">
+    {legend.map((l) => (
+      <li>
+        {l.n > 0 ? (
+          <a href="#cast" data-filter-link={l.status} class="flex items-center gap-1.5 rounded-full px-2 py-1 ring-1 ring-line hover:bg-ink/5">
+            <span class={`h-2.5 w-2.5 rounded-full ${l.dot}`} aria-hidden="true"></span>
+            <span><strong {...{ [l.attr]: '' }}>{l.n}</strong> {l.label}</span>
+          </a>
+        ) : (
+          <span class="flex items-center gap-1.5 px-2 py-1 text-muted">
+            <span class={`h-2.5 w-2.5 rounded-full ${l.dot}`} aria-hidden="true"></span>
+            <span><strong {...{ [l.attr]: '' }}>{l.n}</strong> {l.label}</span>
+          </span>
+        )}
+      </li>
+    ))}
+  </ul>
+  {gone.length > 0 && (
+    <div class="mt-4 border-t border-line pt-4" data-gone>
+      <p class="text-xs font-semibold uppercase tracking-wider text-dead">† Gone{gone.length > GONE_SHOWN && ` · ${gone.length}`}</p>
+      <ul class="mt-2 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]">
+        {goneShown.map((c) => (
+          <li class="shrink-0" data-gone-person={c.id}>
+            <a href={personPath(c.id, c.name)} class="flex w-44 items-center gap-2 rounded-2xl bg-dead/8 p-1.5 pr-3 ring-1 ring-dead/30 hover:ring-dead">
+              {c.photo ? (
+                <span class="block h-10 w-10 shrink-0 rounded-full ring-2 ring-dead"><img src={c.photo.small} alt="" loading="lazy" width="40" height="40" class="block h-10 w-10 rounded-full object-cover grayscale-[85%]" /></span>
+              ) : (
+                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-dead/15 text-xs font-semibold text-dead ring-2 ring-dead" aria-hidden="true">{c.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('')}</span>
+              )}
+              <span class="min-w-0 text-left leading-tight">
+                <span class="block truncate text-sm font-semibold">{c.name}</span>
+                <span class="block truncate text-xs text-muted">{c.died ? `Died ${c.died.slice(0, 4)}` : 'Died'}{c.character && ` · ${c.character}`}</span>
+              </span>
+            </a>
+          </li>
+        ))}
+        {gone.length > GONE_SHOWN && (
+          <li class="shrink-0">
+            <a href="#cast" data-filter-link="dead" class="flex h-full items-center rounded-2xl px-3 text-sm font-semibold text-dead ring-1 ring-dead/30 hover:bg-dead/8">See all {gone.length}</a>
+          </li>
+        )}
+      </ul>
+    </div>
+  )}
   {lastSurvivor && (
     <p class="mt-4 flex items-start gap-2 rounded-2xl bg-alive/10 p-3 text-sm ring-1 ring-alive/30" data-last-survivor>
       <span aria-hidden="true" class="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full bg-alive"></span>
