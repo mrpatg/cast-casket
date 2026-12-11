@@ -1,0 +1,31 @@
+---
+/** A field table for the API docs (/api): name, type, description; nested fields indented. */
+import type { Field } from '../lib/openapi-view';
+
+interface Props {
+  fields: Field[];
+}
+const { fields } = Astro.props;
+---
+
+{
+  fields.length > 0 && (
+    <div class="mt-2 overflow-x-auto rounded-2xl ring-1 ring-line">
+      <table class="w-full min-w-[32rem] text-left text-sm">
+        <tbody class="divide-y divide-line">
+          {fields.map((f) => (
+            <tr class="align-top">
+              <td class="whitespace-nowrap py-2 pr-3 font-mono text-[0.8rem]" style={`padding-left: ${0.75 + f.depth * 1.1}rem`}>
+                {f.depth > 0 && <span class="text-muted">↳ </span>}
+                {f.name}
+                {!f.required && <span class="text-muted">?</span>}
+              </td>
+              <td class="api-type py-2 pr-3 font-mono text-[0.8rem] text-muted" set:html={f.type} />
+              <td class="api-prose py-2 pr-3 text-muted" set:html={f.description} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}

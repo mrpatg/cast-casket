@@ -24,6 +24,7 @@ export const GET: APIRoute = async ({ url }) => {
     entry('/privacy'),
     entry('/terms'),
     entry('/changelog'),
+    entry('/api'),
     ...titles.map((t) => entry(t.path, new Date(t.checkedAt * 1000).toISOString().slice(0, 10))),
     '</urlset>',
   ].join('\n');

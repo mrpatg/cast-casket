@@ -278,7 +278,7 @@ test('footer: links grouped by topic, theme switch lives there (not the header)'
   const footer = page.locator('footer');
   for (const [group, hrefs] of [
     ['Explore', ['/lists', '/about', '/changelog']],
-    ['Developers', ['/api/v1', '/status']],
+    ['Developers', ['/api', '/status']],
     ['Legal', ['/privacy', '/terms']],
   ] as const) {
     for (const href of hrefs) await expect(footer.getByRole('navigation', { name: group }).locator(`a[href="${href}"]`)).toBeVisible();

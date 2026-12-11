@@ -24,6 +24,7 @@ const vars = {
   RESEND_API_KEY: 're_test',
   RESEND_BASE_URL: MOCK,
   ADMIN_TOKEN: 'test-admin-token',
+  ADMIN_EMAILS: 'owner-docs@example.com',
   CF_API_TOKEN: 'cf-test',
   CF_ACCOUNT_ID: 'acct-test',
   CF_ZONE_ID: 'zone-test',

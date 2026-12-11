@@ -1,0 +1,63 @@
+---
+/** One endpoint on the API docs page (/api), from the OpenAPI document. */
+import type { Operation } from '../lib/openapi-view';
+import ApiFields from './ApiFields.astro';
+
+interface Props {
+  op: Operation;
+}
+const { op } = Astro.props;
+const methodClass: Record<string, string> = {
+  GET: 'bg-primary/15 text-primary',
+  POST: 'bg-alive/15 text-alive',
+  PUT: 'bg-ink/10 text-ink',
+  PATCH: 'bg-ink/10 text-ink',
+  DELETE: 'bg-dead/15 text-dead',
+};
+const signInText = { required: 'Sign-in needed', optional: 'Sign-in optional', admin: 'Owner only' } as const;
+---
+
+<details class="group min-w-0 rounded-3xl bg-surface shadow-soft ring-1 ring-line" id={op.id} data-op={`${op.method} ${op.path}`}>
+  <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 p-4 [&::-webkit-details-marker]:hidden">
+    <span class={`rounded-lg px-2 py-0.5 font-mono text-xs font-bold ${methodClass[op.method] ?? 'bg-ink/10 text-ink'}`}>{op.method}</span>
+    <code class="break-all font-mono text-sm text-ink">{op.path}</code>
+    <span class="text-sm text-muted">{op.summary}</span>
+    {op.signIn && <span class="ml-auto rounded-full px-2 py-0.5 text-xs text-muted ring-1 ring-line">{signInText[op.signIn]}</span>}
+  </summary>
+  <div class="api-prose border-t border-line p-4 pt-3 text-sm">
+    {op.description && <div class="text-muted" set:html={op.description} />}
+    {
+      op.params.length > 0 && (
+        <>
+          <h4 class="mt-3 font-semibold">Parameters</h4>
+          <ApiFields fields={op.params.map((p) => ({ name: `${p.name}`, type: `${p.type} <span class="text-muted">· ${p.in}</span>`, required: p.required, description: p.description, depth: 0 }))} />
+        </>
+      )
+    }
+    {
+      op.body && (
+        <>
+          <h4 class="mt-3 font-semibold">
+            Body <span class="api-type font-mono text-xs font-normal text-muted" set:html={`application/json · ${op.body.type}`} />
+          </h4>
+          <ApiFields fields={op.body.fields} />
+          {op.body.example && <pre class="mt-2 overflow-x-auto rounded-2xl bg-canvas p-3 font-mono text-xs ring-1 ring-line">{op.body.example}</pre>}
+        </>
+      )
+    }
+    <h4 class="mt-3 font-semibold">Responses</h4>
+    <ul class="mt-1 grid gap-2">
+      {
+        op.responses.map((r) => (
+          <li>
+            <span class={`font-mono text-xs font-bold ${r.status.startsWith('2') ? 'text-alive' : 'text-dead'}`}>{r.status}</span>
+            {r.type && <span class="api-type ml-2 font-mono text-xs text-muted" set:html={r.type} />}
+            <span class="ml-2 break-words text-muted [&_p]:inline" set:html={r.description} />
+            <ApiFields fields={r.fields} />
+            {r.example && <pre class="mt-2 max-h-80 overflow-auto rounded-2xl bg-canvas p-3 font-mono text-xs ring-1 ring-line">{r.example}</pre>}
+          </li>
+        ))
+      }
+    </ul>
+  </div>
+</details>

@@ -1,12 +1,14 @@
 import type { APIRoute } from 'astro';
 import { json } from '../../../lib/api';
+import { site } from '../../../config/site';
 
-/** GET /api/v1 — lists the endpoints (see docs/api.md for the full contract). */
+/** GET /api/v1 — lists the main endpoints. The full contract is /openapi.json, readable at /api. */
 export const GET: APIRoute = () =>
   json({
     name: 'CastCasket API',
     version: 1,
-    docs: 'https://github.com/mrpatg/cast-casket/blob/master/docs/api.md',
+    docs: `${site.url}/api`,
+    openapi: `${site.url}/openapi.json`,
     endpoints: {
       search: '/api/v1/search?q={query}&page={page}',
       movie: '/api/v1/movie/{tmdbId}',

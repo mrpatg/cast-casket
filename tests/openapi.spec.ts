@@ -1,0 +1,264 @@
+/**
+ * API docs: /openapi.json must cover every route in src/pages/api/v1, live
+ * responses must match its schemas (unknown fields fail, so new fields get
+ * documented), the owner spec and the Admin section show only to the owner,
+ * and /api renders every endpoint.
+ */
+import { expect, test, type APIRequestContext } from '@playwright/test';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+const MOCK = `http://127.0.0.1:${process.env.MOCK_UPSTREAM_PORT ?? '8799'}`;
+const ORIGIN = { origin: 'http://localhost:8788' };
+const OWNER_EMAIL = 'owner-docs@example.com'; // ADMIN_EMAILS in scripts/test-server.mjs
+const ADMIN = { authorization: 'Bearer test-admin-token' };
+// Its own IP, so the per-IP lookup limit (120 a minute) isn't shared with other spec files.
+test.use({ extraHTTPHeaders: { 'cf-connecting-ip': '203.0.113.41' } });
+
+const unique = () => `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+
+type Schema = Record<string, any>;
+type Doc = { paths: Record<string, Record<string, Schema>>; components: { schemas: Record<string, Schema> }; tags: { name: string }[] };
+
+/* ---------- A small JSON Schema checker (the subset src/lib/openapi.ts uses) ---------- */
+
+function check(doc: Doc, schema: Schema, value: unknown, at: string, errors: string[]): void {
+  if (schema.$ref) return check(doc, doc.components.schemas[schema.$ref.split('/').pop()], value, at, errors);
+  if (schema.oneOf) {
+    const results = (schema.oneOf as Schema[]).map((s) => {
+      const e: string[] = [];
+      check(doc, s, value, at, e);
+      return e;
+    });
+    if (!results.some((e) => e.length === 0)) errors.push(...results.sort((a, b) => a.length - b.length)[0]);
+    return;
+  }
+  if (schema.const !== undefined && value !== schema.const) errors.push(`${at}: expected ${JSON.stringify(schema.const)}, got ${JSON.stringify(value)}`);
+  if (schema.enum && !schema.enum.includes(value)) errors.push(`${at}: ${JSON.stringify(value)} is not one of ${JSON.stringify(schema.enum)}`);
+  if (!schema.type) return;
+  const types: string[] = Array.isArray(schema.type) ? schema.type : [schema.type];
+  const actual = value === null ? 'null' : Array.isArray(value) ? 'array' : Number.isInteger(value) ? 'integer' : typeof value;
+  if (!types.includes(actual) && !(actual === 'integer' && types.includes('number'))) {
+    errors.push(`${at}: expected ${types.join(' | ')}, got ${actual}`);
+    return;
+  }
+  if (actual === 'array' && schema.items) (value as unknown[]).forEach((v, i) => check(doc, schema.items, v, `${at}[${i}]`, errors));
+  if (actual === 'object') {
+    const o = value as Record<string, unknown>;
+    for (const k of schema.required ?? []) if (!(k in o)) errors.push(`${at}.${k}: missing`);
+    for (const [k, v] of Object.entries(o)) {
+      if (schema.properties?.[k]) check(doc, schema.properties[k], v, `${at}.${k}`, errors);
+      else if (schema.additionalProperties) check(doc, schema.additionalProperties, v, `${at}.${k}`, errors);
+      else errors.push(`${at}.${k}: not in the spec`);
+    }
+  }
+}
+
+/** Checks a response against the spec's schema for that path, method and status. */
+async function matches(doc: Doc, path: string, method: string, res: { status(): number; json(): Promise<unknown> }) {
+  const op = doc.paths[path]?.[method];
+  expect(op, `${method.toUpperCase()} ${path} is not in the spec`).toBeTruthy();
+  const status = String(res.status());
+  const schema = op.responses[status]?.content?.['application/json']?.schema;
+  expect(schema, `${method.toUpperCase()} ${path} has no documented ${status} response`).toBeTruthy();
+  const body = await res.json();
+  const errors: string[] = [];
+  check(doc, schema, body, `${method.toUpperCase()} ${path} ${status}`, errors);
+  expect(errors, JSON.stringify(body).slice(0, 400)).toEqual([]);
+  return body as any;
+}
+
+/* ---------- Routes on disk ---------- */
+
+function routeFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((f) => {
+    const p = join(dir, f);
+    return statSync(p).isDirectory() ? routeFiles(p) : p.endsWith('.ts') ? [p] : [];
+  });
+}
+
+function routesOnDisk(): string[] {
+  const root = join(process.cwd(), 'src/pages');
+  return routeFiles(join(root, 'api/v1')).flatMap((file) => {
+    const path = `/${relative(root, file)}`
+      .replace(/\.ts$/, '')
+      .replace(/\/index$/, '')
+      .replace(/\[([^\]]+)\]/g, '{$1}');
+    const methods = [...readFileSync(file, 'utf8').matchAll(/export const (GET|POST|PUT|PATCH|DELETE)\b/g)].map((m) => m[1].toLowerCase());
+    return methods.map((m) => `${m} ${path}`);
+  });
+}
+
+const opsOf = (doc: Doc) => Object.entries(doc.paths).flatMap(([p, item]) => Object.keys(item).map((m) => `${m} ${p}`));
+
+async function signUp(request: APIRequestContext, name: string, email = `${name.toLowerCase()}-${unique()}@example.com`) {
+  const res = await request.post('/api/auth/sign-up/email', { data: { name, email, password: 'correct-horse-9' }, headers: ORIGIN });
+  expect(res.ok(), await res.text()).toBe(true);
+  return { res, email, auth: { authorization: `Bearer ${res.headers()['set-auth-token']}` } };
+}
+
+async function confirmEmail(request: APIRequestContext, email: string) {
+  let link: URL | null = null;
+  await expect
+    .poll(
+      async () => {
+        const sent = (await (await request.get(`${MOCK}/__emails`)).json()) as { to: string[]; text: string }[];
+        const m = sent.filter((e) => e.to.includes(email)).map((e) => /https?:\/\/\S+\/api\/auth\/verify-email\S*/.exec(e.text)?.[0]).find(Boolean);
+        link = m ? new URL(m) : null;
+        return link !== null;
+      },
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+  await request.get(link!.pathname + link!.search, { maxRedirects: 0 });
+}
+
+let ownerAuth: { authorization: string } | null = null;
+async function owner(request: APIRequestContext) {
+  if (ownerAuth) return ownerAuth;
+  const { auth } = await signUp(request, 'Owner', OWNER_EMAIL);
+  await confirmEmail(request, OWNER_EMAIL);
+  return (ownerAuth = auth);
+}
+
+/* ---------- Tests ---------- */
+
+test('openapi: every API route is documented, admin routes only in the owner spec', async ({ request }) => {
+  const res = await request.get('/openapi.json');
+  expect(res.ok()).toBe(true);
+  expect(res.headers()['access-control-allow-origin']).toBe('*');
+  const pub = (await res.json()) as Doc & { openapi: string };
+  expect(pub.openapi).toBe('3.1.0');
+  const full = (await (await request.get('/openapi-admin.json', { headers: ADMIN })).json()) as Doc;
+
+  const onDisk = routesOnDisk();
+  const documented = new Set(opsOf(full));
+  expect(onDisk.filter((r) => !documented.has(r)), 'routes missing from src/lib/openapi.ts').toEqual([]);
+  const disk = new Set(onDisk);
+  expect(opsOf(full).filter((r) => r.includes(' /api/v1') && !disk.has(r)), 'documented routes that no longer exist').toEqual([]);
+
+  const publicOps = opsOf(pub);
+  expect(publicOps.filter((r) => r.includes('/admin/'))).toEqual([]);
+  expect(onDisk.filter((r) => !r.includes('/admin/') && !publicOps.includes(r))).toEqual([]);
+
+  // Every $ref points at a schema, and every operation has a summary and an id.
+  const refs = [...JSON.stringify(full).matchAll(/"#\/components\/schemas\/([^"]+)"/g)].map((m) => m[1]);
+  expect(refs.filter((r) => !full.components.schemas[r])).toEqual([]);
+  for (const [p, item] of Object.entries(full.paths)) for (const [m, op] of Object.entries(item)) expect(op.summary && op.operationId, `${m} ${p}`).toBeTruthy();
+
+  const index = await (await request.get('/api/v1')).json();
+  expect(index.openapi).toMatch(/\/openapi\.json$/);
+  expect(index.docs).toMatch(/\/api$/);
+});
+
+test('openapi: public responses match the schemas', async ({ request }) => {
+  const doc = (await (await request.get('/openapi.json')).json()) as Doc;
+  await matches(doc, '/api/v1', 'get', await request.get('/api/v1'));
+  await matches(doc, '/api/v1/search', 'get', await request.get('/api/v1/search?q=midnight'));
+  await matches(doc, '/api/v1/search', 'get', await request.get('/api/v1/search?q=ada'));
+  await matches(doc, '/api/v1/search', 'get', await request.get('/api/v1/search'));
+  await matches(doc, '/api/v1/movie/{id}', 'get', await request.get('/api/v1/movie/9001'));
+  await matches(doc, '/api/v1/movie/{id}', 'get', await request.get('/api/v1/movie/9001?region=GB'));
+  await matches(doc, '/api/v1/movie/{id}', 'get', await request.get('/api/v1/movie/123456'));
+  await matches(doc, '/api/v1/tv/{id}', 'get', await request.get('/api/v1/tv/9100'));
+  await matches(doc, '/api/v1/tv/{id}/season/{season}', 'get', await request.get('/api/v1/tv/9100/season/1'));
+  await matches(doc, '/api/v1/tv/{id}/season/{season}/episode/{episode}', 'get', await request.get('/api/v1/tv/9100/season/1/episode/2'));
+  await matches(doc, '/api/v1/people/search', 'get', await request.get('/api/v1/people/search?q=ada'));
+  await matches(doc, '/api/v1/person/{id}', 'get', await request.get('/api/v1/person/1'));
+  for (const name of ['recent-losses', 'recent-deaths', 'most-gone', 'last-one-standing', 'still-here', 'nope']) {
+    await matches(doc, '/api/v1/lists/{name}', 'get', await request.get(`/api/v1/lists/${name}`));
+  }
+  await matches(doc, '/api/v1/changelog', 'get', await request.get('/api/v1/changelog'));
+  await matches(doc, '/api/v1/status', 'get', await request.get('/api/v1/status'));
+  await matches(doc, '/health', 'get', await request.get('/health'));
+  await matches(doc, '/api/v1/alerts/unsubscribe', 'post', await request.post('/api/v1/alerts/unsubscribe?token=nope'));
+});
+
+test('openapi: account responses match the schemas (bearer token, like the app)', async ({ request }) => {
+  const doc = (await (await request.get('/openapi.json')).json()) as Doc;
+  await matches(doc, '/api/v1/me', 'get', await request.get('/api/v1/me'));
+  const { res, email, auth } = await signUp(request, 'Specs');
+  await matches(doc, '/api/auth/sign-up/email', 'post', res);
+  const signIn = await request.post('/api/auth/sign-in/email', { data: { email, password: 'correct-horse-9' }, headers: ORIGIN });
+  await matches(doc, '/api/auth/sign-in/email', 'post', signIn);
+  expect(signIn.headers()['set-auth-token']).toBeTruthy();
+  await matches(doc, '/api/auth/get-session', 'get', await request.get('/api/auth/get-session', { headers: auth }));
+
+  await matches(doc, '/api/v1/me/favorites', 'post', await request.post('/api/v1/me/favorites', { headers: auth, data: { kind: 'person', id: 1 } }));
+  await matches(doc, '/api/v1/me/favorites', 'post', await request.post('/api/v1/me/favorites', { headers: auth, data: { kind: 'movie', id: 9001 } }));
+  await matches(doc, '/api/v1/me/favorites', 'get', await request.get('/api/v1/me/favorites', { headers: auth }));
+  await matches(doc, '/api/v1/me/favorites/{kind}/{id}', 'delete', await request.delete('/api/v1/me/favorites/movie/9001', { headers: auth }));
+
+  const list = await matches(doc, '/api/v1/me/picks', 'post', await request.post('/api/v1/me/picks', { headers: auth, data: { name: 'Spec crew', note: 'For the docs' } }));
+  await matches(doc, '/api/v1/me/picks/{id}/people', 'post', await request.post(`/api/v1/me/picks/${list.id}/people`, { headers: auth, data: { personId: 1, note: 'Lead' } }));
+  await matches(doc, '/api/v1/me/picks/{id}/people', 'post', await request.post(`/api/v1/me/picks/${list.id}/people`, { headers: auth, data: { personId: 3 } }));
+  await matches(doc, '/api/v1/me/picks/{id}', 'patch', await request.patch(`/api/v1/me/picks/${list.id}`, { headers: auth, data: { order: [3, 1] } }));
+  await matches(doc, '/api/v1/me/picks/{id}/people/{personId}', 'delete', await request.delete(`/api/v1/me/picks/${list.id}/people/3`, { headers: auth }));
+  await matches(doc, '/api/v1/me/picks', 'get', await request.get('/api/v1/me/picks', { headers: auth }));
+  await matches(doc, '/api/v1/picks/{id}', 'get', await request.get(`/api/v1/picks/${list.id}`));
+
+  const other = await signUp(request, 'Follower');
+  await matches(doc, '/api/v1/me/followed-picks', 'post', await request.post('/api/v1/me/followed-picks', { headers: other.auth, data: { id: list.id } }));
+  await matches(doc, '/api/v1/me/followed-picks', 'get', await request.get('/api/v1/me/followed-picks', { headers: other.auth }));
+  await matches(doc, '/api/v1/me', 'get', await request.get('/api/v1/me', { headers: other.auth }));
+  await matches(doc, '/api/v1/me/followed-picks/{id}', 'delete', await request.delete(`/api/v1/me/followed-picks/${list.id}`, { headers: other.auth }));
+
+  await matches(doc, '/api/v1/me/profile', 'get', await request.get('/api/v1/me/profile', { headers: auth }));
+  const handle = `specs-${unique().slice(-8)}`;
+  await matches(doc, '/api/v1/me/profile', 'put', await request.put('/api/v1/me/profile', { headers: auth, data: { public: true, handle, bio: 'Docs' } }));
+  await matches(doc, '/api/v1/users/{handle}', 'get', await request.get(`/api/v1/users/${handle}`));
+  await matches(doc, '/api/v1/users/{handle}', 'get', await request.get('/api/v1/users/no-such-person-here'));
+  await matches(doc, '/api/v1/me/stats', 'get', await request.get('/api/v1/me/stats', { headers: auth }));
+  await matches(doc, '/api/v1/me/alerts', 'get', await request.get('/api/v1/me/alerts', { headers: auth }));
+  await matches(doc, '/api/v1/me/alerts', 'put', await request.put('/api/v1/me/alerts', { headers: auth, data: { deathAlerts: true } }));
+  await matches(doc, '/api/v1/me/picks/{id}', 'delete', await request.delete(`/api/v1/me/picks/${list.id}`, { headers: auth }));
+});
+
+test('openapi: owner spec and admin responses only for the owner', async ({ request }) => {
+  expect((await request.get('/openapi-admin.json')).status()).toBe(404);
+  expect((await request.get('/openapi-admin.json', { headers: { authorization: 'Bearer wrong' } })).status()).toBe(404);
+  const stranger = await signUp(request, 'Stranger');
+  expect((await request.get('/openapi-admin.json', { headers: stranger.auth })).status()).toBe(404);
+
+  const viaToken = await request.get('/openapi-admin.json', { headers: ADMIN });
+  expect(viaToken.status()).toBe(200);
+  expect(viaToken.headers()['cache-control']).toContain('no-store');
+  expect((await request.get('/openapi-admin.json', { headers: await owner(request) })).status()).toBe(200);
+
+  const doc = (await viaToken.json()) as Doc;
+  await matches(doc, '/api/v1/admin/usage', 'get', await request.get('/api/v1/admin/usage', { headers: ADMIN }));
+  await matches(doc, '/api/v1/admin/users', 'get', await request.get('/api/v1/admin/users', { headers: ADMIN }));
+  await matches(doc, '/api/v1/admin/users', 'get', await request.get('/api/v1/admin/users'));
+});
+
+test('/api page: renders every endpoint from the spec, links it, Admin only for the owner', async ({ page, request }) => {
+  const doc = (await (await request.get('/openapi.json')).json()) as Doc;
+  const res = await page.goto('/api');
+  expect(res?.status()).toBe(200);
+  expect(res?.headers()['cache-control']).toContain('public');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('CastCasket API');
+  await expect(page.locator('[data-openapi-link]')).toHaveAttribute('href', '/openapi.json');
+  await expect(page.locator('[data-op]')).toHaveCount(opsOf(doc).length);
+  await expect(page.locator('[data-admin-docs]')).toHaveCount(0);
+  await expect(page.locator('footer a[href="/api"]')).toBeVisible();
+
+  const op = page.locator('[data-op="GET /api/v1/movie/{id}"]');
+  await op.locator('summary').click();
+  await expect(op).toContainText('region');
+  await op.getByRole('link', { name: 'TitlePage' }).first().click();
+  await expect(page).toHaveURL(/#schema-TitlePage$/);
+  await expect(page.locator('#schema-TitlePage')).toContainText('lastSurvivor');
+
+  // Signed in but not the owner: no Admin section.
+  await page.setExtraHTTPHeaders((await signUp(request, 'Peek')).auth);
+  await page.goto('/api');
+  await expect(page.locator('[data-admin-docs]')).toHaveCount(0);
+
+  // The owner (ADMIN_EMAILS, confirmed email) sees it.
+  await page.setExtraHTTPHeaders(await owner(request));
+  const mine = await page.goto('/api');
+  expect(mine?.headers()['cache-control']).toContain('no-store');
+  await expect(page.locator('[data-admin-docs]')).toBeVisible();
+  await expect(page.locator('[data-admin-docs] [data-op="GET /api/v1/admin/usage"]')).toBeVisible();
+  await expect(page.locator('[data-admin-docs] a[href="/openapi-admin.json"]')).toBeVisible();
+});
