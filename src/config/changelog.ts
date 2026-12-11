@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-11',
+    pr: 23,
+    title: 'API docs',
+    changes: [
+      'A new API page lists every endpoint with its parameters, responses and examples.',
+      'The same documentation is available as a standard OpenAPI file at /openapi.json, for building apps on top of CastCasket.',
+    ],
+  },
+  {
+    date: '2026-12-11',
     pr: 22,
     title: 'Easier to see who has died',
     changes: [
