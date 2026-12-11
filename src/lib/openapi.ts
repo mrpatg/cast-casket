@@ -1,0 +1,805 @@
+/**
+ * The API contract as OpenAPI 3.1: the machine-readable twin of docs/api.md.
+ * Served at /openapi.json (public) and /openapi-admin.json (owner only), and
+ * rendered as the /api docs page. Hand-written on purpose (no generator, no
+ * dependency): keep it in step with the routes and the shapes in
+ * src/lib/titles.ts and friends. tests/openapi.spec.ts fails when a route in
+ * src/pages/api/v1 is missing here, and checks live responses against these
+ * schemas (unknown fields fail too), so drift shows up in CI.
+ */
+import { site } from '../config/site';
+import { LISTS } from './lists';
+
+type Schema = Record<string, unknown>;
+
+/* ---------- Schema helpers ---------- */
+
+const ref = (name: string): Schema => ({ $ref: `#/components/schemas/${name}` });
+const str = (description?: string, extra: Schema = {}): Schema => ({ type: 'string', ...(description ? { description } : {}), ...extra });
+const int = (description?: string, extra: Schema = {}): Schema => ({ type: 'integer', ...(description ? { description } : {}), ...extra });
+const num = (description?: string): Schema => ({ type: 'number', ...(description ? { description } : {}) });
+const bool = (description?: string): Schema => ({ type: 'boolean', ...(description ? { description } : {}) });
+const arr = (items: Schema, description?: string): Schema => ({ type: 'array', items, ...(description ? { description } : {}) });
+const oneOf = (values: string[], description?: string): Schema => ({ type: 'string', enum: values, ...(description ? { description } : {}) });
+const map = (values: Schema, description?: string): Schema => ({ type: 'object', additionalProperties: values, ...(description ? { description } : {}) });
+
+/** Allows null: widens `type`, or wraps a $ref in oneOf. */
+function nullable(s: Schema, description?: string): Schema {
+  const d = description ?? (s.description as string | undefined);
+  if (s.$ref) return { oneOf: [s, { type: 'null' }], ...(d ? { description: d } : {}) };
+  const out: Schema = { ...s, type: [s.type, 'null'] };
+  if (Array.isArray(s.enum)) out.enum = [...s.enum, null];
+  if (d) out.description = d;
+  return out;
+}
+
+/** An object; every property is required unless listed in `optional`. */
+function obj(properties: Record<string, Schema>, opts: { optional?: string[]; description?: string } = {}): Schema {
+  const optional = new Set(opts.optional ?? []);
+  return {
+    type: 'object',
+    ...(opts.description ? { description: opts.description } : {}),
+    properties,
+    required: Object.keys(properties).filter((k) => !optional.has(k)),
+  };
+}
+
+const date = (description?: string) => str(description, { format: 'date' });
+const dateTime = (description?: string) => str(description, { format: 'date-time' });
+const url = (description?: string) => str(description, { format: 'uri' });
+const tmdbId = (description = 'TMDB id.') => int(description, { minimum: 1 });
+const precision = (what: string) => nullable(oneOf(['day', 'month', 'year']), `How exact the ${what} date is. A year-only date is sent as YYYY-01-01.`);
+const tone = oneOf(['alive', 'dead', 'mixed', 'unknown'], 'Tone for coloring.');
+const json = (schema: Schema, example?: unknown) => ({ 'application/json': { schema, ...(example !== undefined ? { example } : {}) } });
+const ok = (schema: Schema, description = 'OK', example?: unknown) => ({ description, content: json(schema, example) });
+const err = (description: string) => ({ description, content: json(ref('Error')) });
+
+/* ---------- Shared parameters and errors ---------- */
+
+const pathParam = (name: string, description: string, schema: Schema = { type: 'integer', minimum: 1 }) => ({ name, in: 'path', required: true, description, schema });
+const query = (name: string, description: string, schema: Schema, required = false) => ({ name, in: 'query', required, description, schema });
+const region = query('region', 'Two-letter country code for `watch` (where to watch). Default US.', { type: 'string', pattern: '^[A-Za-z]{2}$', default: 'US', example: 'GB' });
+
+const lookupErrors = {
+  '404': err('Not found (unknown id, or TMDB has no such title).'),
+  '429': err('Too many lookups: 120 a minute per IP.'),
+  '502': err('TMDB could not be reached.'),
+  '503': err('The TMDB key is missing or rejected.'),
+};
+const meErrors = {
+  '401': err('Sign in first (no or expired session).'),
+  '503': err('Accounts are switched off on this server.'),
+};
+const changeErrors = {
+  ...meErrors,
+  '400': err('Bad input (the message says what to fix), or the body is not valid JSON.'),
+  '415': err('Changes must send `content-type: application/json`.'),
+};
+const signedIn = [{ bearerAuth: [] }, { cookieAuth: [] }];
+const optionalSession = [{}, { bearerAuth: [] }, { cookieAuth: [] }];
+const body = (schema: Schema, example?: unknown) => ({ required: true, content: json(schema, example) });
+
+/* ---------- Schemas ---------- */
+
+const photo = nullable(
+  obj({ small: url('185px wide.'), large: url('632px tall.'), source: oneOf(['tmdb', 'wikimedia']) }),
+  'Best photo: TMDB profile, else Wikimedia Commons. Null when there is none.',
+);
+const life = {
+  status: ref('LifeStatus'),
+  born: nullable(date()),
+  died: nullable(date()),
+  age: nullable(int('Age today, or age at death.')),
+  ageApproximate: bool('True when a date is only known to the month or year, so the age may be off by one.'),
+  bornPrecision: precision('birth'),
+  diedPrecision: precision('death'),
+};
+const statsLite = obj({ total: int(), alive: int(), dead: int(), unknown: int(), percentDead: nullable(int()), tone });
+const pickListSummary = { id: str('List id (used in /picks/{id}).'), name: str(), count: int('People on the list.'), path: str('e.g. /picks/abc123'), updatedAt: dateTime() };
+
+const schemas: Record<string, Schema> = {
+  Error: obj({ error: str('What went wrong, in plain words.') }, { description: 'Every error has this shape, with a fitting HTTP status.' }),
+  LifeStatus: oneOf(['alive', 'dead', 'unknown'], 'dead: a death date is on record. alive: a birth date, no death date, age 105 or under. unknown: anything else.'),
+  Links: obj({ tmdb: nullable(url()), imdb: nullable(url()), wikipedia: nullable(url()), wikidata: nullable(url()) }),
+  CastStats: obj(
+    {
+      total: int(),
+      alive: int(),
+      dead: int(),
+      unknown: int(),
+      percentDead: nullable(int('Share of those with a known status who have died, 0–100. Unknowns are left out; null when nobody is known.')),
+      verdict: str('One-line verdict, e.g. "Mostly alive".'),
+      tone,
+    },
+    { description: 'Alive/dead counts for a cast or a list of people.' },
+  ),
+  CastMember: obj({
+    id: tmdbId('TMDB person id.'),
+    name: str(),
+    character: str(),
+    episodeCount: nullable(int('TV: episodes they appear in (whole show or this season).')),
+    order: int('Billing position, 0 first.'),
+    guest: bool('Episode pages: true for guest stars.'),
+    ...life,
+    photo,
+    links: ref('Links'),
+  }),
+  LastSurvivor: obj(
+    { id: tmdbId(), name: str(), character: str(), age: nullable(int()), scope: oneOf(['cast', 'main'], 'cast: the whole cast on record. main: the top-billed 10.') },
+    { description: 'The one cast member still alive when at least two others have died.' },
+  ),
+  Accent: obj({ light: str('CSS color readable on light backgrounds.'), dark: str('CSS color readable on dark backgrounds.'), hue: num('0–360.') }, { description: 'Accent colors taken from the poster or photo.' }),
+  InterestPoint: obj({ day: date(), views: int(), followers: int('Total as of that day.'), picks: int('Total as of that day.') }),
+  Community: obj({
+    followers: int('People following it (favorites).'),
+    picks: int('People only: pick lists that include them.'),
+    titleFollowers: int('People only: follows of the movies and shows in their top credits.'),
+    views30d: int('Views in the last 30 days (website and API, bots left out).'),
+    history: arr(ref('InterestPoint'), 'People only: one entry per day with activity in the last year, oldest first.'),
+  }),
+  WatchProvider: obj({ id: int(), name: str(), logo: nullable(url('Square logo (TMDB w92).')) }),
+  WatchInfo: obj(
+    {
+      region: str('Two-letter country code.'),
+      link: url('TMDB\'s "where to watch" page for this country.'),
+      stream: arr(ref('WatchProvider'), 'Subscription, free and free with ads (up to 8).'),
+      rent: arr(ref('WatchProvider'), 'Up to 8. A service that rents and sells is listed only here.'),
+      buy: arr(ref('WatchProvider'), 'Up to 8.'),
+      attribution: { type: 'string', const: 'JustWatch', description: 'Show this credit wherever you show the providers (required).' },
+    },
+    { description: 'Where to watch, JustWatch data via TMDB.' },
+  ),
+  TitlePage: obj(
+    {
+      kind: oneOf(['movie', 'tv', 'season', 'episode']),
+      id: tmdbId('TMDB id of the movie or show.'),
+      title: str(),
+      subtitle: nullable(str('Season or episode name, e.g. "Season 3" or "S3 E5 · The One With…".')),
+      path: str('Site path, e.g. /tv/1668-friends/season/3.'),
+      show: nullable(obj({ id: tmdbId(), title: str(), path: str() }), 'Seasons and episodes: the show they belong to.'),
+      seasonNumber: nullable(int()),
+      episodeNumber: nullable(int()),
+      overview: str(),
+      poster: nullable(url()),
+      backdrop: nullable(url('Header image, 780px wide (episodes: the still).')),
+      backdropLarge: nullable(url('The same image at 1280px (link preview image).')),
+      genres: arr(str()),
+      released: nullable(date('Movies: release date. Episodes: air date.')),
+      years: nullable(obj({ start: nullable(int()), end: nullable(int('Null while still running.')), running: bool() }), 'TV: first and last year aired.'),
+      status: nullable(str('TMDB status, e.g. "Ended".')),
+      runtimeMinutes: nullable(int()),
+      episodeCount: nullable(int()),
+      seasonCount: nullable(int()),
+      summary: str('Human summary line, e.g. "Ran 1994–2004 · 236 episodes · 10 seasons".'),
+      links: ref('Links'),
+      stats: ref('CastStats'),
+      mainCastStats: nullable(ref('CastStats'), 'Stats for the top-billed 10, when the cast is longer than that.'),
+      latestDeath: nullable(obj({ id: tmdbId(), name: str(), died: date(), age: nullable(int()) }), 'Most recent death in the cast.'),
+      lastSurvivor: nullable(ref('LastSurvivor')),
+      cast: arr(ref('CastMember'), 'Episode pages add guest stars (guest: true). Whole series are capped at the top 150 by episodes.'),
+      castTotal: int('Cast size before any cap.'),
+      seasons: arr(obj({ number: int('0 is Specials.'), name: str(), episodeCount: int(), airDate: nullable(date()), poster: nullable(url()), path: str() }), 'TV shows only; empty otherwise.'),
+      episodes: arr(obj({ number: int(), name: str(), airDate: nullable(date()), still: nullable(url()), path: str() }), 'Seasons only; empty otherwise.'),
+      warnings: arr(str(), 'Explains gaps, e.g. Wikidata down or lesser-billed cast not checked yet (they fill in on later requests).'),
+      checkedAt: dateTime('When the cast status was checked.'),
+      accent: nullable(ref('Accent')),
+      community: ref('Community'),
+      watch: nullable(ref('WatchInfo'), 'Where to watch in ?region= (default US). Null when nothing is listed there. Seasons and episodes use the show\'s.'),
+    },
+    { optional: ['accent', 'community', 'watch'], description: 'A movie, show, season or episode with its cast. The core of the API (src/lib/titles.ts).' },
+  ),
+  SearchResult: obj({ kind: oneOf(['movie', 'tv']), id: tmdbId(), title: str(), year: nullable(int()), overview: str(), poster: nullable(url()), path: str() }),
+  PersonResult: obj({ id: tmdbId(), name: str(), photo: nullable(url()), knownFor: arr(str(), 'Titles they are known for.'), path: str() }),
+  SearchPage: obj({
+    query: str(),
+    page: int(),
+    totalPages: int(),
+    totalResults: int(),
+    results: arr(ref('SearchResult'), 'Movies and TV shows.'),
+    people: arr(ref('PersonResult'), 'People on the same TMDB results page.'),
+  }),
+  PersonCredit: obj({ kind: oneOf(['movie', 'tv']), id: tmdbId(), title: str(), year: nullable(int()), character: str(), poster: nullable(url()), path: str(), date: nullable(date('Release or first-air date.')) }),
+  PersonPage: obj({
+    id: tmdbId(),
+    name: str(),
+    path: str(),
+    ...life,
+    photo,
+    biography: str(),
+    links: ref('Links'),
+    knownFor: arr(ref('PersonCredit'), 'Top 24 credits.'),
+    photos: arr(obj({ small: url(), large: url() }), 'Up to 4, the main one first.'),
+    recentCredits: arr(ref('PersonCredit'), 'Released in the last year or coming up, newest last.'),
+    community: ref('Community'),
+    accent: nullable(ref('Accent')),
+    warnings: arr(str()),
+  }),
+  ListTitle: obj({
+    kind: oneOf(['movie', 'tv']),
+    id: tmdbId(),
+    title: str(),
+    path: str(),
+    year: nullable(int()),
+    endYear: nullable(int()),
+    poster: nullable(url()),
+    castTotal: int(),
+    alive: int(),
+    dead: int(),
+    unknown: int(),
+    percentDead: nullable(int()),
+    latestDeath: nullable(obj({ id: tmdbId(), name: str(), died: date() })),
+    lastSurvivor: nullable(obj({ id: tmdbId(), name: str() }), 'The only one alive when at least two have died.'),
+    checkedAt: dateTime(),
+  }),
+  ListDeath: obj({
+    id: tmdbId(),
+    name: str(),
+    died: date(),
+    diedPrecision: precision('death'),
+    age: nullable(int()),
+    photo: nullable(url()),
+    wikipedia: nullable(url()),
+    titles: arr(obj({ title: str(), path: str(), character: nullable(str()) }), 'Up to 4 saved titles, biggest cast first.'),
+    latest: nullable(obj({ title: str(), path: str(), character: nullable(str()), kind: oneOf(['movie', 'tv']), year: nullable(int()) }), 'Most recent saved title.'),
+    credits: obj({ movies: int(), shows: int() }, { description: 'Saved movies and shows they were in.' }),
+  }),
+  List: obj(
+    {
+      name: oneOf(Object.keys(LISTS)),
+      heading: str(),
+      short: str(),
+      description: str(),
+      items: arr({ oneOf: [ref('ListTitle'), ref('ListDeath')] }, 'ListDeath for recent-deaths, ListTitle for every other list.'),
+    },
+    { description: 'A list built from saved titles (D1 only, never a live TMDB call).' },
+  ),
+  Changelog: obj({
+    build: obj({ version: str('Short commit of the running build.'), built: nullable(dateTime()) }),
+    items: arr(obj({ date: date('Day merged (UTC).'), pr: nullable(int()), title: str(), changes: arr(str()), url: nullable(url('The pull request.')) }), 'Newest first.'),
+  }),
+  SiteStatus: obj({
+    status: oneOf(['ok', 'degraded', 'down']),
+    checkedAt: dateTime(),
+    version: str('Short commit.'),
+    services: arr(obj({ name: str(), ok: bool(), detail: str() })),
+    lastCronRun: nullable(
+      obj(
+        {
+          at: dateTime(),
+          ms: int(),
+          added: arr(str()),
+          refreshed: arr(str()),
+          alerts: obj({ checked: int(), newlyDead: int(), emailed: int() }),
+          purged: int('Expired cache rows deleted; only on the daily 00:00 UTC run.'),
+        },
+        { optional: ['purged'] },
+      ),
+    ),
+    counts: nullable(obj({ titles: int(), deaths: int() })),
+  }),
+  ApiIndex: obj({ name: str(), version: int(), docs: url(), openapi: url(), endpoints: map(str()), attribution: str() }),
+  Health: obj({
+    status: oneOf(['ok', 'error']),
+    db: oneOf(['ok', 'unreachable']),
+    migrated: bool(),
+    tmdb: str('"configured" or "missing TMDB_API_KEY".'),
+    version: str(),
+    branch: str(),
+    built: str(),
+  }),
+
+  /* Accounts */
+  AuthUser: obj(
+    { id: str(), name: str(), email: str(undefined, { format: 'email' }), emailVerified: bool(), image: nullable(str()), createdAt: dateTime(), updatedAt: dateTime() },
+    { description: 'Better Auth user.' },
+  ),
+  AuthResult: obj(
+    { token: str('Session token; also in the set-auth-token header. Send it as Authorization: Bearer <token>.'), user: ref('AuthUser'), redirect: bool(), url: nullable(str()) },
+    { optional: ['redirect', 'url'] },
+  ),
+  Me: obj({
+    user: obj({ id: str(), name: str(), email: str(undefined, { format: 'email' }), emailVerified: bool() }),
+    favorites: arr(obj({ kind: ref('FavoriteKind'), id: tmdbId() }), 'Just kind and id, for marking buttons.'),
+    picks: arr(ref('PickListSummary')),
+    followedPicks: arr(ref('FollowedPickList')),
+  }),
+  FavoriteKind: oneOf(['movie', 'tv', 'person']),
+  Favorite: obj(
+    {
+      kind: ref('FavoriteKind'),
+      id: tmdbId(),
+      name: str('From TMDB, never from the client.'),
+      image: nullable(url()),
+      path: str(),
+      addedAt: dateTime(),
+      status: ref('LifeStatus'),
+      born: nullable(date()),
+      died: nullable(date()),
+      age: nullable(int()),
+    },
+    { optional: ['status', 'born', 'died', 'age'], description: 'A followed movie, show or person. People also get status, born, died and age.' },
+  ),
+  PickListSummary: obj(pickListSummary),
+  FollowedPickList: obj({ ...pickListSummary, owner: obj({ name: str() }) }),
+  PickPerson: obj({ id: tmdbId(), name: str(), note: nullable(str('What they were picked for, e.g. "Sam Malone in Cheers".')), position: int(), ...life, photo, links: ref('Links'), path: str() }),
+  PickList: obj({
+    id: str(),
+    name: str(),
+    note: nullable(str()),
+    owner: obj({ name: str() }),
+    mine: bool('True for the signed-in owner.'),
+    path: str(),
+    shareUrl: url(),
+    createdAt: dateTime(),
+    updatedAt: dateTime(),
+    maxPeople: int('20.'),
+    followers: int('People following the list.'),
+    following: bool('True when the signed-in viewer follows it (always false for the owner).'),
+    people: arr(ref('PickPerson')),
+    stats: ref('CastStats'),
+    headline: str('e.g. "14 of 20 still alive".'),
+    warnings: arr(str()),
+  }),
+  ProfileSettings: obj({ public: bool('Private by default.'), handle: str('3–30 lowercase letters, numbers and single hyphens.'), bio: nullable(str('Up to 160 characters.')), path: str('/u/{handle}'), shareUrl: url() }),
+  Score: obj({ percentDead: nullable(int()), alive: int(), dead: int(), label: str('A one-liner, e.g. "Classic taste".'), tone }),
+  PublicProfile: obj({
+    handle: str(),
+    name: str(),
+    avatar: nullable(url('Google photo.')),
+    bio: nullable(str()),
+    public: bool(),
+    mine: bool('True when the viewer owns it.'),
+    path: str(),
+    shareUrl: url(),
+    joinedAt: dateTime(),
+    headline: str('e.g. "Most of Pat\'s favorite actors are dead".'),
+    headlineTone: tone,
+    score: ref('Score'),
+    facts: arr(obj({ text: str(), tone })),
+    people: obj({ stats: ref('CastStats'), items: arr(ref('Favorite')) }),
+    titles: obj({
+      stats: ref('CastStats'),
+      items: arr(obj({ kind: oneOf(['movie', 'tv']), id: tmdbId(), name: str(), path: str(), poster: nullable(url()), year: nullable(int()), stats: nullable(statsLite, 'Null until the cast has been checked.'), lastSurvivor: nullable(obj({ id: tmdbId(), name: str() })) })),
+    }),
+    picks: arr(obj({ id: str(), name: str(), path: str(), count: int(), stats: ref('CastStats') }), 'The 12 most recently changed.'),
+  }),
+  TallyCounts: obj({ alive: int(), dead: int(), unknown: int() }),
+  MyTally: obj({
+    alive: int('Everyone counted below.'),
+    dead: int(),
+    percentDead: nullable(int()),
+    label: str(),
+    tone,
+    people: obj({ count: int(), alive: int(), dead: int(), unknown: int() }, { description: 'People you follow.' }),
+    titles: obj({ count: int(), checked: int('How many of count have been counted so far.'), alive: int(), dead: int(), unknown: int() }, { description: 'Casts of the movies and shows you follow.' }),
+    picks: obj({ lists: int(), alive: int(), dead: int() }),
+    byTitle: map(obj({ alive: int(), dead: int(), unknown: int(), percentDead: nullable(int()) }), 'Keyed "movie:603" / "tv:1668", for titles counted so far.'),
+    checkedAt: dateTime(),
+  }),
+  AlertPrefs: obj({ deathAlerts: bool(), emailVerified: bool(), emailEnabled: bool('False when the server has no email sender.') }),
+};
+
+/* ---------- Paths ---------- */
+
+const V1 = '/api/v1';
+const titleExample = {
+  kind: 'movie', id: 238, title: 'The Godfather', path: '/movie/238-the-godfather', released: '1972-03-14',
+  summary: 'Released in 1972 · 175 min · 58 cast members',
+  stats: { total: 58, alive: 9, dead: 45, unknown: 4, percentDead: 83, verdict: 'Mostly gone', tone: 'dead' },
+  cast: [{ id: 3084, name: 'Marlon Brando', character: 'Don Vito Corleone', status: 'dead', born: '1924-04-03', died: '2004-07-01', age: 80 }],
+  '…': 'trimmed; numbers are illustrative',
+};
+
+const paths: Record<string, Record<string, Schema>> = {
+  [V1]: { get: { tags: ['Site'], summary: 'List the main endpoints', operationId: 'apiIndex', responses: { '200': ok(ref('ApiIndex')) } } },
+  [`${V1}/search`]: {
+    get: {
+      tags: ['Titles'], summary: 'Search movies, shows and people', operationId: 'search',
+      parameters: [query('q', 'Search words (up to 100 characters).', { type: 'string' }, true), query('page', 'TMDB results page.', { type: 'integer', minimum: 1, maximum: 500, default: 1 })],
+      responses: { '200': ok(ref('SearchPage')), '400': err('No ?q='), ...lookupErrors },
+    },
+  },
+  [`${V1}/movie/{id}`]: {
+    get: {
+      tags: ['Titles'], summary: 'A movie and its cast', operationId: 'getMovie',
+      parameters: [pathParam('id', 'TMDB movie id. A slug after it is fine (603-the-matrix).'), region],
+      responses: { '200': ok(ref('TitlePage'), 'TitlePage with kind "movie".', titleExample), ...lookupErrors },
+    },
+  },
+  [`${V1}/tv/{id}`]: {
+    get: {
+      tags: ['Titles'], summary: 'A TV show, its whole-series cast and seasons', operationId: 'getShow',
+      parameters: [pathParam('id', 'TMDB show id.'), region],
+      responses: { '200': ok(ref('TitlePage'), 'TitlePage with kind "tv": cast is the top 150 by episodes, plus seasons.'), ...lookupErrors },
+    },
+  },
+  [`${V1}/tv/{id}/season/{season}`]: {
+    get: {
+      tags: ['Titles'], summary: 'One season: its cast and episodes', operationId: 'getSeason',
+      parameters: [pathParam('id', 'TMDB show id.'), pathParam('season', 'Season number; 0 is Specials.', { type: 'integer', minimum: 0 }), region],
+      responses: { '200': ok(ref('TitlePage'), 'TitlePage with kind "season", with episodes.'), ...lookupErrors },
+    },
+  },
+  [`${V1}/tv/{id}/season/{season}/episode/{episode}`]: {
+    get: {
+      tags: ['Titles'], summary: 'One episode: cast and guest stars', operationId: 'getEpisode',
+      parameters: [pathParam('id', 'TMDB show id.'), pathParam('season', 'Season number; 0 is Specials.', { type: 'integer', minimum: 0 }), pathParam('episode', 'Episode number.'), region],
+      responses: { '200': ok(ref('TitlePage'), 'TitlePage with kind "episode"; guest stars have guest: true.'), ...lookupErrors },
+    },
+  },
+  [`${V1}/people/search`]: {
+    get: {
+      tags: ['People'], summary: 'Search people', operationId: 'searchPeople',
+      parameters: [query('q', 'Name to search for.', { type: 'string' }, true)],
+      responses: { '200': ok(obj({ query: str(), results: arr(ref('PersonResult'), 'Up to 20.') })), '400': err('No ?q='), ...lookupErrors },
+    },
+  },
+  [`${V1}/person/{id}`]: {
+    get: {
+      tags: ['People'], summary: 'A person: alive or dead, dates, photos and credits', operationId: 'getPerson',
+      parameters: [pathParam('id', 'TMDB person id.')],
+      responses: { '200': ok(ref('PersonPage')), ...lookupErrors },
+    },
+  },
+  [`${V1}/lists/{name}`]: {
+    get: {
+      tags: ['Lists'], summary: 'A list of titles or deaths', operationId: 'getList',
+      description: Object.entries(LISTS).map(([k, v]) => `- \`${k}\`: ${v.description}`).join('\n'),
+      parameters: [pathParam('name', 'Which list.', oneOf(Object.keys(LISTS))), query('limit', 'How many items.', { type: 'integer', minimum: 1, maximum: 100, default: 30 })],
+      responses: { '200': ok(ref('List')), '404': err('Unknown list.'), '429': lookupErrors['429'] },
+    },
+  },
+  [`${V1}/changelog`]: { get: { tags: ['Site'], summary: 'The running build and every change, newest first', operationId: 'getChangelog', responses: { '200': ok(ref('Changelog')) } } },
+  [`${V1}/status`]: { get: { tags: ['Site'], summary: 'Service status, last background run and counts', operationId: 'getStatus', responses: { '200': ok(ref('SiteStatus')) } } },
+  '/health': {
+    get: {
+      tags: ['Site'], summary: 'Health check: Worker, database and build', operationId: 'health',
+      responses: { '200': ok(ref('Health')), '503': { description: 'Database unreachable or not migrated.', content: json(ref('Health')) } },
+    },
+  },
+  '/og/{kind}/{file}': {
+    get: {
+      tags: ['Images'], summary: 'Share image (1200×630 PNG)', operationId: 'shareImage',
+      description: 'Cards for share sheets and link previews: `/og/movie/{id}.png`, `/og/tv/{id}.png`, `/og/person/{id}.png`, `/og/picks/{id}.png`, `/og/profile/{handle}.png` (public profiles only) and `/og/site/default.png`. Cached a day (profiles an hour).',
+      parameters: [pathParam('kind', 'What the card is for.', oneOf(['movie', 'tv', 'person', 'picks', 'profile', 'site'])), pathParam('file', '`{id}.png`, `{handle}.png` or `default.png`.', { type: 'string', example: '603.png' })],
+      responses: { '200': { description: 'PNG image.', content: { 'image/png': { schema: { type: 'string', format: 'binary' } } } }, '404': { description: 'No such thing.' } },
+    },
+  },
+
+  /* Accounts: Better Auth */
+  '/api/auth/sign-up/email': {
+    post: {
+      tags: ['Auth'], summary: 'Create an account', operationId: 'signUp',
+      description: 'Sends the welcome email, which is also the email confirmation. Read the `set-auth-token` response header (or `token`) and send `Authorization: Bearer <token>` from then on. Sessions last 60 days.',
+      requestBody: body(obj({ name: str(), email: str(undefined, { format: 'email' }), password: str('At least 8 characters.', { minLength: 8 }) })),
+      responses: { '200': { ...ok(ref('AuthResult')), headers: { 'set-auth-token': { description: 'The bearer token.', schema: { type: 'string' } } } }, '422': err('Email already in use, or bad input.'), '429': err('Too many attempts.') },
+    },
+  },
+  '/api/auth/sign-in/email': {
+    post: {
+      tags: ['Auth'], summary: 'Sign in with email and password', operationId: 'signIn',
+      requestBody: body(obj({ email: str(undefined, { format: 'email' }), password: str() })),
+      responses: { '200': { ...ok(ref('AuthResult')), headers: { 'set-auth-token': { description: 'The bearer token.', schema: { type: 'string' } } } }, '401': err('Wrong email or password.'), '429': err('Too many attempts.') },
+    },
+  },
+  '/api/auth/sign-out': { post: { tags: ['Auth'], summary: 'Sign out (ends this session)', operationId: 'signOut', security: signedIn, responses: { '200': ok(obj({ success: bool() })) } } },
+  '/api/auth/get-session': {
+    get: {
+      tags: ['Auth'], summary: 'The current session, or null', operationId: 'getSession', security: optionalSession,
+      responses: { '200': ok(nullable(obj({ session: obj({ id: str(), userId: str(), token: str(), expiresAt: dateTime(), createdAt: dateTime(), updatedAt: dateTime(), ipAddress: nullable(str()), userAgent: nullable(str()) }, { optional: ['ipAddress', 'userAgent'] }), user: ref('AuthUser') }))) },
+    },
+  },
+  '/api/auth/send-verification-email': {
+    post: {
+      tags: ['Auth'], summary: 'Send the email confirmation again', operationId: 'sendVerificationEmail',
+      requestBody: body(obj({ email: str(undefined, { format: 'email' }), callbackURL: str(undefined, { example: '/account?verified=1' }) })),
+      responses: { '200': ok(obj({ status: bool() })), '429': err('5 emails a minute per IP.') },
+    },
+  },
+  '/api/auth/request-password-reset': {
+    post: {
+      tags: ['Auth'], summary: 'Email a password reset link', operationId: 'requestPasswordReset',
+      description: 'Same answer whether or not the account exists. The link goes to `https://castcasket.com/reset-password?token=…`, works once, for 2 hours.',
+      requestBody: body(obj({ email: str(undefined, { format: 'email' }), redirectTo: str(undefined, { example: '/reset-password' }) })),
+      responses: { '200': ok(obj({ status: bool(), message: str() }, { optional: ['message'] })), '429': err('5 emails a minute per IP.') },
+    },
+  },
+  '/api/auth/reset-password': {
+    post: {
+      tags: ['Auth'], summary: 'Set a new password with a reset token', operationId: 'resetPassword', description: 'Signs out every session.',
+      requestBody: body(obj({ token: str(), newPassword: str(undefined, { minLength: 8 }) })),
+      responses: { '200': ok(obj({ status: bool() })), '400': err('Expired or used token.') },
+    },
+  },
+  '/api/auth/sign-in/social': {
+    post: {
+      tags: ['Auth'], summary: 'Start Google sign-in (website)', operationId: 'signInSocial',
+      description: 'Answers `{ url }`: send the browser there. Google returns to `/api/auth/callback/google`, which redirects to `callbackURL`. Only when Google is configured on the server. The Android app will need its own Android OAuth client and idToken sign-in.',
+      requestBody: body(obj({ provider: { type: 'string', const: 'google' }, callbackURL: str(), errorCallbackURL: str() }, { optional: ['errorCallbackURL'] })),
+      responses: { '200': ok(obj({ url: url(), redirect: bool() })) },
+    },
+  },
+
+  /* Signed in */
+  [`${V1}/me`]: { get: { tags: ['Account'], summary: 'You: user, favorites, pick lists and followed lists', operationId: 'getMe', security: signedIn, responses: { '200': ok(ref('Me')), ...meErrors } } },
+  [`${V1}/me/stats`]: {
+    get: {
+      tags: ['Account'], summary: 'Header score: name, photo and alive/dead tally', operationId: 'getMyStats', security: signedIn,
+      responses: { '200': ok(obj({ user: obj({ name: str(), image: nullable(url()) }), profile: obj({ public: bool(), path: str() }), tally: ref('MyTally') })), ...meErrors },
+    },
+  },
+  [`${V1}/me/favorites`]: {
+    get: { tags: ['Account'], summary: 'What you follow (people with current status)', operationId: 'listFavorites', security: signedIn, responses: { '200': ok(obj({ items: arr(ref('Favorite'), 'Newest first.') })), ...meErrors } },
+    post: {
+      tags: ['Account'], summary: 'Follow a movie, show or person', operationId: 'addFavorite', security: signedIn,
+      description: 'Names and images are looked up on TMDB. Up to 500.',
+      requestBody: body(obj({ kind: ref('FavoriteKind'), id: tmdbId() }), { kind: 'person', id: 3084 }),
+      responses: { '200': ok(obj({ item: ref('Favorite') })), ...changeErrors, '404': err('TMDB has no such id.') },
+    },
+  },
+  [`${V1}/me/favorites/{kind}/{id}`]: {
+    delete: {
+      tags: ['Account'], summary: 'Unfollow', operationId: 'removeFavorite', security: signedIn,
+      parameters: [pathParam('kind', 'movie, tv or person.', ref('FavoriteKind')), pathParam('id', 'TMDB id.')],
+      responses: { '200': ok(obj({ removed: bool() })), ...meErrors, '404': err('Unknown kind or id.') },
+    },
+  },
+  [`${V1}/me/picks`]: {
+    get: { tags: ['Pick lists'], summary: 'Your pick lists', operationId: 'listPickLists', security: signedIn, responses: { '200': ok(obj({ items: arr(ref('PickListSummary')) })), ...meErrors } },
+    post: {
+      tags: ['Pick lists'], summary: 'Create a pick list', operationId: 'createPickList', security: signedIn, description: 'Up to 50 lists.',
+      requestBody: body(obj({ name: str('Up to 80 characters.'), note: str('Up to 300 characters.') }, { optional: ['note'] }), { name: 'Cheers crew' }),
+      responses: { '200': ok(ref('PickList')), ...changeErrors },
+    },
+  },
+  [`${V1}/me/picks/{id}`]: {
+    patch: {
+      tags: ['Pick lists'], summary: 'Rename, change the note or reorder', operationId: 'updatePickList', security: signedIn,
+      parameters: [pathParam('id', 'List id.', { type: 'string' })],
+      requestBody: body(obj({ name: str(), note: nullable(str()), order: arr(tmdbId(), 'Person ids in the new order; anyone left out keeps their place after them.') }, { optional: ['name', 'note', 'order'] })),
+      responses: { '200': ok(ref('PickList')), ...changeErrors, '404': err('Not your list, or no such list.') },
+    },
+    delete: {
+      tags: ['Pick lists'], summary: 'Delete a pick list', operationId: 'deletePickList', security: signedIn,
+      parameters: [pathParam('id', 'List id.', { type: 'string' })],
+      responses: { '200': ok(obj({ deleted: bool() })), ...meErrors, '404': err('Not your list, or no such list.') },
+    },
+  },
+  [`${V1}/me/picks/{id}/people`]: {
+    post: {
+      tags: ['Pick lists'], summary: 'Add a person to a list', operationId: 'addPick', security: signedIn, description: 'Max 20 people; adding someone twice does nothing.',
+      parameters: [pathParam('id', 'List id.', { type: 'string' })],
+      requestBody: body(obj({ personId: tmdbId('TMDB person id.'), note: str('Up to 120 characters, e.g. "Sam Malone in Cheers".') }, { optional: ['note'] })),
+      responses: { '200': ok(ref('PickList')), ...changeErrors, '404': err('Not your list, or TMDB has no such person.') },
+    },
+  },
+  [`${V1}/me/picks/{id}/people/{personId}`]: {
+    delete: {
+      tags: ['Pick lists'], summary: 'Remove a person from a list', operationId: 'removePick', security: signedIn,
+      parameters: [pathParam('id', 'List id.', { type: 'string' }), pathParam('personId', 'TMDB person id.')],
+      responses: { '200': ok(ref('PickList')), ...meErrors, '404': err('Not your list, or no such person.') },
+    },
+  },
+  [`${V1}/picks/{id}`]: {
+    get: {
+      tags: ['Pick lists'], summary: 'A shared pick list (public)', operationId: 'getPickList', security: optionalSession,
+      description: 'Anyone with the link. Signed in, `mine` and `following` are filled in. Never cached.',
+      parameters: [pathParam('id', 'List id.', { type: 'string' })],
+      responses: { '200': ok(ref('PickList')), '404': err('No such list.') },
+    },
+  },
+  [`${V1}/me/followed-picks`]: {
+    get: { tags: ['Pick lists'], summary: 'Other people\'s lists you follow', operationId: 'listFollowedPicks', security: signedIn, responses: { '200': ok(obj({ items: arr(ref('FollowedPickList'), 'Newest follow first.') })), ...meErrors } },
+    post: {
+      tags: ['Pick lists'], summary: 'Follow someone\'s pick list', operationId: 'followPickList', security: signedIn, description: 'Following twice does nothing. Up to 200.',
+      requestBody: body(obj({ id: str('List id.') })),
+      responses: { '200': ok(ref('PickList')), ...changeErrors, '404': err('No such list.') },
+    },
+  },
+  [`${V1}/me/followed-picks/{id}`]: {
+    delete: {
+      tags: ['Pick lists'], summary: 'Stop following a pick list', operationId: 'unfollowPickList', security: signedIn,
+      parameters: [pathParam('id', 'List id.', { type: 'string' })],
+      responses: { '200': ok(obj({ removed: bool() })), ...meErrors },
+    },
+  },
+  [`${V1}/me/profile`]: {
+    get: { tags: ['Profiles'], summary: 'Your public profile settings', operationId: 'getProfileSettings', security: signedIn, description: 'Private by default; a handle is made from your name on first use.', responses: { '200': ok(ref('ProfileSettings')), ...meErrors } },
+    put: {
+      tags: ['Profiles'], summary: 'Change your profile settings', operationId: 'updateProfileSettings', security: signedIn,
+      requestBody: body(obj({ public: bool(), handle: str('3–30 lowercase letters, numbers and single hyphens.'), bio: nullable(str('Up to 160 characters.')) }, { optional: ['public', 'handle', 'bio'] })),
+      responses: { '200': ok(ref('ProfileSettings')), ...changeErrors, '409': err('That handle is taken.') },
+    },
+  },
+  [`${V1}/users/{handle}`]: {
+    get: {
+      tags: ['Profiles'], summary: 'A public profile', operationId: 'getProfile', security: optionalSession,
+      parameters: [pathParam('handle', 'Profile handle.', { type: 'string' })],
+      responses: { '200': ok(ref('PublicProfile')), '404': err('No such profile, or it is private (its owner still sees it, with mine: true).') },
+    },
+  },
+  [`${V1}/me/alerts`]: {
+    get: { tags: ['Alerts'], summary: 'Death alert settings', operationId: 'getAlerts', security: signedIn, responses: { '200': ok(ref('AlertPrefs')), ...meErrors } },
+    put: {
+      tags: ['Alerts'], summary: 'Turn death alert emails on or off', operationId: 'setAlerts', security: signedIn,
+      description: 'When on, the background job emails you when someone you follow dies (favorite people, everyone in your picks, casts of favorite titles). Only deaths in the last 60 days, never one from before you opted in, never the same person twice.',
+      requestBody: body(obj({ deathAlerts: bool() })),
+      responses: { '200': ok(ref('AlertPrefs')), ...changeErrors, '409': err('Confirm the email address first.') },
+    },
+  },
+  [`${V1}/alerts/unsubscribe`]: {
+    post: {
+      tags: ['Alerts'], summary: 'One-click unsubscribe (no sign-in)', operationId: 'unsubscribe',
+      description: 'The token comes from an alert email. Also the target of the emails\' List-Unsubscribe header. Send it as ?token= or as JSON.',
+      parameters: [query('token', 'Unsubscribe token.', { type: 'string' })],
+      requestBody: { required: false, content: json(obj({ token: str() })) },
+      responses: { '200': ok(obj({ ok: bool() })), '400': err('Missing token.'), '404': err('Not a valid token.') },
+    },
+  },
+};
+
+const adminErrors = { '404': err('Not the owner (the endpoint pretends not to exist).') };
+const adminPaths: Record<string, Record<string, Schema>> = {
+  [`${V1}/admin/usage`]: {
+    get: {
+      tags: ['Admin'], summary: 'Usage and estimated cost for a month', operationId: 'adminUsage', security: [{ adminToken: [] }],
+      description: 'Same `version: 1` shape on every site, for a central dashboard. Kept by the server for 10 minutes (a past month for 30 days). See docs/api.md for what each part means.',
+      parameters: [query('month', 'YYYY-MM; default this month so far.', { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$' })],
+      responses: { '200': ok(ref('UsageReport')), ...adminErrors, '500': err('The report could not be built.') },
+    },
+  },
+  [`${V1}/admin/users`]: {
+    get: {
+      tags: ['Admin'], summary: 'Aggregate user metrics (no personal data)', operationId: 'adminUsers', security: [{ adminToken: [] }],
+      description: 'Read live from D1. No user ids, names, emails or IP addresses.',
+      responses: { '200': ok(ref('UserReport')), ...adminErrors, '500': err('The report could not be built.') },
+    },
+  },
+};
+
+const counts = (description?: string) => map(num(), description);
+const followed = obj({ kind: ref('FavoriteKind'), id: tmdbId(), name: str(), path: nullable(str()), followers: int() });
+const adminSchemas: Record<string, Schema> = {
+  UsageReport: obj({
+    site: str(),
+    url: url(),
+    version: { type: 'integer', const: 1 },
+    generatedAt: dateTime(),
+    period: obj({ month: str('YYYY-MM'), start: date(), end: date('Last day counted.'), days: int(), daysInMonth: int(), current: bool() }),
+    currency: { type: 'string', const: 'USD' },
+    lines: arr(
+      obj(
+        { provider: str(), service: str(), usage: counts('What was used this period.'), included: nullable(counts('What the plan includes per month.')), estimatedUsd: num('Beyond what is included, if this site were alone on the account.'), projectedUsd: nullable(num('This month\'s pace to month end.')), note: str() },
+        { optional: ['note'] },
+      ),
+    ),
+    fixed: arr(obj({ name: str(), monthlyUsd: num(), note: str() }, { optional: ['note'] })),
+    totals: obj({ usageUsd: num(), fixedUsd: num(), estimatedUsd: num(), projectedUsd: nullable(num()) }),
+    storage: nullable(obj({ databaseBytes: int(), tables: arr(obj({ name: str(), rows: int() }), 'Largest first.') })),
+    limits: arr(
+      obj({
+        key: str('Stable id, e.g. "cloudflare.d1.database-size".'),
+        label: str(),
+        used: num(),
+        limit: num(),
+        unit: oneOf(['bytes', 'requests', 'rows', 'cpu-ms', 'emails']),
+        period: oneOf(['day', 'month', 'none']),
+        kind: oneOf(['hard', 'included'], 'hard: things stop past it. included: past it you pay more.'),
+        share: num('used ÷ limit (can pass 1).'),
+        status: oneOf(['ok', 'warn', 'over']),
+      }),
+      'Worst first.',
+    ),
+    limitStatus: oneOf(['ok', 'warn', 'over']),
+    traffic: obj({
+      daily: arr(
+        obj(
+          { date: date(), requests: int(), errors: int(), cpuMs: num(), d1RowsRead: int(), d1RowsWritten: int(), edgeRequests: int(), bytes: int(), cachedBytes: int(), pageViews: int(), uniqueVisitors: int() },
+          { optional: ['edgeRequests', 'bytes', 'cachedBytes', 'pageViews', 'uniqueVisitors'] },
+        ),
+        'One per day of the period. Edge fields only with CF_ZONE_ID.',
+      ),
+      edge: nullable(
+        obj({
+          requests: int(), cachedRequests: int(), cacheRatio: num(), bytes: int(), cachedBytes: int(), pageViews: int(), uniqueVisitors: int(), threats: int(),
+          statusCodes: counts('Requests by HTTP status.'),
+          countries: arr(obj({ country: str(), requests: int(), bytes: int() }), 'Top 10.'),
+        }),
+        'Null without CF_ZONE_ID.',
+      ),
+      site: nullable(obj({ pageViews: nullable(counts('Human page views by kind.')), users: int(), newUsers: int(), newFollows: int(), newPickLists: int() })),
+    }),
+    warnings: arr(str()),
+  }),
+  UserReport: obj({
+    site: str(),
+    version: { type: 'integer', const: 1 },
+    generatedAt: dateTime(),
+    users: obj({ total: int(), verified: int(), unverified: int() }),
+    signups: obj({ last1d: int(), last7d: int(), last30d: int(), daily: arr(obj({ date: date(), signups: int() }), '30 days, today last.') }),
+    signInMethods: obj({ email: int(), google: int(), both: int(), other: counts() }),
+    active: obj({ last1d: int(), last7d: int(), last30d: int(), signedIn: int() }),
+    follows: obj({
+      total: int(),
+      byKind: obj({ movie: int(), tv: int(), person: int() }),
+      usersWithAny: int(),
+      averagePerUser: num(),
+      averagePerFollower: num(),
+      distribution: obj({ none: int(), '1': int(), '2-5': int(), '6-20': int(), '21+': int() }),
+      last7d: int(),
+      last30d: int(),
+    }),
+    topFollowed: obj({ titles: arr(followed), people: arr(followed) }),
+    picks: obj({ lists: int(), people: int(), usersWithAny: int() }),
+    alerts: obj({ optedIn: int(), optedInVerified: int(), emailsSentLast30d: int(), alertsSent: int() }),
+    profiles: obj({ public: nullable(int()) }),
+  }),
+};
+
+const description = `JSON for the ${site.name} website and apps: search a movie or TV show and see who in the cast is alive or dead.
+
+- **IDs** are TMDB ids. Every response allows any origin (CORS \`*\`). Public lookups are cacheable for 5 minutes; signed-in answers are \`private, no-store\`.
+- **Errors** are \`{"error": "message"}\` with a fitting status. Lookups are limited to 120 a minute per IP (\`429\`).
+- **Stability:** fields may be added in v1 but are never renamed or removed; a breaking change gets \`/api/v2\`. Clients should ignore fields they don't know.
+- **Accounts:** sign up or in at \`/api/auth/*\`, read the \`set-auth-token\` response header, and send \`Authorization: Bearer <token>\` on every request (sessions last 60 days). Changes must send \`content-type: application/json\` (\`415\` otherwise).
+- **Attribution:** credit TMDB in any app that shows this data ("This product uses the TMDB API but is not endorsed or certified by TMDB."), and JustWatch wherever you show where to watch.`;
+
+const tags = [
+  { name: 'Titles', description: 'Movies, shows, seasons and episodes with their cast.' },
+  { name: 'People', description: 'Actors and actresses.' },
+  { name: 'Lists', description: 'Lists built from saved titles.' },
+  { name: 'Site', description: 'Index, changelog, status and health.' },
+  { name: 'Images', description: 'Share cards.' },
+  { name: 'Auth', description: 'Better Auth endpoints the app needs: sign up, sign in, sessions, email confirmation, password reset.' },
+  { name: 'Account', description: 'Signed in: you and what you follow ("follow" is a favorite).' },
+  { name: 'Pick lists', description: 'Named lineups of up to 20 people, shareable and followable.' },
+  { name: 'Profiles', description: 'Opt-in public profiles.' },
+  { name: 'Alerts', description: 'Death alert emails.' },
+];
+
+const securitySchemes = {
+  bearerAuth: { type: 'http', scheme: 'bearer', description: 'Session token from the `set-auth-token` header of sign-up or sign-in (the app).' },
+  cookieAuth: { type: 'apiKey', in: 'cookie', name: '__Secure-better-auth.session_token', description: 'The website\'s session cookie (better-auth.session_token on http://localhost).' },
+};
+
+export type OpenApiDoc = {
+  openapi: string;
+  info: Record<string, unknown>;
+  servers: { url: string }[];
+  tags: { name: string; description: string }[];
+  paths: Record<string, Record<string, Schema>>;
+  components: { schemas: Record<string, Schema>; securitySchemes: Record<string, Schema> };
+};
+
+/** The public API: everything but the owner's endpoints. */
+export function publicSpec(): OpenApiDoc {
+  return {
+    openapi: '3.1.0',
+    info: {
+      title: `${site.name} API`,
+      version: '1',
+      description,
+      contact: { name: site.name, url: `${site.url}/api` },
+      license: { name: 'Data: TMDB and Wikidata terms', url: 'https://www.themoviedb.org/api-terms-of-use' },
+    },
+    servers: [{ url: site.url }],
+    tags,
+    paths,
+    components: { schemas, securitySchemes },
+  };
+}
+
+/** Public API plus the owner-only endpoints (served only to the owner). */
+export function adminSpec(): OpenApiDoc {
+  const doc = publicSpec();
+  return {
+    ...doc,
+    info: { ...doc.info, title: `${site.name} API (with owner endpoints)` },
+    tags: [...doc.tags, { name: 'Admin', description: 'Owner only: `Authorization: Bearer <ADMIN_TOKEN>`. Everyone else gets 404.' }],
+    paths: { ...doc.paths, ...adminPaths },
+    components: {
+      schemas: { ...doc.components.schemas, ...adminSchemas },
+      securitySchemes: { ...doc.components.securitySchemes, adminToken: { type: 'http', scheme: 'bearer', description: 'The ADMIN_TOKEN secret.' } },
+    },
+  };
+}

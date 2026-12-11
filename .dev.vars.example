@@ -30,3 +30,7 @@ ADMIN_TOKEN=
 CF_ACCOUNT_ID=
 CF_API_TOKEN=
 CF_ZONE_ID=
+
+# Owner API docs: signed in with one of these (confirmed) addresses, /api shows
+# the Admin section and /openapi-admin.json answers. Comma-separated.
+ADMIN_EMAILS=

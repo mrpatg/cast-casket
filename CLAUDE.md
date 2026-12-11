@@ -48,6 +48,8 @@ src/
   scripts/header.ts     # header account menu: name, photo and score from /api/v1/me/stats (sessionStorage, 2 min)
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
+  lib/openapi.ts        # OpenAPI 3.1 spec (hand-written): /openapi.json, owner-only /openapi-admin.json, rendered at /api (lib/openapi-view.ts)
+  lib/admin.ts          # isAdmin(): ADMIN_TOKEN bearer, or signed in with a confirmed ADMIN_EMAILS address (owner docs only)
   lib/rate-limit.ts     # per-IP limit via the LOOKUP_LIMITER binding
   middleware.ts         # canonical host redirect, rate limit, security headers
   pages/api/v1/…        # JSON endpoints (docs/api.md)
@@ -143,7 +145,12 @@ src/
   Never trust names or photos from the client: look them up on TMDB.
 - **API stability.** The Android app depends on `src/lib/titles.ts` shapes.
   Add fields freely; renaming or removing one needs `/api/v2`. Update
-  `docs/api.md` with any change.
+  `src/lib/openapi.ts` and `docs/api.md` with any change: `tests/openapi.spec.ts`
+  fails on an undocumented route or a response field the spec doesn't list.
+- **API docs.** `/api` renders `/openapi.json` (no Swagger UI, no
+  dependency). Owner endpoints live only in `/openapi-admin.json` and the
+  page's Admin section, shown to `isAdmin()`; the endpoints themselves still
+  take only the `ADMIN_TOKEN` bearer.
 - **Colors.** Use theme tokens: `primary`, `canvas`, `surface`, `ink`, `muted`,
   `line`, plus `alive` (green) and `dead` (mourning violet) for cast status.
   No raw Tailwind colors (they break dark mode). Light/dark follows the
@@ -153,7 +160,7 @@ src/
   from Google's OAuth consent screen. Keep `/privacy` in step when accounts,
   sign-in, email or cookies change. `public/castcasket-logo-120.png` is the
   Google consent screen logo (120×120, from the favicon mark).
-- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` ("Continue with Google" shows only with both; redirect URI `https://castcasket.com/api/auth/callback/google`), and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_ZONE_ID`: `.dev.vars` locally,
+- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` ("Continue with Google" shows only with both; redirect URI `https://castcasket.com/api/auth/callback/google`), and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_ZONE_ID`, and `ADMIN_EMAILS` (comma-separated owner addresses for the owner API docs): `.dev.vars` locally,
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
   Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,

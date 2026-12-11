@@ -1,0 +1,116 @@
+---
+/**
+ * /api — the API docs, rendered from the same OpenAPI document served at
+ * /openapi.json (src/lib/openapi.ts), so the page and the spec can't drift.
+ * The owner's endpoints show only to the owner (src/lib/admin.ts).
+ */
+import Layout from '../../layouts/Layout.astro';
+import ApiOperation from '../../components/ApiOperation.astro';
+import ApiFields from '../../components/ApiFields.astro';
+import { site } from '../../config/site';
+import { adminSpec, publicSpec } from '../../lib/openapi';
+import { md, operations, schemaAnchor, schemaList } from '../../lib/openapi-view';
+import { looksSignedIn } from '../../lib/auth';
+import { isAdmin } from '../../lib/admin';
+
+const signedIn = looksSignedIn(Astro.request);
+const admin = signedIn && (await isAdmin(Astro.request));
+// Same page for everyone signed out (cacheable); signed-in copies are never stored. Vary keeps a
+// signed-out copy in the browser cache from hiding the Admin section right after signing in.
+Astro.response.headers.set('cache-control', signedIn ? 'private, no-store' : 'public, max-age=300');
+Astro.response.headers.set('vary', 'cookie, authorization');
+
+const doc = publicSpec();
+const groups = [...operations(doc)];
+const schemas = schemaList(doc);
+const full = admin ? adminSpec() : null;
+const publicPaths = new Set(Object.keys(doc.paths));
+const publicSchemas = new Set(Object.keys(doc.components.schemas));
+const adminOps = full ? [...operations(full, (p) => !publicPaths.has(p))] : [];
+const adminSchemas = full ? schemaList(full, (n) => !publicSchemas.has(n)) : [];
+const count = groups.reduce((n, [, ops]) => n + ops.length, 0);
+const slug = (tag: string) => `tag-${tag.toLowerCase().replace(/\s+/g, '-')}`;
+---
+
+<Layout title="API" description={`The ${site.name} JSON API: movies, shows, cast alive/dead status, accounts and pick lists. OpenAPI 3.1 at /openapi.json.`}>
+  <section class="mx-auto min-w-0 max-w-4xl pt-8">
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary">Developers</p>
+    <h1 class="mt-1 font-display text-3xl">{site.name} API</h1>
+    <div class="api-prose mt-3 leading-relaxed text-muted" set:html={md(doc.info.description as string)} />
+
+    <div class="mt-5 grid gap-3 sm:grid-cols-2">
+      <a class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line hover:ring-primary" href="/openapi.json" data-openapi-link>
+        <p class="font-semibold text-ink">OpenAPI 3.1 spec</p>
+        <p class="mt-1 font-mono text-sm text-primary">/openapi.json</p>
+        <p class="mt-1 text-sm text-muted">The machine-readable version of this page. Load it in any OpenAPI tool, or generate a client from it.</p>
+      </a>
+      <div class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line">
+        <p class="font-semibold text-ink">Base URL</p>
+        <p class="mt-1 font-mono text-sm text-ink">{site.url}</p>
+        <p class="mt-1 text-sm text-muted">{count} endpoints. Paths below are relative to it.</p>
+      </div>
+    </div>
+
+    <nav class="mt-6 rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line" aria-label="API sections">
+      <ul class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        {groups.map(([tag, ops]) => <li><a class="text-primary hover:underline" href={`#${slug(tag)}`}>{tag}</a> <span class="text-muted">{ops.length}</span></li>)}
+        <li><a class="text-primary hover:underline" href="#schemas">Schemas</a></li>
+        {admin && <li><a class="text-primary hover:underline" href="#admin">Admin</a></li>}
+      </ul>
+    </nav>
+
+    {
+      groups.map(([tag, ops]) => (
+        <section class="mt-8" id={slug(tag)} data-tag={tag}>
+          <h2 class="font-display text-2xl">{tag}</h2>
+          <div class="api-prose mt-1 text-sm text-muted" set:html={md(doc.tags.find((t) => t.name === tag)?.description)} />
+          <div class="mt-3 grid grid-cols-1 gap-3">
+            {ops.map((op) => <ApiOperation op={op} />)}
+          </div>
+        </section>
+      ))
+    }
+
+    <section class="mt-10" id="schemas">
+      <h2 class="font-display text-2xl">Schemas</h2>
+      <p class="mt-1 text-sm text-muted">The shapes the endpoints return. A <span class="font-mono">?</span> marks a field that can be left out.</p>
+      <div class="mt-3 grid grid-cols-1 gap-3">
+        {
+          schemas.map((s) => (
+            <div class="api-prose min-w-0 scroll-mt-20 rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line" id={schemaAnchor(s.name)}>
+              <h3 class="font-mono font-semibold text-ink">{s.name}</h3>
+              {s.description && <div class="mt-1 text-sm text-muted" set:html={s.description} />}
+              {s.type && <p class="api-type mt-1 font-mono text-xs text-muted" set:html={s.type} />}
+              <ApiFields fields={s.fields} />
+            </div>
+          ))
+        }
+      </div>
+    </section>
+
+    {
+      admin && (
+        <section class="mt-10" id="admin" data-admin-docs>
+          <h2 class="font-display text-2xl">Admin</h2>
+          <p class="mt-1 text-sm text-muted">
+            Only you can see this section. These endpoints take <code class="font-mono">Authorization: Bearer &lt;ADMIN_TOKEN&gt;</code> and answer 404 to anyone
+            else. The full spec with them is at{' '}
+            <a class="font-mono text-primary underline" href="/openapi-admin.json">
+              /openapi-admin.json
+            </a>
+            .
+          </p>
+          <div class="mt-3 grid grid-cols-1 gap-3">{adminOps.flatMap(([, ops]) => ops).map((op) => <ApiOperation op={op} />)}</div>
+          <div class="mt-3 grid grid-cols-1 gap-3">
+            {adminSchemas.map((s) => (
+              <div class="api-prose min-w-0 scroll-mt-20 rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line" id={schemaAnchor(s.name)}>
+                <h3 class="font-mono font-semibold text-ink">{s.name}</h3>
+                <ApiFields fields={s.fields} />
+              </div>
+            ))}
+          </div>
+        </section>
+      )
+    }
+  </section>
+</Layout>

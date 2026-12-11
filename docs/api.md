@@ -1,5 +1,12 @@
 # CastCasket API (v1)
 
+**The contract is [`/openapi.json`](https://castcasket.com/openapi.json)** (OpenAPI 3.1, from
+`src/lib/openapi.ts`), readable at [castcasket.com/api](https://castcasket.com/api). Point any OpenAPI
+tool at it, e.g. to generate a Kotlin client. The owner endpoints are in `/openapi-admin.json`
+(404 except for the owner: the `ADMIN_TOKEN` bearer, or signed in with a confirmed address in the
+`ADMIN_EMAILS` secret), and show in an Admin section of `/api` only for the owner. This file is the
+longer, human write-up; keep both in step.
+
 Public, read-only JSON for the website and the Android app. Base URL:
 `https://castcasket.com/api/v1`. Every response allows any origin (CORS `*`)
 and is cacheable for 5 minutes. Errors are `{"error": "message"}` with a
@@ -122,7 +129,7 @@ Everything under `/me` needs a session (`401` without one). Changes must send `c
 | --- | --- |
 | `GET /me` | `{ user, favorites: [{kind, id}], picks: [PickListSummary], followedPicks: [FollowedPickList] }` |
 | `GET /me/favorites` | `{ items: [Favorite] }`, people with current `status`, `born`, `died`, `age` |
-| `POST /me/favorites` | `{ "kind": "movie" \| "tv" \| "person", "id": tmdbId }` adds one (names come from TMDB) |
+| `POST /me/favorites` | `{ "kind": "movie" \| "tv" \| "person", "id": tmdbId }` adds one (names come from TMDB) and returns `{ item: Favorite }` |
 | `DELETE /me/favorites/{kind}/{id}` | removes one |
 | `GET /me/picks` | `{ items: [PickListSummary] }` |
 | `POST /me/picks` | `{ "name", "note"? }` creates a list and returns the `PickList` |

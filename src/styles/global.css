@@ -141,3 +141,27 @@
   100% { box-shadow: 0 0 0 10px transparent; }
 }
 .score-pulse { animation: score-pulse 0.9s ease-out 2; }
+
+/* API docs (/api): prose and type labels rendered from the OpenAPI document. */
+.api-prose a,
+.api-type a {
+  color: var(--color-primary);
+  text-decoration: underline;
+}
+.api-prose code {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.85em;
+  border-radius: 0.375rem;
+  background: var(--color-canvas);
+  padding: 0.05rem 0.3rem;
+}
+.api-prose ul:not([class]) {
+  margin-top: 0.25rem;
+  list-style: disc;
+  padding-left: 1.25rem;
+}
+.api-prose p + p,
+.api-prose p + ul,
+.api-prose ul + p {
+  margin-top: 0.5rem;
+}

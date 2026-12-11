@@ -3,7 +3,7 @@
 Search a movie or TV show and see its cast: who is alive, who has died, their
 ages, a photo, and links to Wikipedia and IMDb. Down to the season and the
 episode (guest stars included). A JSON API at `/api/v1` serves the same data
-to the Android app (see [docs/api.md](docs/api.md)).
+to the Android app: OpenAPI 3.1 at `/openapi.json`, readable at `/api` (see also [docs/api.md](docs/api.md)).
 
 **Stack:** Astro (SSR) · Cloudflare Workers · D1 + Drizzle ORM (lookup cache) · TypeScript · Tailwind CSS
 **Data:** [TMDB](https://www.themoviedb.org/) (titles, cast, photos) and [Wikidata](https://www.wikidata.org/) (birth/death dates, Wikipedia and IMDb links)
@@ -40,6 +40,10 @@ npx wrangler secret put TMDB_API_KEY           # paste the key when asked (never
 npx wrangler secret put BETTER_AUTH_SECRET     # for accounts: paste the output of `openssl rand -base64 32`
 npx wrangler secret put RESEND_API_KEY         # for email (optional): a Resend API key
 ```
+
+**Owner API docs (optional):** `npx wrangler secret put ADMIN_EMAILS` with your
+sign-in address (comma-separated for more). Signed in with that address
+(confirmed), `/api` shows the Admin endpoints and `/openapi-admin.json` answers.
 
 **Usage and cost report (optional):** `GET /api/v1/admin/usage` (see
 `docs/api.md`). Set three secrets: `ADMIN_TOKEN` (any long random string,
