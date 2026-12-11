@@ -1,6 +1,8 @@
 /**
  * "Last one standing" callouts and list, share images and the status page.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
 test('last one standing: callout, API field, answer sentence and list', async ({ page, request }) => {
@@ -290,4 +292,30 @@ test('footer: links grouped by topic, theme switch lives there (not the header)'
   await page.setViewportSize({ width: 375, height: 800 });
   await expect(page.locator('footer [data-theme-switch]')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
+});
+
+test('style guide tokens: served at /styleguide.json and in step with global.css', async ({ request }) => {
+  const res = await request.get('/styleguide.json');
+  expect(res.ok()).toBe(true);
+  expect(res.headers()['content-type']).toContain('application/json');
+  const tokens = await res.json();
+  expect(tokens.version).toBe(1);
+  expect(tokens.name).toBe('CastCasket');
+  expect(tokens.colors.light.primary).toBe('#8a3b2e');
+  expect(tokens.colors.dark.primary).toBe('#e48c74');
+  expect(tokens.logo.files.svg).toBe('/favicon.svg');
+  expect((await request.get(tokens.logo.files.png120)).ok()).toBe(true);
+
+  // Status colors and radii must match the stylesheet the website uses.
+  const css = readFileSync(join(process.cwd(), 'src/styles/global.css'), 'utf8');
+  const light = css.slice(css.indexOf(':root {'), css.indexOf(':root[data-theme=dark]'));
+  const darkStart = css.indexOf(':root[data-theme=dark] {');
+  const dark = css.slice(darkStart, css.indexOf('}', darkStart));
+  const value = (block: string, name: string) => block.match(new RegExp(`--status-${name}: (#[0-9a-f]{6})`))?.[1];
+  for (const name of ['success', 'warning', 'danger', 'alive', 'dead']) {
+    expect(tokens.colors.light[name], `light ${name}`).toBe(value(light, name));
+    expect(tokens.colors.dark[name], `dark ${name}`).toBe(value(dark, name));
+  }
+  const radius = (name: string) => Number(css.match(new RegExp(`--radius-${name}: ([0-9.]+)rem`))?.[1]) * 16;
+  expect([tokens.radius.badge, tokens.radius.chip, tokens.radius.button, tokens.radius.input, tokens.radius.card]).toEqual(['md', 'lg', 'xl', '2xl', '3xl'].map(radius));
 });
