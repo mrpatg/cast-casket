@@ -530,13 +530,5 @@ function buildLimits(o: {
 
 /* ---------- Owner check ---------- */
 
-/** Constant-time compare of the request's bearer token with the ADMIN_TOKEN secret. */
-export async function isOwner(request: Request): Promise<boolean> {
-  const secret = (env as unknown as { ADMIN_TOKEN?: string }).ADMIN_TOKEN;
-  const given = /^Bearer\s+(.+)$/i.exec(request.headers.get('authorization') ?? '')?.[1]?.trim();
-  if (!secret || !given) return false;
-  const enc = new TextEncoder();
-  const [a, b] = await Promise.all([crypto.subtle.digest('SHA-256', enc.encode(secret)), crypto.subtle.digest('SHA-256', enc.encode(given))]);
-  // Workers' non-standard constant-time compare (equal lengths: both are SHA-256).
-  return (crypto.subtle as unknown as { timingSafeEqual(a: ArrayBuffer, b: ArrayBuffer): boolean }).timingSafeEqual(a, b);
-}
+/** The full ADMIN_TOKEN (src/lib/admin-token.ts). Kept here for older imports. */
+export { isOwner } from './admin-token';

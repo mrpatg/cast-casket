@@ -1,0 +1,1123 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Site Report",
+    "version": "1.0.0",
+    "summary": "One read-only JSON endpoint a site exposes so a dashboard can show its health, costs, limits, metrics and background jobs.",
+    "description": "Implement `GET` on one URL of your choosing (suggested: `/.well-known/site-report` or `/api/admin/report`), protected by a read-only bearer token. A dashboard registers the URL and token and polls it server-side every few minutes. Everything but `spec`, `specVersion`, `generatedAt`, `site`, `status`, `checks`, `metrics`, `links` and `warnings` is optional; leave out or null what you do not track. Readers must ignore unknown fields. See README.md.",
+    "license": {
+      "name": "CC0-1.0",
+      "identifier": "CC0-1.0"
+    }
+  },
+  "servers": [
+    {
+      "url": "https://{host}",
+      "variables": {
+        "host": {
+          "default": "example.com"
+        }
+      }
+    }
+  ],
+  "security": [
+    {
+      "readToken": []
+    }
+  ],
+  "paths": {
+    "/.well-known/site-report": {
+      "get": {
+        "operationId": "getSiteReport",
+        "summary": "The site report",
+        "description": "The path is up to the site; this is the suggested one. Answer `cache-control: private, no-store` (or private with a short max-age). Building it should be cheap: sites can cache expensive parts (e.g. billing APIs) for several minutes.",
+        "responses": {
+          "200": {
+            "description": "The report.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SiteReport"
+                },
+                "example": {
+                  "spec": "site-report",
+                  "specVersion": 1,
+                  "generatedAt": "2026-12-12T16:51:08.018Z",
+                  "site": {
+                    "id": "castcasket",
+                    "name": "CastCasket",
+                    "url": "https://castcasket.com",
+                    "description": "Who's still with us? Look up any movie or show and see which of its cast are alive and who has passed.",
+                    "version": "2696e80",
+                    "environment": "production",
+                    "repository": "https://github.com/mrpatg/cast-casket",
+                    "platform": "cloudflare-workers"
+                  },
+                  "status": "ok",
+                  "checks": [
+                    {
+                      "id": "database",
+                      "label": "Database",
+                      "status": "ok",
+                      "critical": true,
+                      "detail": "Connected"
+                    },
+                    {
+                      "id": "tmdb",
+                      "label": "Movie and TV data (TMDB)",
+                      "status": "ok",
+                      "critical": true,
+                      "detail": "Configured"
+                    },
+                    {
+                      "id": "scheduler",
+                      "label": "Background refresh",
+                      "status": "ok",
+                      "critical": false,
+                      "detail": "Last ran 0 min ago",
+                      "observedAt": "2026-12-12T16:51:07.999Z"
+                    },
+                    {
+                      "id": "accounts",
+                      "label": "Accounts",
+                      "status": "ok",
+                      "critical": false,
+                      "detail": "On"
+                    },
+                    {
+                      "id": "email",
+                      "label": "Email",
+                      "status": "ok",
+                      "critical": false,
+                      "detail": "On"
+                    }
+                  ],
+                  "costs": {
+                    "currency": "USD",
+                    "period": {
+                      "month": "2026-12",
+                      "start": "2026-12-01",
+                      "end": "2026-12-12",
+                      "current": true
+                    },
+                    "estimated": 16.67,
+                    "projected": 33.77,
+                    "lines": [
+                      {
+                        "provider": "cloudflare",
+                        "service": "workers",
+                        "account": "a57661f372c9",
+                        "usage": {
+                          "requests": 12000000,
+                          "errors": 3,
+                          "subrequests": 900,
+                          "cpuMs": 40000000
+                        },
+                        "included": {
+                          "requests": 10000000,
+                          "cpuMs": 30000000
+                        },
+                        "estimated": 0.8,
+                        "projected": 2.0667
+                      },
+                      {
+                        "provider": "cloudflare",
+                        "service": "d1",
+                        "account": "a57661f372c9",
+                        "usage": {
+                          "rowsRead": 1000000,
+                          "rowsWritten": 60000000,
+                          "readQueries": 500,
+                          "writeQueries": 200,
+                          "storageBytes": 2000000
+                        },
+                        "included": {
+                          "rowsRead": 25000000000,
+                          "rowsWritten": 50000000,
+                          "storageBytes": 5000000000
+                        },
+                        "estimated": 10,
+                        "projected": 25.8333
+                      }
+                    ],
+                    "fixed": [
+                      {
+                        "name": "Cloudflare Workers Paid",
+                        "monthly": 5,
+                        "account": "a57661f372c9",
+                        "note": "Per account, shared by every Worker on it."
+                      },
+                      {
+                        "name": "castcasket.com domain",
+                        "monthly": 0.87,
+                        "note": "$10.44/year"
+                      }
+                    ]
+                  },
+                  "limits": [
+                    {
+                      "id": "cloudflare.workers.cpu",
+                      "label": "Workers CPU this month",
+                      "used": 40000000,
+                      "limit": 30000000,
+                      "unit": "cpu-ms",
+                      "period": "month",
+                      "kind": "included",
+                      "share": 1.3333,
+                      "status": "over"
+                    },
+                    {
+                      "id": "cloudflare.workers.requests",
+                      "label": "Workers requests this month",
+                      "used": 12000000,
+                      "limit": 10000000,
+                      "unit": "requests",
+                      "period": "month",
+                      "kind": "included",
+                      "share": 1.2,
+                      "status": "over"
+                    }
+                  ],
+                  "limitStatus": "over",
+                  "metrics": [
+                    {
+                      "id": "users.total",
+                      "label": "Accounts",
+                      "value": 0,
+                      "unit": "count",
+                      "window": "total",
+                      "group": "Users"
+                    },
+                    {
+                      "id": "users.signups.7d",
+                      "label": "New accounts, last 7 days",
+                      "value": 0,
+                      "unit": "count",
+                      "window": "7d",
+                      "group": "Users"
+                    },
+                    {
+                      "id": "users.active.7d",
+                      "label": "Active accounts, last 7 days",
+                      "value": 0,
+                      "unit": "count",
+                      "window": "7d",
+                      "group": "Users"
+                    },
+                    {
+                      "id": "users.follows",
+                      "label": "Follows",
+                      "value": 0,
+                      "unit": "count",
+                      "window": "total",
+                      "group": "Users"
+                    },
+                    {
+                      "id": "users.pick-lists",
+                      "label": "Pick lists",
+                      "value": 0,
+                      "unit": "count",
+                      "window": "total",
+                      "group": "Users"
+                    }
+                  ],
+                  "series": [
+                    {
+                      "id": "traffic.requests",
+                      "label": "Worker requests",
+                      "unit": "count",
+                      "points": [
+                        {
+                          "date": "2026-12-01",
+                          "value": 12000000
+                        },
+                        {
+                          "date": "2026-12-02",
+                          "value": 0
+                        },
+                        {
+                          "date": "2026-12-03",
+                          "value": 0
+                        }
+                      ]
+                    },
+                    {
+                      "id": "traffic.page-views",
+                      "label": "Page views (edge)",
+                      "unit": "count",
+                      "points": [
+                        {
+                          "date": "2026-12-01",
+                          "value": 500
+                        },
+                        {
+                          "date": "2026-12-02",
+                          "value": null
+                        },
+                        {
+                          "date": "2026-12-03",
+                          "value": null
+                        }
+                      ]
+                    },
+                    {
+                      "id": "users.signups",
+                      "label": "New accounts",
+                      "unit": "count",
+                      "points": [
+                        {
+                          "date": "2026-11-13",
+                          "value": 0
+                        },
+                        {
+                          "date": "2026-11-14",
+                          "value": 0
+                        },
+                        {
+                          "date": "2026-11-15",
+                          "value": 0
+                        }
+                      ]
+                    }
+                  ],
+                  "jobs": {
+                    "summary": {
+                      "active": 1,
+                      "paused": 0,
+                      "failed": 0,
+                      "finished24h": 0
+                    },
+                    "items": [
+                      {
+                        "id": "1",
+                        "type": "seed",
+                        "label": "Popularity seeder",
+                        "status": "running",
+                        "progress": {
+                          "total": 5,
+                          "done": 0,
+                          "failed": 0,
+                          "percent": 0
+                        },
+                        "etaSeconds": null,
+                        "lastError": null,
+                        "createdAt": "2026-12-12T16:51:07.000Z",
+                        "updatedAt": "2026-12-12T16:51:07.000Z",
+                        "actions": [
+                          "pause",
+                          "cancel"
+                        ]
+                      }
+                    ],
+                    "control": {
+                      "url": "https://castcasket.com/api/v1/admin/jobs/{id}",
+                      "method": "PATCH",
+                      "body": {
+                        "action": "{action}"
+                      },
+                      "token": "write"
+                    }
+                  },
+                  "links": [
+                    {
+                      "rel": "home",
+                      "label": "CastCasket",
+                      "url": "https://castcasket.com"
+                    },
+                    {
+                      "rel": "status",
+                      "label": "Status page",
+                      "url": "https://castcasket.com/status"
+                    },
+                    {
+                      "rel": "admin",
+                      "label": "Background jobs",
+                      "url": "https://castcasket.com/admin/jobs"
+                    },
+                    {
+                      "rel": "docs",
+                      "label": "API docs",
+                      "url": "https://castcasket.com/api"
+                    },
+                    {
+                      "rel": "repository",
+                      "label": "GitHub",
+                      "url": "https://github.com/mrpatg/cast-casket"
+                    }
+                  ],
+                  "warnings": [
+                    "Workers CPU this month: 133% of the included amount."
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or wrong token. Sites may answer 404 instead, to hide the endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or a wrong token on a site that hides the endpoint.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited. Sites should not limit a valid token at normal polling rates.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The report could not be built at all. A partly failing report should still be 200 with `warnings` and null sections.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SiteReport": {
+        "type": "object",
+        "properties": {
+          "spec": {
+            "type": "string",
+            "description": "Always \"site-report\".",
+            "const": "site-report"
+          },
+          "specVersion": {
+            "type": "integer",
+            "description": "Major version of this spec. New optional fields can appear in any version; a breaking change bumps it.",
+            "const": 1
+          },
+          "generatedAt": {
+            "type": "string",
+            "description": "When the report was built (it may come from a short cache).",
+            "format": "date-time"
+          },
+          "site": {
+            "$ref": "#/components/schemas/Site"
+          },
+          "status": {
+            "type": "string",
+            "description": "Overall: down if a critical check fails, degraded if any check is warn/fail, else ok.",
+            "enum": [
+              "ok",
+              "degraded",
+              "down"
+            ]
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "description": "Health checks, critical ones first."
+          },
+          "costs": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Costs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Limit"
+            },
+            "description": "Plan limits and quotas, worst first. Empty when the site tracks none."
+          },
+          "limitStatus": {
+            "type": "string",
+            "description": "Worst status in `limits` (ok when empty).",
+            "enum": [
+              "ok",
+              "warn",
+              "over"
+            ]
+          },
+          "metrics": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Metric"
+            },
+            "description": "Headline numbers, in the order the site wants them shown."
+          },
+          "series": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Series"
+            },
+            "description": "Daily series for charts. Optional."
+          },
+          "jobs": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Jobs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Human-readable problems building the report (a part that could not be read) or that need attention."
+          }
+        },
+        "required": [
+          "spec",
+          "specVersion",
+          "generatedAt",
+          "site",
+          "status",
+          "checks",
+          "metrics",
+          "links",
+          "warnings"
+        ],
+        "description": "One site's report. Unknown fields must be ignored by readers; sites may add their own under `x-` prefixed keys."
+      },
+      "Site": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable slug chosen by the site, e.g. \"castcasket\". The dashboard keys history on it.",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Public home page.",
+            "format": "uri"
+          },
+          "description": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string",
+            "description": "Deployed build, e.g. a short commit hash or semver."
+          },
+          "environment": {
+            "type": "string",
+            "description": "e.g. \"production\". Default production."
+          },
+          "repository": {
+            "type": "string",
+            "description": "Source repository, e.g. https://github.com/owner/repo. Lets the dashboard pull PRs and commits.",
+            "format": "uri"
+          },
+          "platform": {
+            "type": "string",
+            "description": "Where it runs, free text, e.g. \"cloudflare-workers\"."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "url"
+        ]
+      },
+      "Check": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable id, e.g. \"database\", \"scheduler\"."
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "fail"
+            ]
+          },
+          "critical": {
+            "type": "boolean",
+            "description": "If true and failing, the site is down."
+          },
+          "detail": {
+            "type": "string",
+            "description": "Short human text, e.g. \"Last ran 4 min ago\"."
+          },
+          "observedAt": {
+            "type": "string",
+            "description": "When the thing checked last happened (e.g. last cron run), if relevant.",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "status"
+        ]
+      },
+      "Costs": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "description": "ISO 4217, e.g. \"USD\".",
+            "pattern": "^[A-Z]{3}$"
+          },
+          "period": {
+            "type": "object",
+            "properties": {
+              "month": {
+                "type": "string",
+                "description": "YYYY-MM",
+                "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+              },
+              "start": {
+                "type": "string",
+                "format": "date"
+              },
+              "end": {
+                "type": "string",
+                "description": "Last day counted.",
+                "format": "date"
+              },
+              "current": {
+                "type": "boolean",
+                "description": "True while the month is still running."
+              }
+            },
+            "required": [
+              "month",
+              "start",
+              "end",
+              "current"
+            ]
+          },
+          "estimated": {
+            "type": "number",
+            "description": "Cost so far this period (usage beyond included allowances plus fixed costs)."
+          },
+          "projected": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Estimated cost at month end at the current pace; null for a finished month."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostLine"
+            }
+          },
+          "fixed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "monthly": {
+                  "type": "number"
+                },
+                "account": {
+                  "type": "string",
+                  "description": "Same meaning as on CostLine; lets a dashboard count a shared plan fee once."
+                },
+                "note": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "monthly"
+              ]
+            }
+          }
+        },
+        "required": [
+          "currency",
+          "period",
+          "estimated",
+          "projected",
+          "lines",
+          "fixed"
+        ],
+        "description": "Estimated costs. Allowances are often per provider account and shared between sites: lines carry raw `usage` and an opaque `account` so a dashboard can add usage across sites on the same account and price the total itself."
+      },
+      "CostLine": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "e.g. \"cloudflare\", \"resend\", \"openai\"."
+          },
+          "service": {
+            "type": "string",
+            "description": "e.g. \"workers\", \"d1\", \"email\"."
+          },
+          "account": {
+            "type": "string",
+            "description": "Opaque id of the provider account, so sites on the same account can be grouped without exposing it. Recommended derivation: the first 12 hex characters of SHA-256(\"site-report:\" + the provider's account id). Optional.",
+            "pattern": "^[0-9a-f]{12}$"
+          },
+          "usage": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Raw usage this period, counter name → amount."
+          },
+          "included": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "number"
+            },
+            "description": "Allowance per month for the same counters, if any."
+          },
+          "estimated": {
+            "type": "number",
+            "description": "Usage cost beyond the allowance, as if this site were alone on the account."
+          },
+          "projected": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "service",
+          "usage",
+          "estimated"
+        ]
+      },
+      "Limit": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable id, e.g. \"cloudflare.d1.database-size\"."
+          },
+          "label": {
+            "type": "string"
+          },
+          "used": {
+            "type": "number"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "unit": {
+            "type": "string",
+            "description": "e.g. \"bytes\", \"requests\", \"rows\", \"cpu-ms\", \"emails\". Free text; dashboards format bytes specially."
+          },
+          "period": {
+            "type": "string",
+            "enum": [
+              "day",
+              "month",
+              "none"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "description": "hard: things stop working past it. included: past it costs more.",
+            "enum": [
+              "hard",
+              "included"
+            ]
+          },
+          "share": {
+            "type": "number",
+            "description": "used ÷ limit; can pass 1."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "warn",
+              "over"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "used",
+          "limit",
+          "unit",
+          "period",
+          "kind",
+          "share",
+          "status"
+        ]
+      },
+      "Metric": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Stable id, e.g. \"users.total\". The dashboard charts history by id."
+          },
+          "label": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "null when unknown."
+          },
+          "unit": {
+            "type": "string",
+            "description": "\"count\" (default), \"bytes\", \"percent\", \"ms\", \"usd\" or any currency code, or free text."
+          },
+          "window": {
+            "type": "string",
+            "description": "What the value covers: a running total, or the last day / 7 days / 30 days / this month. Default total.",
+            "enum": [
+              "total",
+              "day",
+              "7d",
+              "30d",
+              "month"
+            ]
+          },
+          "group": {
+            "type": "string",
+            "description": "Optional section heading, e.g. \"Users\", \"Content\", \"Traffic\"."
+          },
+          "previous": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "The same window one step earlier, if known, so dashboards can show a change."
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "value"
+        ]
+      },
+      "Series": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "date": {
+                  "type": "string",
+                  "format": "date"
+                },
+                "value": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "date",
+                "value"
+              ]
+            },
+            "description": "Oldest first, one per UTC day."
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "points"
+        ]
+      },
+      "Jobs": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "type": "object",
+            "properties": {
+              "active": {
+                "type": "integer",
+                "description": "queued or running"
+              },
+              "paused": {
+                "type": "integer"
+              },
+              "failed": {
+                "type": "integer",
+                "description": "Jobs in status failed (not failed items)."
+              },
+              "finished24h": {
+                "type": "integer",
+                "description": "Jobs that finished (done) in the last 24 hours."
+              }
+            },
+            "required": [
+              "active",
+              "paused",
+              "failed",
+              "finished24h"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Job"
+            },
+            "description": "Active and paused jobs first, then recent ones. Sites choose how many (CastCasket: up to 20)."
+          },
+          "control": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JobControl"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "summary",
+          "items",
+          "control"
+        ],
+        "description": "Background work. Optional: null when the site has no job system."
+      },
+      "Job": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Job id as a string (sites may use numbers or uuids)."
+          },
+          "type": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "paused",
+              "done",
+              "cancelled",
+              "failed"
+            ]
+          },
+          "progress": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "done": {
+                "type": "integer",
+                "description": "Handled, including skipped."
+              },
+              "failed": {
+                "type": "integer"
+              },
+              "percent": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "total",
+              "done",
+              "failed",
+              "percent"
+            ]
+          },
+          "etaSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "lastError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last time work happened on it.",
+            "format": "date-time"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "pause",
+                "resume",
+                "cancel",
+                "retry"
+              ]
+            },
+            "description": "Actions allowed now (with a write token)."
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "label",
+          "status",
+          "progress"
+        ]
+      },
+      "JobControl": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "URL template with {id}, e.g. \"https://example.com/api/admin/jobs/{id}\"."
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "POST",
+              "PATCH"
+            ]
+          },
+          "body": {
+            "type": "object",
+            "description": "JSON body template; \"{action}\" is replaced by the action name. Default {\"action\": \"{action}\"}.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "token": {
+            "type": "string",
+            "description": "Controls need the site's write (full) token, never the read token.",
+            "enum": [
+              "write"
+            ]
+          }
+        },
+        "required": [
+          "url",
+          "method"
+        ],
+        "description": "How to pause/resume/cancel/retry a job. Send JSON with the write token."
+      },
+      "Link": {
+        "type": "object",
+        "properties": {
+          "rel": {
+            "type": "string",
+            "description": "\"home\", \"status\", \"admin\", \"docs\", \"api\", \"repository\", \"logs\", \"billing\" or free text."
+          },
+          "label": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri"
+          }
+        },
+        "required": [
+          "rel",
+          "label",
+          "url"
+        ]
+      },
+      "Error": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      }
+    },
+    "securitySchemes": {
+      "readToken": {
+        "type": "http",
+        "scheme": "bearer",
+        "description": "A read-only token issued by the site. It must not allow any change. Job controls (optional) use the site's separate write token."
+      }
+    }
+  }
+}
