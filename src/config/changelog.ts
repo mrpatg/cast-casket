@@ -18,6 +18,12 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-12',
+    pr: 28,
+    title: 'Fuller owner API docs',
+    changes: ['The owner-only API description now lists every error, limit and sign-in option, for building a dashboard on top of it.'],
+  },
+  {
+    date: '2026-12-12',
     pr: 27,
     title: 'Background jobs you can watch',
     changes: [

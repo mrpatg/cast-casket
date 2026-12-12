@@ -184,9 +184,19 @@ A `PublicProfile` (`src/lib/profile.ts`) has `handle`, `name`, `avatar` (Google 
 
 A `PickList` (`src/lib/picks.ts`) has `id`, `name`, `note`, `owner.name`, `mine`, `path`, `shareUrl`, `people` (each with `status`, `born`, `died`, `age`, `photo`, `links`, `note`, `position`), `stats` (same as a title's), `headline` (for example "14 of 20 still alive"), `followers` (how many people follow the list) and `following` (whether you do). Lists can be followed but never added to another pick list. A `PickListSummary` is `{ id, name, count, path, updatedAt }`; a `FollowedPickList` adds `owner.name`.
 
+## Owner endpoints: calling them
+
+The owner endpoints (`/api/v1/admin/*` and `/openapi-admin.json`) answer `404` to anyone else, as if they
+didn't exist. Usage and users take only `Authorization: Bearer <ADMIN_TOKEN>`; the jobs endpoints and
+`/openapi-admin.json` also take a signed-in owner session (a confirmed address in `ADMIN_EMAILS`). Answers
+are `private, no-store`. GETs under `/api/v1/` share the per-IP limit of 120 a minute (`429`), owner or not.
+They answer no CORS preflight (`OPTIONS` is a `404`), so a dashboard on another origin has to call them
+from its server, not from the browser. Errors are `{"error": "message"}`: `400` bad input or invalid JSON,
+`404` not the owner or no such job, `415` a change without `content-type: application/json`, `429`, `500`.
+
 ## Owner: usage and cost
 
-`GET /api/v1/admin/usage?month=YYYY-MM` (default: this month so far) with `Authorization: Bearer <ADMIN_TOKEN>`. Anyone else gets `404`. Not cached by browsers; the server keeps a report for 10 minutes (a past month for 30 days).
+`GET /api/v1/admin/usage?month=YYYY-MM` (default: this month so far; a value that isn't `YYYY-MM` is ignored, so check `period.month`) with `Authorization: Bearer <ADMIN_TOKEN>`. Anyone else gets `404`. Not cached by browsers; the server keeps a report for 10 minutes (a past month for 30 days).
 
 The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the same on every site, so one dashboard can collect them:
 
