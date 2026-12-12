@@ -203,7 +203,10 @@ async function addTo(list: Summary, personId: number, button: HTMLButtonElement,
   }
 }
 
-if (signedIn && document.querySelector('[data-fav-kind], [data-pick-person], [data-needs-me]')) {
+let meRequested = false;
+function loadMe() {
+  if (!signedIn || meRequested || !document.querySelector('[data-fav-kind], [data-pick-person], [data-needs-me]')) return;
+  meRequested = true;
   api('GET', '/api/v1/me')
     .then((data) => {
       me = data as Me;
@@ -212,3 +215,6 @@ if (signedIn && document.querySelector('[data-fav-kind], [data-pick-person], [da
     })
     .catch(() => {});
 }
+loadMe();
+// Results added without a page load (scripts/browse.ts: filters, "Show more").
+document.addEventListener('castcasket:content', () => (me ? markFavorites() : loadMe()));

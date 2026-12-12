@@ -3,35 +3,53 @@ import Layout from '../../layouts/Layout.astro';
 import TitleTile from '../../components/TitleTile.astro';
 import DeathRow from '../../components/DeathRow.astro';
 import ErrorState from '../../components/ErrorState.astro';
-import { LISTS, isListName, list, type ListDeath, type ListTitle } from '../../lib/lists';
+import BrowseFilters from '../../components/BrowseFilters.astro';
+import MoreLink from '../../components/MoreLink.astro';
+import { LISTS, isListName, list, listFilters, type ListDeath, type ListTitle } from '../../lib/lists';
+import { NO_FILTERS, filterQuery, hasFilters, pageInfo, parseFilters, parsePaging, type Filters } from '../../lib/filters';
 
 const name = Astro.params.name;
 if (!isListName(name)) {
   Astro.response.status = 404;
 }
 const meta = isListName(name) ? LISTS[name] : null;
+const fields = isListName(name) ? listFilters(name) : [];
+const parsed = parseFilters(Astro.url.searchParams, false);
+const filters: Filters = { ...NO_FILTERS, ...Object.fromEntries(fields.map((k) => [k, parsed[k]])) };
+const paging = parsePaging(Astro.url.searchParams, name === 'recent-deaths' ? 40 : 48, 100, false);
 let items: ListTitle[] | ListDeath[] = [];
+let total = 0;
 try {
-  if (isListName(name)) items = await list(name, name === 'recent-deaths' ? 60 : 50);
+  if (isListName(name)) ({ items, total } = await list(name, { filters, limit: paging.limit, offset: paging.offset }));
 } catch (err) {
   console.error('list failed', name, err);
 }
+const info = pageInfo(paging, total);
+const base = `/lists/${name}`;
+const pageHref = (page: number) => `${base}?${filterQuery(filters, { page: page > 1 ? page : null, limit: Astro.url.searchParams.has('limit') ? paging.limit : null })}`.replace(/\?$/, '');
+const shown = Math.min(paging.offset + items.length, total);
 const others = Object.entries(LISTS).filter(([k]) => k !== name);
+const filtered = hasFilters(filters);
 ---
 
-<Layout title={meta?.heading ?? 'Not found'} description={meta?.description} noindex={!meta}>
+<Layout title={meta?.heading ?? 'Not found'} description={meta?.description} noindex={!meta || filtered || paging.page > 1}>
   {meta ? (
-    <section class="pt-8">
+    <section class="pt-8" id="list" data-browse>
       <p class="text-sm font-semibold uppercase tracking-widest text-primary"><a href="/lists" class="hover:underline">Lists</a></p>
       <h1 class="mt-1 font-display text-3xl">{meta.heading}</h1>
       <p class="mt-2 max-w-prose text-muted">{meta.description} Updated as titles are looked up and re-checked every few days.</p>
-      {items.length === 0 ? (
-        <p class="mt-6 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line">Nothing here yet. It fills in as titles are looked up.</p>
-      ) : name === 'recent-deaths' ? (
-        <ul class="mt-6 grid gap-3 sm:grid-cols-2" data-list>{(items as ListDeath[]).map((p) => <DeathRow person={p} />)}</ul>
-      ) : (
-        <ol class="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-list>{(items as ListTitle[]).map((t, i) => <TitleTile item={t} rank={i + 1} />)}</ol>
-      )}
+      <BrowseFilters action={base} filters={filters} fields={fields} clearHref={base} />
+      <div data-browse-results>
+        <p class="mt-4 text-sm text-muted" data-total>{total.toLocaleString('en-US')} {name === 'recent-deaths' ? (total === 1 ? 'person' : 'people') : total === 1 ? 'title' : 'titles'}{filtered ? ' match' : ''}</p>
+        {items.length === 0 ? (
+          <p class="mt-3 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line" data-empty>{filtered ? 'Nothing matches these filters. Try a wider range or another genre.' : 'Nothing here yet. It fills in as titles are looked up.'}</p>
+        ) : name === 'recent-deaths' ? (
+          <ul class="mt-3 grid gap-3 sm:grid-cols-2" data-list data-items>{(items as ListDeath[]).map((p) => <DeathRow person={p} />)}</ul>
+        ) : (
+          <ol class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-list data-items>{(items as ListTitle[]).map((t, i) => <TitleTile item={t} rank={paging.offset + i + 1} />)}</ol>
+        )}
+        <MoreLink href={info.hasMore ? pageHref(paging.page + 1) : null} note={total > items.length || paging.page > 1 ? `Showing ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')}` : undefined} />
+      </div>
       <nav class="mt-10 flex flex-wrap gap-2 text-sm" aria-label="Other lists">
         {others.map(([k, v]) => <a href={`/lists/${k}`} class="rounded-lg bg-surface px-3 py-1.5 ring-1 ring-line hover:bg-primary-soft">{v.short}</a>)}
       </nav>

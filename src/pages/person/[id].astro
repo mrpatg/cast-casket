@@ -5,7 +5,9 @@ import FavButton from '../../components/FavButton.astro';
 import PickButton from '../../components/PickButton.astro';
 import { parseId } from '../../lib/http';
 import { load, type Loaded } from '../../lib/page-load';
-import { personPage, type PersonPage } from '../../lib/person';
+import { CREDIT_SORTS, personCredits, personPage, type CreditSort, type PersonCredits, type PersonPage } from '../../lib/person';
+import { NO_FILTERS, filterQuery, parseFilters, parsePaging } from '../../lib/filters';
+import MoreLink from '../../components/MoreLink.astro';
 import { formatDate } from '../../lib/format';
 import { ldScript } from '../../lib/seo';
 import { site } from '../../config/site';
@@ -26,8 +28,25 @@ const markers = p
       ...(p.died && p.diedPrecision === 'day' ? [{ date: p.died, label: 'Died', tone: 'dead' as const }] : []),
     ].sort((a, b) => (a.date < b.date ? -1 : 1))
   : [];
-const topCredits = p?.knownFor.slice(0, 8) ?? [];
-const moreCredits = p?.knownFor.slice(8, 24) ?? [];
+// Their filmography, filtered by the genre chips, type and sort (same data as /api/v1/person/{id}/credits).
+const parsed = parseFilters(Astro.url.searchParams, false);
+const creditFilters = { ...NO_FILTERS, genre: parsed.genre, kind: parsed.kind };
+const sortParam = Astro.url.searchParams.get('sort') as CreditSort | null;
+const sort: CreditSort = sortParam && CREDIT_SORTS.includes(sortParam) ? sortParam : 'popular';
+const creditPaging = parsePaging(Astro.url.searchParams, 24, 100, false);
+const browsing = Boolean(creditFilters.genre || creditFilters.kind || sort !== 'popular' || creditPaging.page > 1);
+let credits: PersonCredits | null = null;
+if (p) {
+  try {
+    credits = await personCredits(p.id, creditFilters, creditPaging, sort);
+  } catch (err) {
+    console.error('person credits failed', p.id, err);
+  }
+}
+const creditItems = credits?.items ?? p?.knownFor ?? [];
+const creditsHref = (page: number) =>
+  `${p?.path}?${filterQuery({ genre: creditFilters.genre, kind: creditFilters.kind }, { sort: sort === 'popular' ? null : sort, page })}#credits`;
+const sortLabels: Record<CreditSort, string> = { popular: 'Best known', newest: 'Newest', oldest: 'Oldest' };
 const approx = p?.ageApproximate ? 'about ' : '';
 const statusLine = !p
   ? ''
@@ -52,7 +71,7 @@ const ld = p && {
 };
 ---
 
-<Layout fullTitle={p ? `${question} ${p.name} age and status · ${site.name}` : undefined} title={result.ok ? undefined : result.title} description={answerText || undefined} image={p ? `/og/person/${p.id}.png` : undefined} ogType={p ? 'profile' : undefined} noindex={!p}>
+<Layout fullTitle={p ? `${question} ${p.name} age and status · ${site.name}` : undefined} title={result.ok ? undefined : result.title} description={answerText || undefined} image={p ? `/og/person/${p.id}.png` : undefined} ogType={p ? 'profile' : undefined} noindex={!p || browsing}>
   {ld && <script type="application/ld+json" slot="head" set:html={ldScript(ld)} />}
   {p ? (
     <div class="accented" style={accentStyle(p.accent)}>
@@ -105,30 +124,66 @@ const ld = p && {
         </div>
       </section>
 
-      {topCredits.length > 0 && (
-        <section class="mt-4" aria-labelledby="known-for">
-          <h2 id="known-for" class="font-display text-xl">Known for</h2>
-          <ul class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4" data-known-for>
-            {topCredits.map((c) => (
-              <li>
-                <a href={c.path} class="block rounded-2xl bg-surface p-2 ring-1 ring-line hover:ring-primary">
-                  {c.poster ? <img src={c.poster} alt="" loading="lazy" width="185" height="278" class="aspect-[2/3] w-full rounded-xl object-cover" /> : <span class="block aspect-[2/3] w-full rounded-xl bg-ink/10"></span>}
-                  <span class="mt-1.5 block truncate text-sm font-semibold">{c.title}</span>
-                  <span class="block truncate text-xs text-muted">{[c.year, c.character && `as ${c.character}`].filter(Boolean).join(' · ')}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-          {moreCredits.length > 0 && (
-            <p class="mt-3 text-sm text-muted" data-more-credits>
-              Also in{' '}
-              {moreCredits.map((c, i) => (
-                <>
-                  <a href={c.path} class="text-primary hover:underline">{c.title}</a>{c.year ? ` (${c.year})` : ''}{i < moreCredits.length - 1 ? ', ' : '.'}
-                </>
-              ))}
-            </p>
+      {(creditItems.length > 0 || browsing) && (
+        <section class="mt-4" aria-labelledby="known-for" id="credits" data-browse>
+          <h2 id="known-for" class="font-display text-xl">Known for <span class="text-base font-normal text-muted">· {plural(p.creditCount, 'movie or show', 'movies and shows')}</span></h2>
+          {credits && credits.genres.length > 0 && (
+            <form method="get" action={p.path} data-filters class="mt-3 flex flex-col gap-3" aria-label="Filter their movies and shows">
+              <fieldset>
+                <legend class="sr-only">Genre</legend>
+                <div class="flex flex-wrap gap-1.5" data-genre-chips>
+                  {[{ slug: '', name: 'All', count: p.creditCount }, ...credits.genres].map((g) => (
+                    <label class="cursor-pointer rounded-lg bg-surface px-2.5 py-1 text-sm ring-1 ring-line hover:bg-primary-soft has-checked:bg-primary has-checked:text-primary-foreground has-checked:ring-primary has-focus-visible:outline-2 has-focus-visible:outline-primary">
+                      <input type="radio" name="genre" value={g.slug} checked={(creditFilters.genre ?? '') === g.slug} class="sr-only" data-genre-chip={g.slug || 'all'} />
+                      {g.name} <span class="opacity-70">{g.count}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div class="flex flex-wrap items-center gap-3 text-sm">
+                <fieldset class="flex overflow-hidden rounded-xl ring-1 ring-line">
+                  <legend class="sr-only">Type</legend>
+                  {[{ value: '', label: 'All' }, { value: 'movie', label: 'Movies' }, { value: 'tv', label: 'TV' }].map((k) => (
+                    <label class="cursor-pointer border-line px-3 py-1 not-first:border-l has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:outline-2 has-focus-visible:outline-primary">
+                      <input type="radio" name="kind" value={k.value} checked={(creditFilters.kind ?? '') === k.value} class="sr-only" />
+                      {k.label}
+                    </label>
+                  ))}
+                </fieldset>
+                <label class="flex items-center gap-1.5 text-muted">
+                  Sort
+                  <select name="sort" class="rounded-xl bg-surface px-2 py-1 text-ink ring-1 ring-line">
+                    {CREDIT_SORTS.map((s) => <option value={s === 'popular' ? '' : s} selected={sort === s}>{sortLabels[s]}</option>)}
+                  </select>
+                </label>
+                <button type="submit" data-apply class="rounded-xl bg-primary px-3 py-1 font-semibold text-primary-foreground hover:opacity-90">Apply</button>
+                <a href={`${p.path}#credits`} data-clear-filters hidden={!browsing} class="font-semibold text-primary hover:underline">Clear</a>
+              </div>
+            </form>
           )}
+          <div data-browse-results>
+            {creditItems.length === 0 ? (
+              <p class="mt-3 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line" data-empty>None of their movies or shows match.</p>
+            ) : (
+              <ul class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-6" data-known-for data-items>
+                {creditItems.map((c) => (
+                  <li data-credit={`${c.kind}:${c.id}`}>
+                    <a href={c.path} class="block rounded-2xl bg-surface p-2 ring-1 ring-line hover:ring-primary">
+                      {c.poster ? <img src={c.poster} alt="" loading="lazy" width="185" height="278" class="aspect-[2/3] w-full rounded-xl object-cover" /> : <span class="block aspect-[2/3] w-full rounded-xl bg-ink/10"></span>}
+                      <span class="mt-1.5 block truncate text-sm font-semibold">{c.title}</span>
+                      <span class="block truncate text-xs text-muted">{[c.year, c.kind === 'tv' ? 'TV' : null, c.character && `as ${c.character}`].filter(Boolean).join(' · ')}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {credits && (
+              <MoreLink
+                href={credits.hasMore ? creditsHref(credits.page + 1) : null}
+                note={credits.total > credits.items.length ? `Showing ${Math.min(credits.page * credits.limit, credits.total)} of ${credits.total}` : undefined}
+              />
+            )}
+          </div>
         </section>
       )}
 
