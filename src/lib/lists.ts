@@ -12,6 +12,7 @@ import { getDb, schema } from '../db';
 import { genre, genreIds, genreSlugs } from '../config/genres';
 import { NO_FILTERS, type Filters } from './filters';
 import type { TitlePage } from './titles';
+import { slugify } from './http';
 
 const { title, death, deathCredit } = schema;
 
@@ -43,6 +44,8 @@ export interface ListTitle {
 export interface ListDeath {
   id: number;
   name: string;
+  /** Their person page, e.g. /person/5-jane-doe. */
+  path: string;
   died: string;
   diedPrecision: 'day' | 'month' | 'year' | null;
   age: number | null;
@@ -277,6 +280,7 @@ export async function recentDeaths(q: ListQuery = {}): Promise<ListResult<ListDe
     return {
       id: p.personId,
       name: p.name,
+      path: `/person/${p.personId}-${slugify(p.name)}`,
       died: p.died,
       diedPrecision: (p.diedPrecision as ListDeath['diedPrecision']) ?? null,
       age: p.age,

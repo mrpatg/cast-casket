@@ -20,6 +20,7 @@ with Drizzle, Playwright tests, Workers Builds deploying `master`.
 ```
 src/
   config/site.ts        # name, copy, colors, cache times, caps
+  config/tokens.ts      # design tokens for the Android app, served at /styleguide.json (guide + Compose theme in docs/mobile/)
   config/changelog.ts   # public changelog (/changelog, /api/v1/changelog): one entry per merged PR
   lib/tmdb.ts           # TMDB client (TMDB_API_KEY, v3 key or v4 token), response types, image URLs
   lib/wikidata.ts       # batched SPARQL lookup by TMDB person id (P4985): dates + precision, enwiki, IMDb, Commons photo
@@ -167,6 +168,10 @@ src/
   `line`, plus `alive` (green) and `dead` (mourning violet) for cast status.
   No raw Tailwind colors (they break dark mode). Light/dark follows the
   device unless picked with `ThemeSwitch` in the footer (cookie, `/theme`).
+- **Mobile style guide.** `src/config/tokens.ts` (served at `/styleguide.json`),
+  `docs/mobile/style-guide.md` and `docs/mobile/CastCasketTheme.kt` describe the
+  look for the Android app. When colors in `site.ts` or `global.css`, radii or
+  type change, update all three (a test checks tokens against `global.css`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
 - **Privacy and terms.** `/privacy` and `/terms` are linked from the footer and
   from Google's OAuth consent screen. Keep `/privacy` in step when accounts,
