@@ -23,8 +23,8 @@ export const GET: APIRoute = ({ params, url }) => {
     throw err;
   }
   return respond(async () => {
-    const { items, total } = await list(name, { filters, limit: paging.limit, offset: paging.offset });
-    return { name, ...LISTS[name], filters, ...pageInfo(paging, total), items };
+    const { items, total, genres } = await list(name, { filters, limit: paging.limit, offset: paging.offset });
+    return { name, ...LISTS[name], filters, genres, ...pageInfo(paging, total), items };
   });
 };
 export const OPTIONS: APIRoute = options;

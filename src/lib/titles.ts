@@ -7,7 +7,7 @@
 import { waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { savedTallies, saveTitle } from './lists';
-import { genreSlugs } from '../config/genres';
+import { genreSlugs, tallyGenres, type GenreCount } from '../config/genres';
 import { NO_FILTERS, hasFilters, inDeadRange, inYearRange, type Filters } from './filters';
 import { accentFor, type Accent } from './accent';
 import { titleCommunity, type Community } from './community';
@@ -170,15 +170,21 @@ export interface SearchTally {
 
 export interface SearchPage {
   query: string;
-  /** TMDB results page (20 results before filters). */
+  /** First TMDB results page read (20 results each, before filters). */
   page: number;
+  /** The TMDB page to ask for next (`?page=`), or null at the end. Filtered searches can read several pages at once. */
+  nextPage: number | null;
+  /** How many TMDB pages this response read (1 without filters; up to site.search.maxPages with). */
+  scannedPages: number;
   totalPages: number;
   totalResults: number;
   hasMore: boolean;
   /** The filters applied to `results` (people are never filtered). */
   filters: Filters;
-  /** Movies and shows on this page left out by the filters. */
+  /** Movies and shows read but left out by the filters. */
   hidden: number;
+  /** Genres among the movies and shows read that match the other filters (the genre filter aside), most first. */
+  genres: GenreCount[];
   /** Movies and TV shows. */
   results: SearchResult[];
   /** People on the same results page (same shape as /people/search), so the main search finds actors too. */
@@ -194,67 +200,88 @@ export const tvPath = (id: number, title: string) => `/tv/${id}-${slugify(title)
 /* ---------- Search ---------- */
 
 /**
- * TMDB multi-search, one results page at a time. Filters apply to that
- * page's movies and shows, so a filtered page can come back short or empty
- * while `hasMore` is still true. The cast range (deadMin/deadMax) can only
- * match titles that have been looked up before (`tally` set).
+ * TMDB multi-search. Without filters this is one TMDB results page (20).
+ * With filters, TMDB pages are read from `page` on until at least
+ * `site.search.minResults` movies and shows match or `site.search.maxPages`
+ * pages have been read (TMDB's search can't filter by genre itself); ask for
+ * `nextPage` to carry on. `genres` counts the genres among the results read
+ * (ignoring the genre filter), so a picker only offers genres that have
+ * results. The cast range (deadMin/deadMax) only matches titles looked up
+ * before (`tally` set). People come from the first page read and are never filtered.
  */
 export async function search(query: string, page = 1, filters: Filters = NO_FILTERS): Promise<SearchPage> {
   const q = query.trim().slice(0, 100);
-  if (!q) return { query: q, page: 1, totalPages: 0, totalResults: 0, hasMore: false, filters, hidden: 0, results: [], people: [] };
-  const data = await tmdb<TmdbSearch>('/search/multi', { query: q, page, include_adult: 'false' }, site.cache.search);
-  const found: SearchResult[] = data.results
-    .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
-    .map((r) => {
-      const kind = r.media_type as 'movie' | 'tv';
-      const title = (r.title ?? r.name ?? 'Untitled').trim();
-      return {
-        kind,
-        id: r.id,
-        title,
-        year: yearOf(kind === 'movie' ? r.release_date : r.first_air_date),
-        overview: r.overview ?? '',
-        poster: image(r.poster_path, 'w185'),
-        path: kind === 'movie' ? moviePath(r.id, title) : tvPath(r.id, title),
-        genres: genreSlugs(kind, r.genre_ids),
-        tally: null as SearchTally | null,
-      };
-    });
-  try {
-    const saved = await savedTallies(found.map((r) => `${r.kind}:${r.id}`));
-    for (const r of found) {
-      const t = saved.get(`${r.kind}:${r.id}`);
-      if (t) r.tally = { castTotal: t.castTotal, alive: t.alive, dead: t.dead, unknown: t.unknown, percentDead: t.percentDead, checkedAt: t.checkedAt };
+  if (!q) return { query: q, page: 1, nextPage: null, scannedPages: 0, totalPages: 0, totalResults: 0, hasMore: false, filters, hidden: 0, genres: [], results: [], people: [] };
+  const filtered = hasFilters(filters);
+  const others = (r: SearchResult) =>
+    (!filters.kind || r.kind === filters.kind) && inYearRange(filters, r.year) && inDeadRange(filters, r.tally?.percentDead);
+  const found: SearchResult[] = [];
+  let people: PersonResult[] = [];
+  let data: TmdbSearch | null = null;
+  let p = page;
+  let scanned = 0;
+  do {
+    data = await tmdb<TmdbSearch>('/search/multi', { query: q, page: p, include_adult: 'false' }, site.cache.search);
+    const onPage = data.results
+      .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
+      .map((r): SearchResult => {
+        const kind = r.media_type as 'movie' | 'tv';
+        const title = (r.title ?? r.name ?? 'Untitled').trim();
+        return {
+          kind,
+          id: r.id,
+          title,
+          year: yearOf(kind === 'movie' ? r.release_date : r.first_air_date),
+          overview: r.overview ?? '',
+          poster: image(r.poster_path, 'w185'),
+          path: kind === 'movie' ? moviePath(r.id, title) : tvPath(r.id, title),
+          genres: genreSlugs(kind, r.genre_ids),
+          tally: null,
+        };
+      });
+    try {
+      const saved = await savedTallies(onPage.map((r) => `${r.kind}:${r.id}`));
+      for (const r of onPage) {
+        const t = saved.get(`${r.kind}:${r.id}`);
+        if (t) r.tally = { castTotal: t.castTotal, alive: t.alive, dead: t.dead, unknown: t.unknown, percentDead: t.percentDead, checkedAt: t.checkedAt };
+      }
+    } catch (err) {
+      console.error('search: saved tallies failed', err);
     }
-  } catch (err) {
-    console.error('search: saved tallies failed', err);
-  }
-  const results = hasFilters(filters)
-    ? found.filter(
-        (r) =>
-          (!filters.kind || r.kind === filters.kind) &&
-          (!filters.genre || r.genres.includes(filters.genre)) &&
-          inYearRange(filters, r.year) &&
-          inDeadRange(filters, r.tally?.percentDead),
-      )
-    : found;
-  const people: PersonResult[] = data.results
-    .filter((r) => r.media_type === 'person' && r.name)
-    .map((r) => ({
-      id: r.id,
-      name: r.name!,
-      photo: image(r.profile_path, 'w185'),
-      knownFor: (r.known_for ?? []).map((k) => k.title ?? k.name ?? '').filter(Boolean).slice(0, 3),
-      path: `/person/${r.id}-${slugify(r.name!)}`,
-    }));
+    found.push(...onPage);
+    if (scanned === 0) {
+      people = data.results
+        .filter((r) => r.media_type === 'person' && r.name)
+        .map((r) => ({
+          id: r.id,
+          name: r.name!,
+          photo: image(r.profile_path, 'w185'),
+          knownFor: (r.known_for ?? []).map((k) => k.title ?? k.name ?? '').filter(Boolean).slice(0, 3),
+          path: `/person/${r.id}-${slugify(r.name!)}`,
+        }));
+    }
+    scanned++;
+    p = data.page + 1;
+  } while (
+    filtered &&
+    p <= data.total_pages &&
+    scanned < site.search.maxPages &&
+    found.filter((r) => others(r) && (!filters.genre || r.genres.includes(filters.genre))).length < site.search.minResults
+  );
+  const matchOthers = filtered ? found.filter(others) : found;
+  const results = filters.genre ? matchOthers.filter((r) => r.genres.includes(filters.genre!)) : matchOthers;
+  const nextPage = p <= data.total_pages ? p : null;
   return {
     query: q,
-    page: data.page,
+    page: data.page - scanned + 1,
+    nextPage,
+    scannedPages: scanned,
     totalPages: data.total_pages,
     totalResults: data.total_results,
-    hasMore: data.page < data.total_pages,
+    hasMore: nextPage !== null,
     filters,
     hidden: found.length - results.length,
+    genres: tallyGenres(matchOthers.map((r) => r.genres), filters.genre),
     results,
     people,
   };

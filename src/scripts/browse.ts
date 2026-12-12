@@ -60,6 +60,10 @@ async function reload(form: HTMLFormElement) {
     const current = region.querySelector('[data-browse-results]');
     if (!fresh || !current) return location.assign(url);
     current.replaceWith(document.importNode(fresh, true));
+    // The genre picker offers only genres with results, which change with the other filters.
+    const freshGenres = doc.getElementById(region.id)?.querySelector('[data-filter-genre]');
+    const genres = region.querySelector('[data-filter-genre]') as HTMLElement | null;
+    if (freshGenres && genres && document.activeElement !== genres) genres.innerHTML = freshGenres.innerHTML;
     history.replaceState(history.state, '', url);
     const clear = region.querySelector<HTMLElement>('[data-clear-filters]');
     if (clear) clear.hidden = !filtersSet(form);

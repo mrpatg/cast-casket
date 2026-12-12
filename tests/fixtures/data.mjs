@@ -220,3 +220,17 @@ export function exportsFor(file) {
 tmdb['/movie/changes'] = { page: 1, total_pages: 1, total_results: 2, results: [{ id: 9001, adult: false }, { id: 4242, adult: null }] };
 tmdb['/tv/changes'] = { page: 1, total_pages: 1, total_results: 1, results: [{ id: 9100, adult: false }] };
 tmdb['/person/changes'] = { page: 1, total_pages: 1, total_results: 2, results: [{ id: 1, adult: false }, { id: 2, adult: false }] };
+
+/**
+ * /search/multi?query=many: 3 pages of 20 made-up movies, for filtered search
+ * reading on. Pages 1 and 2 are dramas; page 3 has 5 westerns and 15 comedies.
+ */
+export function manySearch(page) {
+  const p = Math.min(Math.max(page, 1), 3);
+  const results = Array.from({ length: 20 }, (_, i) => {
+    const n = (p - 1) * 20 + i + 1;
+    const genre = p < 3 ? 18 : i < 5 ? 37 : 35;
+    return { id: 9700 + n, media_type: 'movie', title: `Many Film ${n}`, release_date: `${1950 + n}-01-01`, overview: '', poster_path: null, genre_ids: [genre] };
+  });
+  return { page: p, total_pages: 3, total_results: 60, results };
+}

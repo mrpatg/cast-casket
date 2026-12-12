@@ -9,7 +9,7 @@
  */
 import { and, desc, asc, eq, gte, inArray, isNotNull, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '../db';
-import { genre, genreIds, genreSlugs } from '../config/genres';
+import { GENRES, genre, genreCountsOf, genreIds, genreSlugs, type Genre, type GenreCount } from '../config/genres';
 import { NO_FILTERS, type Filters } from './filters';
 import type { TitlePage } from './titles';
 import { slugify } from './http';
@@ -184,16 +184,29 @@ export interface ListQuery {
 }
 export interface ListResult<T> {
   items: T[];
+  /** Genres among everything matching the other filters (not the genre one), most first: what a genre picker should offer. */
+  genres: GenreCount[];
   /** Matches across all pages. */
   total: number;
 }
+
+/** Does the saved title have this genre? */
+const hasGenre = (g: Genre) => or(...genreIds(g).map((id) => like(title.genreIds, `%|${id}|%`)))!;
+
+/** One row: how many rows have each genre (`has` says whether a row has it). */
+const genreColumns = (has: (g: Genre) => SQL) =>
+  // Each needs its own alias: D1 names columns by their SQL text, and genres with the same shape would collide.
+  Object.fromEntries(GENRES.map((g, i) => [g.slug, sql<number>`coalesce(sum(case when ${has(g)} then 1 else 0 end), 0)`.as(`genre_${i}`)]));
+
+const genreRow = (row: Record<string, unknown> | undefined, keep: string | null) =>
+  genreCountsOf(new Map(GENRES.map((g) => [g.slug, Number(row?.[g.slug] ?? 0)])), keep);
 
 /** SQL conditions for the filters on saved titles. */
 function titleConditions(f: Filters): SQL[] {
   const c: SQL[] = [];
   if (f.kind) c.push(eq(title.kind, f.kind));
   const g = genre(f.genre);
-  if (g) c.push(or(...genreIds(g).map((id) => like(title.genreIds, `%|${id}|%`)))!);
+  if (g) c.push(hasGenre(g));
   if (f.deadMin !== null) c.push(gte(title.percentDead, f.deadMin));
   if (f.deadMax !== null) c.push(lte(title.percentDead, f.deadMax));
   if (f.yearMin !== null) c.push(gte(title.startYear, f.yearMin));
@@ -204,12 +217,15 @@ function titleConditions(f: Filters): SQL[] {
 /** One page of saved titles plus the total count, in one round trip. */
 async function pagedTitles(base: SQL[], order: SQL[], q: ListQuery, defaultLimit: number): Promise<ListResult<ListTitle>> {
   const db = getDb();
-  const where = and(...base, ...titleConditions(q.filters ?? NO_FILTERS));
-  const [rows, counted] = await db.batch([
+  const f = q.filters ?? NO_FILTERS;
+  const where = and(...base, ...titleConditions(f));
+  const [rows, counted, genreCounts] = await db.batch([
     db.select().from(title).where(where).orderBy(...order).limit(q.limit ?? defaultLimit).offset(q.offset ?? 0),
     db.select({ n: sql<number>`count(*)` }).from(title).where(where),
+    // Genres among everything the other filters match, so a picker only offers genres that have results.
+    db.select(genreColumns(hasGenre)).from(title).where(and(...base, ...titleConditions({ ...f, genre: null }))),
   ]);
-  return { items: rows.map(toListTitle), total: Number(counted[0]?.n ?? 0) };
+  return { items: rows.map(toListTitle), total: Number(counted[0]?.n ?? 0), genres: genreRow(genreCounts[0], f.genre) };
 }
 
 /** Titles whose latest cast death is most recent. */
@@ -242,19 +258,20 @@ export async function recentDeaths(q: ListQuery = {}): Promise<ListResult<ListDe
   const db = getDb();
   const f = q.filters ?? NO_FILTERS;
   const since = new Date(Date.now() - 2 * 365 * 24 * 3600 * 1000).toISOString().slice(0, 10);
+  /** They were in a saved title matching these conditions. */
+  const inTitle = (conds: SQL[]) =>
+    sql`exists (select 1 from ${deathCredit} inner join ${title} on ${title.key} = ${deathCredit.titleKey} where ${deathCredit.personId} = ${death.personId} and ${and(...conds)})`;
   const titleConds = titleConditions({ ...NO_FILTERS, genre: f.genre, kind: f.kind });
-  const where = and(
-    gte(death.died, since),
-    ...(titleConds.length
-      ? [sql`exists (select 1 from ${deathCredit} inner join ${title} on ${title.key} = ${deathCredit.titleKey} where ${deathCredit.personId} = ${death.personId} and ${and(...titleConds)})`]
-      : []),
-  );
-  const [people, counted] = await db.batch([
+  const where = and(gte(death.died, since), ...(titleConds.length ? [inTitle(titleConds)] : []));
+  const kindConds = titleConditions({ ...NO_FILTERS, kind: f.kind });
+  const [people, counted, genreCounts] = await db.batch([
     db.select().from(death).where(where).orderBy(desc(death.died), asc(death.name)).limit(q.limit ?? 40).offset(q.offset ?? 0),
     db.select({ n: sql<number>`count(*)` }).from(death).where(where),
+    db.select(genreColumns((g) => inTitle([...kindConds, hasGenre(g)]))).from(death).where(gte(death.died, since)),
   ]);
   const total = Number(counted[0]?.n ?? 0);
-  if (!people.length) return { items: [], total };
+  const genres = genreRow(genreCounts[0], f.genre);
+  if (!people.length) return { items: [], total, genres };
   const credits = await db
     .select({
       personId: deathCredit.personId,
@@ -296,7 +313,7 @@ export async function recentDeaths(q: ListQuery = {}): Promise<ListResult<ListDe
       credits: { movies: mine.filter((c) => c.kind !== 'tv').length, shows: mine.filter((c) => c.kind === 'tv').length },
     };
   });
-  return { items, total };
+  return { items, total, genres };
 }
 
 /** Which filters each list takes (recent-deaths: genre and kind only). */

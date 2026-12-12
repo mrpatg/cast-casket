@@ -97,9 +97,12 @@ src/
 - **Genres, filters and pages.** Saved titles keep TMDB genre ids
   (`title.genre_ids`, "|18|35|"; null until known, filled by the `genres`
   job, which queues itself hourly while any are missing). Every list and search take the same filters
-  (`lib/filters.ts`) and lists are paged with a total count. Search filters
-  each TMDB page (so pages can be short); the cast range there matches only
-  saved tallies. Person pages filter their whole filmography with genre chips
+  (`lib/filters.ts`) and lists are paged with a total count. Both answer with
+  `genres` (genres among the results, other filters applied) and pickers offer
+  only those. Filtered search reads TMDB pages until `site.search.minResults`
+  match (at most `maxPages`, continue with `nextPage`); the cast range there
+  matches only saved tallies. Genre count columns need their own SQL aliases
+  (D1 names columns by their text, so same-shaped expressions collide). Person pages filter their whole filmography with genre chips
   (`/api/v1/person/{id}/credits`, no extra TMDB call). Web pages use
   `BrowseFilters`/`MoreLink` (plain GET forms and links; `scripts/browse.ts`
   swaps results in place). Filtered or paged views are `noindex`.

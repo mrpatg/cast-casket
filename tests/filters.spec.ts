@@ -58,6 +58,20 @@ test('lists: genres on items, filters and pages', async ({ request }) => {
   const none = await get(request, '/api/v1/lists/last-one-standing?genre=comedy');
   expect(none).toMatchObject({ items: [], total: 0, totalPages: 0, hasMore: false });
   expect(titles(await get(request, '/api/v1/lists/still-here?genre=romance'))).toEqual(['Quiet Harbor']);
+  // Genres to offer: only those in the list, with the other filters applied, and the picked one even at 0.
+  const losses = (await get(request, '/api/v1/lists/recent-losses')).genres.map((g: { slug: string }) => g.slug);
+  expect(losses).toEqual(expect.arrayContaining(['drama', 'comedy', 'western', 'fantasy', 'science-fiction']));
+  expect(losses).not.toContain('horror');
+  expect((await get(request, '/api/v1/lists/recent-losses?kind=tv')).genres).toEqual([
+    { slug: 'comedy', name: 'Comedy', count: 1 },
+    { slug: 'fantasy', name: 'Fantasy', count: 1 },
+    { slug: 'science-fiction', name: 'Science fiction', count: 1 },
+  ]);
+  expect((await get(request, '/api/v1/lists/last-one-standing?genre=comedy')).genres).toEqual([
+    { slug: 'western', name: 'Western', count: 1 },
+    { slug: 'comedy', name: 'Comedy', count: 0 },
+  ]);
+  expect((await get(request, '/api/v1/lists/recent-deaths')).genres.map((g: { slug: string }) => g.slug)).toContain('drama');
 
   // Paging: one per page.
   const first = await get(request, '/api/v1/lists/recent-losses?limit=1');
@@ -95,7 +109,31 @@ test('search: genres, saved tallies and filters', async ({ request }) => {
   expect(titles({ items: (await get(request, '/api/v1/search?q=all&kind=movie')).results })).toEqual(['Midnight Ferry']);
   expect(titles({ items: (await get(request, '/api/v1/search?q=all&deadMin=40&deadMax=60')).results })).toEqual(['Midnight Ferry']);
   expect(await get(request, '/api/v1/search?q=all&deadMin=90')).toMatchObject({ results: [], hidden: 2 });
+  // Only genres that are in the results, for the picker.
+  expect(all.genres.map((g: { slug: string }) => g.slug)).toEqual(['comedy', 'drama', 'fantasy', 'science-fiction']);
+  expect((await get(request, '/api/v1/search?q=all&kind=movie')).genres).toEqual([{ slug: 'drama', name: 'Drama', count: 1 }]);
   expect((await request.get('/api/v1/search?q=all&genre=nope')).status()).toBe(400);
+});
+
+test('search reads on until enough results match a filter', async ({ request }) => {
+  const plain = await get(request, '/api/v1/search?q=many');
+  expect(plain).toMatchObject({ page: 1, nextPage: 2, scannedPages: 1, hasMore: true, totalPages: 3 });
+  expect(plain.results).toHaveLength(20);
+  // The first page is all dramas, so that's the only genre to offer.
+  expect(plain.genres).toEqual([{ slug: 'drama', name: 'Drama', count: 20 }]);
+
+  // Westerns are only on page 3: it reads all three pages.
+  const westerns = await get(request, '/api/v1/search?q=many&genre=western');
+  expect(westerns).toMatchObject({ page: 1, scannedPages: 3, nextPage: null, hasMore: false, hidden: 55 });
+  expect(westerns.results).toHaveLength(5);
+  expect(westerns.genres.map((g: { slug: string }) => g.slug)).toEqual(['drama', 'comedy', 'western']);
+
+  // Enough dramas on page 1: it stops there.
+  const dramas = await get(request, '/api/v1/search?q=many&genre=drama');
+  expect(dramas).toMatchObject({ scannedPages: 1, nextPage: 2 });
+  expect(dramas.results).toHaveLength(20);
+  // Starting further on.
+  expect(await get(request, '/api/v1/search?q=many&genre=comedy&page=2')).toMatchObject({ page: 2, scannedPages: 2, nextPage: null });
 });
 
 test("person credits: their whole filmography by genre, type and year, in pages", async ({ request }) => {
@@ -139,6 +177,14 @@ test('list pages: filter bar, two-ended slider and show more', async ({ page }) 
 
   await page.goto('/lists/recent-losses');
   await expect(page.locator('[data-apply]')).toBeHidden();
+  // The picker offers only genres in this list.
+  await expect(page.locator('[data-filter-genre] option[value=western]')).toHaveCount(1);
+  await expect(page.locator('[data-filter-genre] option[value=horror]')).toHaveCount(0);
+  await page.locator('label:has(input[name=kind][value=tv])').click();
+  await expect(page.locator('[data-filter-genre] option[value=western]')).toHaveCount(0);
+  await expect(page.locator('[data-filter-genre] option[value=comedy]')).toHaveText('Comedy (1)');
+  await page.locator('label:has(input[name=kind][value=""])').click();
+  await expect(page.locator('[data-filter-genre] option[value=western]')).toHaveCount(1);
   await page.locator('[data-filter-genre]').selectOption('drama');
   await expect(page).toHaveURL(/genre=drama/);
   await expect(items).toHaveCount(1);
@@ -175,7 +221,14 @@ test('search page: filters, tallies and genres', async ({ page }) => {
   await expect(page).toHaveURL(/q=all&genre=comedy|genre=comedy.*q=all/);
   await expect(results).toHaveCount(1);
   await expect(results.first()).toContainText('Harbor Lights');
-  await expect(page.locator('[data-hidden-note]')).toContainText('1 result on this page hidden');
+  await expect(page.locator('[data-hidden-note]')).toContainText('1 result hidden');
+
+  // A genre only further into the results: the page reads on to find them.
+  await page.goto('/search?q=many');
+  await expect(page.locator('[data-filter-genre] option')).toHaveText(['Any genre', 'Drama (20)']);
+  await page.goto('/search?q=many&genre=western');
+  await expect(results).toHaveCount(5);
+  await expect(page.locator('[data-more]')).toHaveCount(0);
 
   await page.goto('/search?q=all&kind=movie');
   await expect(results).toHaveCount(1);

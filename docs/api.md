@@ -106,11 +106,18 @@ A bad value answers 400 with a message. Paged responses carry `page`, `limit`, `
 
 - **Lists**: every filter applies, except `recent-deaths`, which takes only `genre` and `kind`
   (people who were in a saved title of that genre or kind).
-- **Search** pages through TMDB's results 20 at a time and filters each page, so a filtered
-  page can be short or empty while `hasMore` is still true: ask for the next page. `hidden`
-  says how many on the page the filters left out. `deadMin`/`deadMax` only match titles
-  with a saved `tally` (looked up before). People are never filtered.
+- **Search**: TMDB's search can't filter, so a filtered search reads TMDB results pages (20
+  each) from `page` on until 10 movies and shows match or it has read 5 pages (cached, so
+  repeats are cheap). Carry on with `?page={nextPage}` (null at the end); `scannedPages` says
+  how many it read and `hidden` how many the filters left out. `deadMin`/`deadMax` only match
+  titles with a saved `tally` (looked up before). People come from the first page read and
+  are never filtered.
 - **Person credits** take `genre`, `kind`, `yearMin`, `yearMax` and `sort`.
+
+**Genre pickers.** Lists and search answer with `genres`: `[{ slug, name, count }]`, the genres
+among the results matching the other filters (the genre filter aside), most first, with the
+picked genre always listed (even at 0). Offer only these, so picking a genre never comes back
+empty. Person credits have the same `genres`, over their whole filmography.
 
 Items carry `genres` as slugs; map them to names with `/genres`. `TitlePage` has TMDB's
 genre names in `genres` and the ids in `genreIds`.
