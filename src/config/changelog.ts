@@ -18,7 +18,7 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-12',
-    pr: 0,
+    pr: 26,
     title: 'Genres, filters and more results',
     changes: [
       'Every list and search can be filtered by genre, movies or TV, years, and a two-ended slider for how much of the cast is gone. Lists show more results as you scroll instead of stopping at a fixed number.',
