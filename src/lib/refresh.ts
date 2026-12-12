@@ -1,11 +1,12 @@
 /**
  * The scheduled refresh (src/worker.ts): looks up a few popular titles that
- * aren't saved yet and re-checks the stalest saved ones.
+ * aren't saved yet, re-checks the stalest saved ones and fills in genres
+ * for titles saved before genres were kept.
  */
 import { site } from '../config/site';
-import { savedKeys, saveTitle, stalestTitles } from './lists';
+import { savedKeys, saveTitle, setGenres, stalestTitles, titlesMissingGenres } from './lists';
 import { buildMovie, buildTv } from './titles';
-import { tmdb, type TmdbSearch } from './tmdb';
+import { tmdb, type TmdbMovie, type TmdbSearch, type TmdbTv } from './tmdb';
 
 /** Popular titles to discover, rotating through top-rated pages over the day. */
 async function candidates(): Promise<{ kind: 'movie' | 'tv'; id: number }[]> {
@@ -52,6 +53,18 @@ export async function refresh(newCount: number, staleCount: number): Promise<{ a
   }
   if (staleCount > 0) {
     for (const t of await stalestTitles(site.refresh.staleAfter, staleCount)) await run(t.kind, t.tmdbId, refreshed);
+  }
+  try {
+    for (const t of await titlesMissingGenres(site.refresh.genresPerRun)) {
+      // Same TMDB request (and so the same cached response) as the title pages.
+      const details =
+        t.kind === 'movie'
+          ? await tmdb<TmdbMovie>(`/movie/${t.tmdbId}`, { append_to_response: 'credits,external_ids' }, site.cache.title)
+          : await tmdb<TmdbTv>(`/tv/${t.tmdbId}`, { append_to_response: 'aggregate_credits,external_ids' }, site.cache.title);
+      await setGenres(t.kind, t.tmdbId, (details.genres ?? []).map((g) => g.id));
+    }
+  } catch (err) {
+    console.error('refresh: genre backfill failed', err);
   }
   console.log(`refresh: added ${added.join(', ') || 'none'}; refreshed ${refreshed.join(', ') || 'none'}`);
   return { added, refreshed };

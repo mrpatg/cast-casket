@@ -3,73 +3,95 @@ import Layout from '../layouts/Layout.astro';
 import ErrorState from '../components/ErrorState.astro';
 import FavButton from '../components/FavButton.astro';
 import PickButton from '../components/PickButton.astro';
+import BrowseFilters from '../components/BrowseFilters.astro';
+import MoreLink from '../components/MoreLink.astro';
+import StatusBar from '../components/StatusBar.astro';
+import { genreName } from '../config/genres';
+import { filterQuery, hasFilters, parseFilters } from '../lib/filters';
 import { load } from '../lib/page-load';
-import { search } from '../lib/titles';
+import { search, statsFor } from '../lib/titles';
 
 const q = Astro.url.searchParams.get('q')?.trim() ?? '';
 const page = Math.min(Math.max(Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1, 1), 500);
 if (!q) return Astro.redirect('/', 302);
-const result = await load(() => search(q, page));
+const filters = parseFilters(Astro.url.searchParams, false);
+const filtered = hasFilters(filters);
+const result = await load(() => search(q, page, filters));
 if (!result.ok) Astro.response.status = result.status;
-const more = (p: number) => `/search?q=${encodeURIComponent(q)}&page=${p}`;
+const more = (p: number) => `/search?${filterQuery(filters, { q, page: p })}`;
+// People only on the first page, and not while filtering movies and shows.
+const people = result.ok && page === 1 && !filtered ? result.data.people : [];
+const barStats = (t: { castTotal: number; alive: number; dead: number; unknown: number }) => ({ ...statsFor([]), total: t.castTotal, alive: t.alive, dead: t.dead, unknown: t.unknown });
 ---
 
 <Layout title={`Search: ${q}`} query={q} noindex>
   {result.ok ? (
-    <section class="pt-6">
+    <section class="pt-6" id="search" data-browse>
       <h1 class="font-display text-2xl">Results for “{q}”</h1>
-      {result.data.people.length > 0 && (
-        <>
-          <h2 class="mt-5 font-display text-lg">People</h2>
-          <ul class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-people-results>
-            {result.data.people.map((p) => (
-              <li class="flex items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-soft ring-1 ring-line hover:ring-primary" data-person-result={p.id}>
-                <a href={p.path} class="flex min-w-0 flex-1 items-center gap-3">
-                  {p.photo ? <img src={p.photo} alt="" loading="lazy" width="44" height="64" class="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <span class="h-16 w-11 shrink-0 rounded-lg bg-ink/10"></span>}
-                  <span class="min-w-0">
-                    <span class="block font-semibold">{p.name}</span>
-                    {p.knownFor.length > 0 && <span class="block truncate text-xs text-muted">{p.knownFor.join(', ')}</span>}
+      <BrowseFilters action="/search" filters={filters} fields={['genre', 'kind', 'yearMin', 'yearMax', 'deadMin', 'deadMax']} keep={{ q }} clearHref={`/search?q=${encodeURIComponent(q)}`} />
+      <div data-browse-results>
+        {people.length > 0 && (
+          <>
+            <h2 class="mt-5 font-display text-lg">People</h2>
+            <ul class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-people-results>
+              {people.map((p) => (
+                <li class="flex items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-soft ring-1 ring-line hover:ring-primary" data-person-result={p.id}>
+                  <a href={p.path} class="flex min-w-0 flex-1 items-center gap-3">
+                    {p.photo ? <img src={p.photo} alt="" loading="lazy" width="44" height="64" class="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <span class="h-16 w-11 shrink-0 rounded-lg bg-ink/10"></span>}
+                    <span class="min-w-0">
+                      <span class="block font-semibold">{p.name}</span>
+                      {p.knownFor.length > 0 && <span class="block truncate text-xs text-muted">{p.knownFor.join(', ')}</span>}
+                    </span>
+                  </a>
+                  <span class="flex shrink-0 flex-col items-end gap-1">
+                    <FavButton kind="person" id={p.id} name={p.name} />
+                    <PickButton personId={p.id} name={p.name} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {result.data.results.length > 0 && <h2 class="mt-6 font-display text-lg">Movies and shows</h2>}
+          </>
+        )}
+        {filtered && result.data.hidden > 0 && (
+          <p class="mt-4 text-sm text-muted" data-hidden-note>
+            {result.data.hidden} {result.data.hidden === 1 ? 'result' : 'results'} on this page hidden by the filters.
+            {(filters.deadMin !== null || filters.deadMax !== null) && ' The cast range only matches titles someone has looked up before.'}
+          </p>
+        )}
+        {result.data.results.length || people.length || result.data.hasMore ? (
+          <ul class="mt-4 grid gap-3 sm:grid-cols-2" data-results data-items>
+            {result.data.results.map((r) => (
+              <li class="relative" data-result={`${r.kind}:${r.id}`}>
+                <span class="absolute right-3 top-3 z-10"><FavButton kind={r.kind} id={r.id} name={r.title} /></span>
+                <a href={r.path} class="flex gap-3 rounded-2xl bg-surface p-3 pr-10 shadow-soft ring-1 ring-line hover:ring-primary">
+                  {r.poster ? <img src={r.poster} alt="" loading="lazy" width="64" height="96" class="h-24 w-16 shrink-0 rounded-lg object-cover" /> : <span class="h-24 w-16 shrink-0 rounded-lg bg-ink/10"></span>}
+                  <span class="min-w-0 flex-1">
+                    <span class="block font-semibold">{r.title}</span>
+                    <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+                      <span class={`rounded-md px-1.5 py-0.5 font-semibold uppercase tracking-wide ${r.kind === 'tv' ? 'bg-primary-soft text-primary' : 'bg-ink/8 text-ink'}`}>{r.kind === 'tv' ? 'TV' : 'Movie'}</span>
+                      {r.year}
+                      {r.genres.length > 0 && <span data-genres>{r.genres.slice(0, 3).map(genreName).join(', ')}</span>}
+                    </span>
+                    {r.tally ? (
+                      <span class="mt-1.5 block" data-tally>
+                        <StatusBar stats={barStats(r.tally)} class="h-1.5" />
+                        <span class="mt-0.5 block text-xs">{r.tally.percentDead !== null ? <strong>{r.tally.percentDead}% gone</strong> : 'No records yet'}<span class="text-muted"> · {r.tally.alive} alive, {r.tally.dead} dead</span></span>
+                      </span>
+                    ) : (
+                      r.overview && <span class="mt-1 line-clamp-2 block text-sm text-muted">{r.overview}</span>
+                    )}
                   </span>
                 </a>
-                <span class="flex shrink-0 flex-col items-end gap-1">
-                  <FavButton kind="person" id={p.id} name={p.name} />
-                  <PickButton personId={p.id} name={p.name} />
-                </span>
               </li>
             ))}
           </ul>
-          {result.data.results.length > 0 && <h2 class="mt-6 font-display text-lg">Movies and shows</h2>}
-        </>
-      )}
-      {result.data.results.length ? (
-        <ul class="mt-4 grid gap-3 sm:grid-cols-2" data-results>
-          {result.data.results.map((r) => (
-            <li class="relative">
-              <span class="absolute right-3 top-3 z-10"><FavButton kind={r.kind} id={r.id} name={r.title} /></span>
-              <a href={r.path} class="flex gap-3 rounded-2xl bg-surface p-3 pr-10 shadow-soft ring-1 ring-line hover:ring-primary">
-                {r.poster ? <img src={r.poster} alt="" loading="lazy" width="64" height="96" class="h-24 w-16 shrink-0 rounded-lg object-cover" /> : <span class="h-24 w-16 shrink-0 rounded-lg bg-ink/10"></span>}
-                <span class="min-w-0">
-                  <span class="block font-semibold">{r.title}</span>
-                  <span class="mt-0.5 flex items-center gap-2 text-xs text-muted">
-                    <span class={`rounded-md px-1.5 py-0.5 font-semibold uppercase tracking-wide ${r.kind === 'tv' ? 'bg-primary-soft text-primary' : 'bg-ink/8 text-ink'}`}>{r.kind === 'tv' ? 'TV' : 'Movie'}</span>
-                    {r.year}
-                  </span>
-                  {r.overview && <span class="mt-1 line-clamp-2 block text-sm text-muted">{r.overview}</span>}
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      ) : result.data.people.length ? null : (
-        <p class="mt-4 text-muted">Nothing matched. Check the spelling or try fewer words.</p>
-      )}
-      {result.data.totalPages > 1 && (
-        <nav class="mt-6 flex items-center justify-between text-sm" aria-label="More results">
-          {page > 1 ? <a class="font-semibold text-primary" href={more(page - 1)}>← Previous</a> : <span></span>}
-          <span class="text-muted">Page {page} of {result.data.totalPages}</span>
-          {page < result.data.totalPages ? <a class="font-semibold text-primary" href={more(page + 1)}>Next →</a> : <span></span>}
-        </nav>
-      )}
+        ) : (
+          <p class="mt-4 text-muted" data-empty>{filtered ? 'Nothing here matches the filters.' : 'Nothing matched. Check the spelling or try fewer words.'}</p>
+        )}
+        {filtered && result.data.results.length === 0 && result.data.hasMore && <p class="mt-2 text-sm text-muted" data-empty>Nothing on this page matches. There are more results to check.</p>}
+        <MoreLink href={result.data.hasMore ? more(page + 1) : null} note={result.data.totalPages > 1 ? `Page ${page} of ${result.data.totalPages}` : undefined} />
+      </div>
     </section>
   ) : (
     <ErrorState title={result.title} message={result.message} />

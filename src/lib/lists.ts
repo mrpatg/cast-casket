@@ -7,8 +7,10 @@
  * with the titles they were in (`death_credit`). Saving never throws and
  * runs after the response (waitUntil), so it never slows a page down.
  */
-import { and, desc, asc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
+import { and, desc, asc, eq, gte, inArray, isNotNull, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '../db';
+import { genre, genreIds, genreSlugs } from '../config/genres';
+import { NO_FILTERS, type Filters } from './filters';
 import type { TitlePage } from './titles';
 
 const { title, death, deathCredit } = schema;
@@ -24,6 +26,8 @@ export interface ListTitle {
   year: number | null;
   endYear: number | null;
   poster: string | null;
+  /** Genre slugs (src/config/genres.ts); empty until the title's genres are known. */
+  genres: string[];
   castTotal: number;
   alive: number;
   dead: number;
@@ -104,6 +108,7 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {})
       startYear: year,
       endYear: page.years ? page.years.end : null,
       poster: page.poster,
+      genreIds: page.genreIds ? encodeGenreIds(page.genreIds) : null,
       castTotal: page.stats.total,
       alive: page.stats.alive,
       dead: page.stats.dead,
@@ -144,6 +149,11 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {})
 
 type TitleRow = typeof title.$inferSelect;
 
+/** [18, 35] → "|18|35|"; no genres → "|" (known to have none, unlike null). */
+const encodeGenreIds = (ids: number[]) => (ids.length ? `|${ids.join('|')}|` : '|');
+/** "|18|35|" → [18, 35]. */
+export const parseGenreIds = (v: string | null) => (v ? v.split('|').filter(Boolean).map(Number) : []);
+
 const toListTitle = (r: TitleRow): ListTitle => ({
   kind: r.kind as 'movie' | 'tv',
   id: r.tmdbId,
@@ -152,6 +162,7 @@ const toListTitle = (r: TitleRow): ListTitle => ({
   year: r.startYear,
   endYear: r.endYear,
   poster: r.poster,
+  genres: genreSlugs(r.kind as 'movie' | 'tv', parseGenreIds(r.genreIds)),
   castTotal: r.castTotal,
   alive: r.alive,
   dead: r.dead,
@@ -162,49 +173,85 @@ const toListTitle = (r: TitleRow): ListTitle => ({
   checkedAt: new Date(r.checkedAt * 1000).toISOString(),
 });
 
+/** What every list takes: filters (src/lib/filters.ts) and a page of results. */
+export interface ListQuery {
+  filters?: Filters;
+  limit?: number;
+  offset?: number;
+}
+export interface ListResult<T> {
+  items: T[];
+  /** Matches across all pages. */
+  total: number;
+}
+
+/** SQL conditions for the filters on saved titles. */
+function titleConditions(f: Filters): SQL[] {
+  const c: SQL[] = [];
+  if (f.kind) c.push(eq(title.kind, f.kind));
+  const g = genre(f.genre);
+  if (g) c.push(or(...genreIds(g).map((id) => like(title.genreIds, `%|${id}|%`)))!);
+  if (f.deadMin !== null) c.push(gte(title.percentDead, f.deadMin));
+  if (f.deadMax !== null) c.push(lte(title.percentDead, f.deadMax));
+  if (f.yearMin !== null) c.push(gte(title.startYear, f.yearMin));
+  if (f.yearMax !== null) c.push(lte(title.startYear, f.yearMax));
+  return c;
+}
+
+/** One page of saved titles plus the total count, in one round trip. */
+async function pagedTitles(base: SQL[], order: SQL[], q: ListQuery, defaultLimit: number): Promise<ListResult<ListTitle>> {
+  const db = getDb();
+  const where = and(...base, ...titleConditions(q.filters ?? NO_FILTERS));
+  const [rows, counted] = await db.batch([
+    db.select().from(title).where(where).orderBy(...order).limit(q.limit ?? defaultLimit).offset(q.offset ?? 0),
+    db.select({ n: sql<number>`count(*)` }).from(title).where(where),
+  ]);
+  return { items: rows.map(toListTitle), total: Number(counted[0]?.n ?? 0) };
+}
+
 /** Titles whose latest cast death is most recent. */
-export async function recentLosses(limit = 30): Promise<ListTitle[]> {
-  const rows = await getDb().select().from(title).where(isNotNull(title.latestDeathDate)).orderBy(desc(title.latestDeathDate), desc(title.castTotal)).limit(limit).all();
-  return rows.map(toListTitle);
+export function recentLosses(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
+  return pagedTitles([isNotNull(title.latestDeathDate)], [desc(title.latestDeathDate), desc(title.castTotal), asc(title.key)], q, 30);
 }
 
 /** Highest share of the cast dead, among titles with at least 8 cast members whose status is known. */
-export async function mostGone(limit = 30): Promise<ListTitle[]> {
-  const rows = await getDb()
-    .select()
-    .from(title)
-    .where(and(isNotNull(title.percentDead), gte(sql`${title.alive} + ${title.dead}`, 8)))
-    .orderBy(desc(title.percentDead), desc(title.dead))
-    .limit(limit)
-    .all();
-  return rows.map(toListTitle);
+export function mostGone(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
+  return pagedTitles([isNotNull(title.percentDead), gte(sql`${title.alive} + ${title.dead}`, 8)], [desc(title.percentDead), desc(title.dead), asc(title.key)], q, 30);
 }
 
 /** Titles with exactly one cast member left alive, most of the cast gone first. */
-export async function lastOneStanding(limit = 30): Promise<ListTitle[]> {
-  const rows = await getDb().select().from(title).where(isNotNull(title.lastSurvivorId)).orderBy(desc(title.dead), asc(title.startYear)).limit(limit).all();
-  return rows.map(toListTitle);
+export function lastOneStanding(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
+  return pagedTitles([isNotNull(title.lastSurvivorId)], [desc(title.dead), asc(title.startYear), asc(title.key)], q, 30);
 }
 
 /** Titles at least 20 years old with nobody on record as dead (at least 5 known alive). */
-export async function stillHere(limit = 30): Promise<ListTitle[]> {
+export function stillHere(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
   const cutoff = new Date().getUTCFullYear() - 20;
-  const rows = await getDb()
-    .select()
-    .from(title)
-    .where(and(eq(title.dead, 0), gte(title.alive, 5), lte(title.startYear, cutoff)))
-    .orderBy(asc(title.startYear), desc(title.alive))
-    .limit(limit)
-    .all();
-  return rows.map(toListTitle);
+  return pagedTitles([eq(title.dead, 0), gte(title.alive, 5), lte(title.startYear, cutoff)], [asc(title.startYear), desc(title.alive), asc(title.key)], q, 30);
 }
 
-/** People who died most recently (within the last two years), with the saved titles they were in. */
-export async function recentDeaths(limit = 40): Promise<ListDeath[]> {
+/**
+ * People who died most recently (within the last two years), with the saved
+ * titles they were in. Of the filters only `genre` and `kind` apply: someone
+ * matches when they were in a saved title of that genre or kind.
+ */
+export async function recentDeaths(q: ListQuery = {}): Promise<ListResult<ListDeath>> {
   const db = getDb();
+  const f = q.filters ?? NO_FILTERS;
   const since = new Date(Date.now() - 2 * 365 * 24 * 3600 * 1000).toISOString().slice(0, 10);
-  const people = await db.select().from(death).where(gte(death.died, since)).orderBy(desc(death.died), asc(death.name)).limit(limit).all();
-  if (!people.length) return [];
+  const titleConds = titleConditions({ ...NO_FILTERS, genre: f.genre, kind: f.kind });
+  const where = and(
+    gte(death.died, since),
+    ...(titleConds.length
+      ? [sql`exists (select 1 from ${deathCredit} inner join ${title} on ${title.key} = ${deathCredit.titleKey} where ${deathCredit.personId} = ${death.personId} and ${and(...titleConds)})`]
+      : []),
+  );
+  const [people, counted] = await db.batch([
+    db.select().from(death).where(where).orderBy(desc(death.died), asc(death.name)).limit(q.limit ?? 40).offset(q.offset ?? 0),
+    db.select({ n: sql<number>`count(*)` }).from(death).where(where),
+  ]);
+  const total = Number(counted[0]?.n ?? 0);
+  if (!people.length) return { items: [], total };
   const credits = await db
     .select({
       personId: deathCredit.personId,
@@ -224,7 +271,7 @@ export async function recentDeaths(limit = 40): Promise<ListDeath[]> {
     ))
     .all();
   const yearOf = (c: (typeof credits)[number]) => c.endYear ?? c.startYear;
-  return people.map((p) => {
+  const items = people.map((p): ListDeath => {
     const mine = credits.filter((c) => c.personId === p.personId);
     const newest = [...mine].sort((a, b) => (yearOf(b) ?? -1) - (yearOf(a) ?? -1) || b.castTotal - a.castTotal)[0];
     return {
@@ -245,21 +292,45 @@ export async function recentDeaths(limit = 40): Promise<ListDeath[]> {
       credits: { movies: mine.filter((c) => c.kind !== 'tv').length, shows: mine.filter((c) => c.kind === 'tv').length },
     };
   });
+  return { items, total };
 }
 
-export async function list(name: ListName, limit?: number): Promise<ListTitle[] | ListDeath[]> {
+/** Which filters each list takes (recent-deaths: genre and kind only). */
+export const listFilters = (name: ListName): (keyof Filters)[] =>
+  name === 'recent-deaths' ? ['genre', 'kind'] : ['genre', 'kind', 'deadMin', 'deadMax', 'yearMin', 'yearMax'];
+
+export async function list(name: ListName, q: ListQuery = {}): Promise<ListResult<ListTitle> | ListResult<ListDeath>> {
   switch (name) {
     case 'recent-losses':
-      return recentLosses(limit);
+      return recentLosses(q);
     case 'recent-deaths':
-      return recentDeaths(limit);
+      return recentDeaths(q);
     case 'most-gone':
-      return mostGone(limit);
+      return mostGone(q);
     case 'last-one-standing':
-      return lastOneStanding(limit);
+      return lastOneStanding(q);
     case 'still-here':
-      return stillHere(limit);
+      return stillHere(q);
   }
+}
+
+/** Saved tallies for these titles (search results), keyed "kind:id". */
+export async function savedTallies(keys: string[]): Promise<Map<string, ListTitle>> {
+  if (!keys.length) return new Map();
+  const rows = await getDb().select().from(title).where(inArray(title.key, keys.slice(0, 90))).all();
+  return new Map(rows.map((r) => [r.key, toListTitle(r)]));
+}
+
+/** Saved titles whose genres aren't known yet (filled in by the scheduled job). */
+export async function titlesMissingGenres(limit: number): Promise<{ kind: string; tmdbId: number }[]> {
+  return getDb().select({ kind: title.kind, tmdbId: title.tmdbId }).from(title).where(sql`${title.genreIds} is null`).orderBy(desc(title.castTotal)).limit(limit).all();
+}
+
+export async function setGenres(kind: string, tmdbId: number, ids: number[]): Promise<void> {
+  await getDb()
+    .update(title)
+    .set({ genreIds: encodeGenreIds(ids) })
+    .where(eq(title.key, `${kind}:${tmdbId}`));
 }
 
 /** Every saved title for the sitemap, most recently checked first. */

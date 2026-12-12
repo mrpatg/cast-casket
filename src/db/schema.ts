@@ -30,6 +30,8 @@ export const title = sqliteTable(
     startYear: integer('start_year'),
     endYear: integer('end_year'),
     poster: text('poster'),
+    /** TMDB genre ids as "|18|35|" ("|" when it has none); null until known (src/config/genres.ts). */
+    genreIds: text('genre_ids'),
     castTotal: integer('cast_total').notNull(),
     alive: integer('alive').notNull(),
     dead: integer('dead').notNull(),

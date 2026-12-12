@@ -9,6 +9,8 @@
  */
 import { site } from '../config/site';
 import { LISTS } from './lists';
+import { GENRES } from '../config/genres';
+import { CREDIT_SORTS } from './person';
 
 type Schema = Record<string, unknown>;
 
@@ -60,6 +62,19 @@ const pathParam = (name: string, description: string, schema: Schema = { type: '
 const query = (name: string, description: string, schema: Schema, required = false) => ({ name, in: 'query', required, description, schema });
 const region = query('region', 'Two-letter country code for `watch` (where to watch). Default US.', { type: 'string', pattern: '^[A-Za-z]{2}$', default: 'US', example: 'GB' });
 
+const pageParams = (defaultLimit: number) => [
+  query('page', 'Page, from 1.', { type: 'integer', minimum: 1, default: 1 }),
+  query('limit', 'Items per page.', { type: 'integer', minimum: 1, maximum: 100, default: defaultLimit }),
+];
+const titleFilterParams = [
+  query('genre', 'Genre slug (see /api/v1/genres).', oneOf(GENRES.map((g) => g.slug))),
+  query('kind', 'Only movies or only shows.', oneOf(['movie', 'tv'])),
+  query('deadMin', 'Lowest share of the cast dead, 0–100 (the alive share is the rest). Titles with no records are left out when set.', { type: 'integer', minimum: 0, maximum: 100 }),
+  query('deadMax', 'Highest share of the cast dead, 0–100.', { type: 'integer', minimum: 0, maximum: 100 }),
+  query('yearMin', 'Earliest year (first year for shows).', { type: 'integer', minimum: 1870, maximum: 2100 }),
+  query('yearMax', 'Latest year (first year for shows).', { type: 'integer', minimum: 1870, maximum: 2100 }),
+];
+
 const lookupErrors = {
   '404': err('Not found (unknown id, or TMDB has no such title).'),
   '429': err('Too many lookups: 120 a minute per IP.'),
@@ -95,6 +110,14 @@ const life = {
   diedPrecision: precision('death'),
 };
 const statsLite = obj({ total: int(), alive: int(), dead: int(), unknown: int(), percentDead: nullable(int()), tone });
+const genreSlugs = arr(oneOf(GENRES.map((g) => g.slug)), 'Genre slugs (see /api/v1/genres).');
+const pageFields = {
+  page: int('This page, from 1.'),
+  limit: int('Items per page.'),
+  total: int('Items matching the filters, across all pages.'),
+  totalPages: int(),
+  hasMore: bool('True when there is a next page.'),
+};
 const pickListSummary = { id: str('List id (used in /picks/{id}).'), name: str(), count: int('People on the list.'), path: str('e.g. /picks/abc123'), updatedAt: dateTime() };
 
 const schemas: Record<string, Schema> = {
@@ -163,7 +186,8 @@ const schemas: Record<string, Schema> = {
       poster: nullable(url()),
       backdrop: nullable(url('Header image, 780px wide (episodes: the still).')),
       backdropLarge: nullable(url('The same image at 1280px (link preview image).')),
-      genres: arr(str()),
+      genres: arr(str(), 'TMDB\'s genre names, e.g. "Action & Adventure".'),
+      genreIds: arr(int(), 'TMDB genre ids; /api/v1/genres maps them to the filterable genres.'),
       released: nullable(date('Movies: release date. Episodes: air date.')),
       years: nullable(obj({ start: nullable(int()), end: nullable(int('Null while still running.')), running: bool() }), 'TV: first and last year aired.'),
       status: nullable(str('TMDB status, e.g. "Ended".')),
@@ -188,17 +212,64 @@ const schemas: Record<string, Schema> = {
     },
     { optional: ['accent', 'community', 'watch'], description: 'A movie, show, season or episode with its cast. The core of the API (src/lib/titles.ts).' },
   ),
-  SearchResult: obj({ kind: oneOf(['movie', 'tv']), id: tmdbId(), title: str(), year: nullable(int()), overview: str(), poster: nullable(url()), path: str() }),
+  SearchResult: obj({
+    kind: oneOf(['movie', 'tv']),
+    id: tmdbId(),
+    title: str(),
+    year: nullable(int()),
+    overview: str(),
+    poster: nullable(url()),
+    path: str(),
+    genres: genreSlugs,
+    tally: nullable(ref('SearchTally'), 'The saved cast tally when the title has been looked up before; null until then.'),
+  }),
+  SearchTally: obj({
+    castTotal: int(),
+    alive: int(),
+    dead: int(),
+    unknown: int(),
+    percentDead: nullable(int('0–100; null when nobody\'s status is known.')),
+    checkedAt: dateTime('When the cast was last checked.'),
+  }),
+  Filters: obj(
+    {
+      genre: nullable(oneOf(GENRES.map((g) => g.slug)), 'Genre slug.'),
+      kind: nullable(oneOf(['movie', 'tv'])),
+      deadMin: nullable(int('Lowest share of the cast dead, 0–100.')),
+      deadMax: nullable(int('Highest share of the cast dead, 0–100.')),
+      yearMin: nullable(int('Earliest year (first year for shows).')),
+      yearMax: nullable(int('Latest year (first year for shows).')),
+    },
+    { description: 'The filters applied, after cleanup: null means not filtered (0–100 for the cast range counts as not filtered).' },
+  ),
+  Genre: obj({ slug: str('Use in ?genre=.'), name: str(), movie: arr(int(), 'TMDB movie genre ids it covers.'), tv: arr(int(), 'TMDB TV genre ids it covers.') }),
+  GenreCount: obj({ slug: str(), name: str(), count: int('Their movies and shows with this genre.') }),
   PersonResult: obj({ id: tmdbId(), name: str(), photo: nullable(url()), knownFor: arr(str(), 'Titles they are known for.'), path: str() }),
   SearchPage: obj({
     query: str(),
     page: int(),
     totalPages: int(),
     totalResults: int(),
-    results: arr(ref('SearchResult'), 'Movies and TV shows.'),
+    hasMore: bool('True when TMDB has a next page (even if this page was filtered down to nothing).'),
+    filters: ref('Filters'),
+    hidden: int('Movies and shows on this TMDB page left out by the filters.'),
+    results: arr(ref('SearchResult'), 'Movies and TV shows (filtered).'),
     people: arr(ref('PersonResult'), 'People on the same TMDB results page.'),
   }),
-  PersonCredit: obj({ kind: oneOf(['movie', 'tv']), id: tmdbId(), title: str(), year: nullable(int()), character: str(), poster: nullable(url()), path: str(), date: nullable(date('Release or first-air date.')) }),
+  PersonCredit: obj({ kind: oneOf(['movie', 'tv']), id: tmdbId(), title: str(), year: nullable(int()), character: str(), poster: nullable(url()), path: str(), date: nullable(date('Release or first-air date.')), genres: genreSlugs }),
+  PersonCredits: obj(
+    {
+      id: tmdbId(),
+      name: str(),
+      path: str(),
+      sort: oneOf(CREDIT_SORTS),
+      filters: ref('Filters'),
+      genres: arr(ref('GenreCount'), 'Every genre in their credits (before filters), most credits first.'),
+      items: arr(ref('PersonCredit')),
+      ...pageFields,
+    },
+    { description: 'A person\'s whole filmography, filtered and paged.' },
+  ),
   PersonPage: obj({
     id: tmdbId(),
     name: str(),
@@ -208,6 +279,8 @@ const schemas: Record<string, Schema> = {
     biography: str(),
     links: ref('Links'),
     knownFor: arr(ref('PersonCredit'), 'Top 24 credits.'),
+    creditCount: int('Movies and shows they\'re credited in (not as themselves).'),
+    genres: arr(ref('GenreCount'), 'Every genre in their credits, most first. Filter the whole list with /person/{id}/credits?genre=.'),
     photos: arr(obj({ small: url(), large: url() }), 'Up to 4, the main one first.'),
     recentCredits: arr(ref('PersonCredit'), 'Released in the last year or coming up, newest last.'),
     community: ref('Community'),
@@ -222,6 +295,7 @@ const schemas: Record<string, Schema> = {
     year: nullable(int()),
     endYear: nullable(int()),
     poster: nullable(url()),
+    genres: arr(oneOf(GENRES.map((g) => g.slug)), 'Genre slugs; empty until the title\'s genres are known.'),
     castTotal: int(),
     alive: int(),
     dead: int(),
@@ -249,6 +323,8 @@ const schemas: Record<string, Schema> = {
       heading: str(),
       short: str(),
       description: str(),
+      filters: ref('Filters'),
+      ...pageFields,
       items: arr({ oneOf: [ref('ListTitle'), ref('ListDeath')] }, 'ListDeath for recent-deaths, ListTitle for every other list.'),
     },
     { description: 'A list built from saved titles (D1 only, never a live TMDB call).' },
@@ -395,8 +471,13 @@ const paths: Record<string, Record<string, Schema>> = {
   [`${V1}/search`]: {
     get: {
       tags: ['Titles'], summary: 'Search movies, shows and people', operationId: 'search',
-      parameters: [query('q', 'Search words (up to 100 characters).', { type: 'string' }, true), query('page', 'TMDB results page.', { type: 'integer', minimum: 1, maximum: 500, default: 1 })],
-      responses: { '200': ok(ref('SearchPage')), '400': err('No ?q='), ...lookupErrors },
+      description: 'Filters apply to the movies and shows on each TMDB results page (20 before filters), so a filtered page can be short or empty while `hasMore` is true: keep asking for the next page. `deadMin`/`deadMax` only match titles looked up before (`tally` set). People are never filtered.',
+      parameters: [
+        query('q', 'Search words (up to 100 characters).', { type: 'string' }, true),
+        query('page', 'TMDB results page.', { type: 'integer', minimum: 1, maximum: 500, default: 1 }),
+        ...titleFilterParams,
+      ],
+      responses: { '200': ok(ref('SearchPage')), '400': err('No ?q=, or a bad filter.'), ...lookupErrors },
     },
   },
   [`${V1}/movie/{id}`]: {
@@ -444,9 +525,32 @@ const paths: Record<string, Record<string, Schema>> = {
   [`${V1}/lists/{name}`]: {
     get: {
       tags: ['Lists'], summary: 'A list of titles or deaths', operationId: 'getList',
-      description: Object.entries(LISTS).map(([k, v]) => `- \`${k}\`: ${v.description}`).join('\n'),
-      parameters: [pathParam('name', 'Which list.', oneOf(Object.keys(LISTS))), query('limit', 'How many items.', { type: 'integer', minimum: 1, maximum: 100, default: 30 })],
-      responses: { '200': ok(ref('List')), '404': err('Unknown list.'), '429': lookupErrors['429'] },
+      description: `${Object.entries(LISTS).map(([k, v]) => `- \`${k}\`: ${v.description}`).join('\n')}\n\nEvery list is paged (\`page\`, \`limit\`) and takes the title filters. \`recent-deaths\` takes only \`genre\` and \`kind\` (people who were in a saved title of that genre or kind); the others are ignored.`,
+      parameters: [pathParam('name', 'Which list.', oneOf(Object.keys(LISTS))), ...pageParams(30), ...titleFilterParams],
+      responses: { '200': ok(ref('List')), '400': err('A bad filter or page.'), '404': err('Unknown list.'), '429': lookupErrors['429'] },
+    },
+  },
+  [`${V1}/person/{id}/credits`]: {
+    get: {
+      tags: ['People'], summary: 'A person\'s whole filmography, filtered and paged', operationId: 'getPersonCredits',
+      description: 'Every movie and show they\'re credited in, with the genres in their work and how many credits each has (for genre chips). Same TMDB data as /person/{id}, so it costs no extra lookup.',
+      parameters: [
+        pathParam('id', 'TMDB person id.'),
+        query('genre', 'Genre slug (see /api/v1/genres).', oneOf(GENRES.map((g) => g.slug))),
+        query('kind', 'Only movies or only shows.', oneOf(['movie', 'tv'])),
+        query('yearMin', 'Earliest year.', { type: 'integer', minimum: 1870, maximum: 2100 }),
+        query('yearMax', 'Latest year.', { type: 'integer', minimum: 1870, maximum: 2100 }),
+        query('sort', 'popular (most votes on TMDB), newest or oldest.', { ...oneOf(CREDIT_SORTS), default: 'popular' }),
+        ...pageParams(24),
+      ],
+      responses: { '200': ok(ref('PersonCredits')), '400': err('A bad filter, sort or page.'), ...lookupErrors },
+    },
+  },
+  [`${V1}/genres`]: {
+    get: {
+      tags: ['Titles'], summary: 'Every genre you can filter by', operationId: 'listGenres',
+      description: 'One list for movies and shows. TMDB\'s combined TV genres count as both (a "Sci-Fi & Fantasy" show is science fiction and fantasy).',
+      responses: { '200': ok(obj({ items: arr(ref('Genre')) })) },
     },
   },
   [`${V1}/changelog`]: { get: { tags: ['Site'], summary: 'The running build and every change, newest first', operationId: 'getChangelog', responses: { '200': ok(ref('Changelog')) } } },

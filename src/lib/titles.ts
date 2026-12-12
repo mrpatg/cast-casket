@@ -6,7 +6,9 @@
  */
 import { waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
-import { saveTitle } from './lists';
+import { savedTallies, saveTitle } from './lists';
+import { genreSlugs } from '../config/genres';
+import { NO_FILTERS, hasFilters, inDeadRange, inYearRange, type Filters } from './filters';
 import { accentFor, type Accent } from './accent';
 import { titleCommunity, type Community } from './community';
 import { slugify } from './http';
@@ -97,7 +99,10 @@ export interface TitlePage {
   backdrop: string | null;
   /** The same header image at 1280px wide: the link preview image (og:image). */
   backdropLarge: string | null;
+  /** TMDB's genre names, e.g. "Action & Adventure". */
   genres: string[];
+  /** TMDB genre ids (map to the filterable genres with /api/v1/genres). */
+  genreIds: number[];
   /** Movies: release date. Episodes: air date. */
   released: string | null;
   /** TV: first and last year aired (end null while still running). */
@@ -147,13 +152,33 @@ export interface SearchResult {
   overview: string;
   poster: string | null;
   path: string;
+  /** Genre slugs (src/config/genres.ts). */
+  genres: string[];
+  /** The saved cast tally, when the title has been looked up before; null otherwise. */
+  tally: SearchTally | null;
+}
+
+export interface SearchTally {
+  castTotal: number;
+  alive: number;
+  dead: number;
+  unknown: number;
+  percentDead: number | null;
+  /** ISO time the cast was last checked. */
+  checkedAt: string;
 }
 
 export interface SearchPage {
   query: string;
+  /** TMDB results page (20 results before filters). */
   page: number;
   totalPages: number;
   totalResults: number;
+  hasMore: boolean;
+  /** The filters applied to `results` (people are never filtered). */
+  filters: Filters;
+  /** Movies and shows on this page left out by the filters. */
+  hidden: number;
   /** Movies and TV shows. */
   results: SearchResult[];
   /** People on the same results page (same shape as /people/search), so the main search finds actors too. */
@@ -168,11 +193,17 @@ export const tvPath = (id: number, title: string) => `/tv/${id}-${slugify(title)
 
 /* ---------- Search ---------- */
 
-export async function search(query: string, page = 1): Promise<SearchPage> {
+/**
+ * TMDB multi-search, one results page at a time. Filters apply to that
+ * page's movies and shows, so a filtered page can come back short or empty
+ * while `hasMore` is still true. The cast range (deadMin/deadMax) can only
+ * match titles that have been looked up before (`tally` set).
+ */
+export async function search(query: string, page = 1, filters: Filters = NO_FILTERS): Promise<SearchPage> {
   const q = query.trim().slice(0, 100);
-  if (!q) return { query: q, page: 1, totalPages: 0, totalResults: 0, results: [], people: [] };
+  if (!q) return { query: q, page: 1, totalPages: 0, totalResults: 0, hasMore: false, filters, hidden: 0, results: [], people: [] };
   const data = await tmdb<TmdbSearch>('/search/multi', { query: q, page, include_adult: 'false' }, site.cache.search);
-  const results: SearchResult[] = data.results
+  const found: SearchResult[] = data.results
     .filter((r) => r.media_type === 'movie' || r.media_type === 'tv')
     .map((r) => {
       const kind = r.media_type as 'movie' | 'tv';
@@ -185,8 +216,28 @@ export async function search(query: string, page = 1): Promise<SearchPage> {
         overview: r.overview ?? '',
         poster: image(r.poster_path, 'w185'),
         path: kind === 'movie' ? moviePath(r.id, title) : tvPath(r.id, title),
+        genres: genreSlugs(kind, r.genre_ids),
+        tally: null as SearchTally | null,
       };
     });
+  try {
+    const saved = await savedTallies(found.map((r) => `${r.kind}:${r.id}`));
+    for (const r of found) {
+      const t = saved.get(`${r.kind}:${r.id}`);
+      if (t) r.tally = { castTotal: t.castTotal, alive: t.alive, dead: t.dead, unknown: t.unknown, percentDead: t.percentDead, checkedAt: t.checkedAt };
+    }
+  } catch (err) {
+    console.error('search: saved tallies failed', err);
+  }
+  const results = hasFilters(filters)
+    ? found.filter(
+        (r) =>
+          (!filters.kind || r.kind === filters.kind) &&
+          (!filters.genre || r.genres.includes(filters.genre)) &&
+          inYearRange(filters, r.year) &&
+          inDeadRange(filters, r.tally?.percentDead),
+      )
+    : found;
   const people: PersonResult[] = data.results
     .filter((r) => r.media_type === 'person' && r.name)
     .map((r) => ({
@@ -196,7 +247,17 @@ export async function search(query: string, page = 1): Promise<SearchPage> {
       knownFor: (r.known_for ?? []).map((k) => k.title ?? k.name ?? '').filter(Boolean).slice(0, 3),
       path: `/person/${r.id}-${slugify(r.name!)}`,
     }));
-  return { query: q, page: data.page, totalPages: data.total_pages, totalResults: data.total_results, results, people };
+  return {
+    query: q,
+    page: data.page,
+    totalPages: data.total_pages,
+    totalResults: data.total_results,
+    hasMore: data.page < data.total_pages,
+    filters,
+    hidden: found.length - results.length,
+    results,
+    people,
+  };
 }
 
 /* ---------- Cast ---------- */
@@ -376,6 +437,7 @@ export async function buildMovie(id: number): Promise<TitlePage> {
     backdrop: image(m.backdrop_path, 'w780'),
     backdropLarge: image(m.backdrop_path, 'w1280'),
     genres: (m.genres ?? []).map((g) => g.name),
+    genreIds: (m.genres ?? []).map((g) => g.id),
     released: m.release_date || null,
     years: null,
     status: m.status ?? null,
@@ -478,6 +540,7 @@ export async function buildTv(id: number): Promise<TitlePage> {
     backdrop: image(t.backdrop_path, 'w780'),
     backdropLarge: image(t.backdrop_path, 'w1280'),
     genres: (t.genres ?? []).map((g) => g.name),
+    genreIds: (t.genres ?? []).map((g) => g.id),
     released: t.first_air_date || null,
     years,
     status: t.status ?? null,
@@ -535,6 +598,7 @@ async function buildSeason(id: number, seasonNumber: number): Promise<TitlePage>
     backdrop: image(t.backdrop_path, 'w780'),
     backdropLarge: image(t.backdrop_path, 'w1280'),
     genres: (t.genres ?? []).map((g) => g.name),
+    genreIds: (t.genres ?? []).map((g) => g.id),
     released: s.air_date ?? null,
     years: null,
     status: null,
@@ -587,6 +651,7 @@ async function buildEpisode(id: number, seasonNumber: number, episodeNumber: num
     backdrop: image(e.still_path ?? t.backdrop_path, 'w780'),
     backdropLarge: image(e.still_path ?? t.backdrop_path, 'w1280'),
     genres: (t.genres ?? []).map((g) => g.name),
+    genreIds: (t.genres ?? []).map((g) => g.id),
     released: e.air_date ?? null,
     years: null,
     status: null,

@@ -1,0 +1,1 @@
+ALTER TABLE `title` ADD `genre_ids` text;

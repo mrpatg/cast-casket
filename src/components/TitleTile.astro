@@ -4,6 +4,7 @@ import type { ListTitle } from '../lib/lists';
 import { statsFor } from '../lib/titles';
 import { formatDate } from '../lib/format';
 import StatusBar from './StatusBar.astro';
+import { genreName } from '../config/genres';
 interface Props {
   item: ListTitle;
   rank?: number;
@@ -19,6 +20,7 @@ const years = item.kind === 'tv' && item.year ? `${item.year}–${item.endYear ?
     <span class="flex min-w-0 flex-1 flex-col">
       <span class="font-semibold leading-snug">{rank && <span class="text-muted">{rank}. </span>}{item.title}</span>
       <span class="text-xs text-muted">{item.kind === 'tv' ? 'TV' : 'Movie'}{years && ` · ${years}`}</span>
+      {item.genres?.length > 0 && <span class="truncate text-xs text-muted" data-genres>{item.genres.slice(0, 3).map(genreName).join(', ')}</span>}
       <StatusBar stats={stats} class="mt-2 h-2" />
       <span class="mt-1 text-xs">
         {item.percentDead !== null ? <strong>{item.percentDead}% gone</strong> : 'No records yet'}

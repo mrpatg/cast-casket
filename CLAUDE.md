@@ -26,7 +26,9 @@ src/
   lib/people.ts         # person records: D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
   lib/titles.ts         # search(), moviePage(), tvPage(), seasonPage(), episodePage(): THE API CONTRACT (TitlePage, CastMember, CastStats)
   lib/cache.ts          # D1 key/value cache with expiry (table `cache`); never throws
-  lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries, sitemap
+  lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries (filtered, paged), sitemap
+  lib/filters.ts        # ?genre=&kind=&deadMin=&deadMax=&yearMin=&yearMax=&page=&limit= for lists, search and person credits
+  config/genres.ts      # one genre list for movies and shows (slug → TMDB movie and TV ids), /api/v1/genres
   lib/refresh.ts        # scheduled job: adds popular titles (TMDB trending/top rated), re-checks stale ones
   lib/seo.ts            # <title>, answer sentence (meta description), schema.org JSON-LD
   lib/auth.ts           # Better Auth (email/password, Google when GOOGLE_CLIENT_ID/SECRET are set, bearer tokens for the app), currentUser(), looksSignedIn()
@@ -45,6 +47,7 @@ src/
   lib/user-metrics.ts   # owner user metrics (/api/v1/admin/users): aggregates only, no personal data
   lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
+  scripts/browse.ts     # filter bars, two-ended slider and "Show more" without a page load (fetches the page's own HTML)
   scripts/header.ts     # header account menu: name, photo and score from /api/v1/me/stats (sessionStorage, 2 min)
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
@@ -73,6 +76,15 @@ src/
   one per run (`site.refresh`), staying inside the subrequest limit. Lists,
   the home page sections and the sitemap read only D1, never TMDB. Every
   list is also at `/api/v1/lists/{name}`.
+- **Genres, filters and pages.** Saved titles keep TMDB genre ids
+  (`title.genre_ids`, "|18|35|"; null until known, filled by the cron job,
+  `site.refresh.genresPerRun`). Every list and search take the same filters
+  (`lib/filters.ts`) and lists are paged with a total count. Search filters
+  each TMDB page (so pages can be short); the cast range there matches only
+  saved tallies. Person pages filter their whole filmography with genre chips
+  (`/api/v1/person/{id}/credits`, no extra TMDB call). Web pages use
+  `BrowseFilters`/`MoreLink` (plain GET forms and links; `scripts/browse.ts`
+  swaps results in place). Filtered or paged views are `noindex`.
 - **SEO.** Title pages use `seoTitle()`, `answer()` (also shown on the page
   with the checked date) and `jsonLd()`. Only day-precision dates go in
   JSON-LD. New public pages go in `sitemap.xml.ts`.

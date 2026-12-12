@@ -49,6 +49,8 @@ export const site = {
   refresh: {
     newPerRun: 1,
     stalePerRun: 1,
+    /** Saved titles from before genres were kept get theirs filled in, this many per run (usually cached TMDB responses). */
+    genresPerRun: 5,
     /** Re-check a saved title after this many seconds. */
     staleAfter: 60 * 60 * 24 * 3,
   },
