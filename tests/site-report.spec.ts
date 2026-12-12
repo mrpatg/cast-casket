@@ -30,7 +30,7 @@ test('read-only token: every owner GET works, changes answer 403', async ({ requ
   expect((await request.patch(`/api/v1/admin/jobs/${job.id}`, { headers: ADMIN, data: { action: 'cancel' } })).status()).toBe(200);
 
   // Wrong or missing tokens still see nothing.
-  for (const headers of [{}, { authorization: 'Bearer nope' }]) {
+  for (const headers of [{}, { authorization: 'Bearer nope' }] as Record<string, string>[]) {
     expect((await request.get('/api/v1/admin/report', { headers })).status()).toBe(404);
     expect((await request.get('/api/v1/admin/usage', { headers })).status()).toBe(404);
   }
