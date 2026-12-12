@@ -745,47 +745,57 @@ const paths: Record<string, Record<string, Schema>> = {
 
 const adminSession = [{ adminToken: [] }, { cookieAuth: [] }];
 const adminErrors = { '404': err('Not the owner (the endpoint pretends not to exist).') };
+/** GETs under /api/v1/ share the per-IP lookup limit (middleware), owner or not. */
+const adminLimited = { '429': err('Too many requests from this IP: GETs under /api/v1/ share the 120-a-minute lookup limit.') };
+const adminFailed = { '500': err('Something went wrong on the server.') };
 const adminPaths: Record<string, Record<string, Schema>> = {
+  '/openapi-admin.json': {
+    get: {
+      tags: ['Admin'], summary: 'This spec: the public API plus the owner endpoints', operationId: 'adminSpec', security: adminSession,
+      description: 'OpenAPI 3.1. Takes the ADMIN_TOKEN bearer or a signed-in owner (a confirmed address in ADMIN_EMAILS). Not rate limited.',
+      responses: { '200': ok({ type: 'object', additionalProperties: true, description: 'An OpenAPI 3.1 document.' }), ...adminErrors },
+    },
+  },
   [`${V1}/admin/usage`]: {
     get: {
       tags: ['Admin'], summary: 'Usage and estimated cost for a month', operationId: 'adminUsage', security: [{ adminToken: [] }],
       description: 'Same `version: 1` shape on every site, for a central dashboard. Kept by the server for 10 minutes (a past month for 30 days). See docs/api.md for what each part means.',
-      parameters: [query('month', 'YYYY-MM; default this month so far.', { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$' })],
-      responses: { '200': ok(ref('UsageReport')), ...adminErrors, '500': err('The report could not be built.') },
+      parameters: [query('month', 'YYYY-MM; default this month so far. A value that doesn\'t match is ignored (this month, not a 400): check `period.month` in the answer.', { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$' })],
+      responses: { '200': ok(ref('UsageReport')), ...adminErrors, ...adminLimited, '500': err('The report could not be built.') },
     },
   },
   [`${V1}/admin/users`]: {
     get: {
       tags: ['Admin'], summary: 'Aggregate user metrics (no personal data)', operationId: 'adminUsers', security: [{ adminToken: [] }],
       description: 'Read live from D1. No user ids, names, emails or IP addresses.',
-      responses: { '200': ok(ref('UserReport')), ...adminErrors, '500': err('The report could not be built.') },
+      responses: { '200': ok(ref('UserReport')), ...adminErrors, ...adminLimited, '500': err('The report could not be built.') },
     },
   },
   [`${V1}/admin/jobs`]: {
     get: {
       tags: ['Admin'], summary: 'Background jobs, job types, run limits and recent cron runs', operationId: 'adminJobs', security: adminSession,
       description: 'Active jobs first, then the 50 most recent. `runs` is the last six hours of cron runs (every 10 minutes), each step timed. Also shown at /admin/jobs.',
-      responses: { '200': ok(ref('JobsOverview')), ...adminErrors },
+      responses: { '200': ok(ref('JobsOverview')), ...adminErrors, ...adminLimited, ...adminFailed },
     },
     post: {
       tags: ['Admin'], summary: 'Queue a background job', operationId: 'adminQueueJob', security: adminSession,
       description: 'The cron job works through it a batch per run. Types and their params are listed by GET (`types`). Seeder: `{"type": "seed", "params": {"kind": "movie", "limit": 10000}}`. TMDB changes: `{"type": "changes", "params": {"days": 1}}` (also queued daily by itself). Genre backfill: `{"type": "genres"}` (also queued hourly by itself while a saved title has no genres).',
-      requestBody: body(obj({ type: oneOf(['seed', 'changes', 'genres']), params: map({}, 'Depends on the type.'), batchSize: int('Items per cron run (default per type, at most the run limit).'), priority: int('Higher runs first (default per type).') }, { optional: ['params', 'batchSize', 'priority'] }), { type: 'seed', params: { kind: 'movie', limit: 10000 } }),
-      responses: { '200': ok(ref('JobDetail')), '400': err('Unknown type or bad params.'), '415': err('Not JSON.'), ...adminErrors },
+      requestBody: body(obj({ type: oneOf(['seed', 'changes', 'genres']), params: map({}, 'Depends on the type.'), batchSize: int('Items per cron run (default per type, at most the run limit).', { minimum: 1 }), priority: int('-100 to 100; higher runs first (default per type).', { minimum: -100, maximum: 100 }) }, { optional: ['params', 'batchSize', 'priority'] }), { type: 'seed', params: { kind: 'movie', limit: 10000 } }),
+      responses: { '200': ok(ref('JobDetail')), '400': err('Unknown type, bad params, a value out of range, or invalid JSON.'), '415': err('Not JSON.'), ...adminErrors, ...adminFailed },
     },
   },
   [`${V1}/admin/jobs/{id}`]: {
     get: {
       tags: ['Admin'], summary: 'One background job, with its recent failures', operationId: 'adminJob', security: adminSession,
       parameters: [pathParam('id', 'Job id.')],
-      responses: { '200': ok(ref('JobDetail')), '404': err('No such job, or not the owner.') },
+      responses: { '200': ok(ref('JobDetail')), '404': err('No such job, or not the owner.'), ...adminLimited, ...adminFailed },
     },
     patch: {
       tags: ['Admin'], summary: 'Pause, resume, cancel or retry a job, or change its batch size', operationId: 'adminUpdateJob', security: adminSession,
       description: '`retry` puts failed items back in the queue. A change takes effect from the next cron run; a batch already running finishes.',
       parameters: [pathParam('id', 'Job id.')],
-      requestBody: body(obj({ action: oneOf(['pause', 'resume', 'cancel', 'retry']), batchSize: int(), priority: int() }, { optional: ['action', 'batchSize', 'priority'] }), { action: 'pause' }),
-      responses: { '200': ok(ref('JobDetail')), '400': err('That change isn\'t possible now (e.g. resuming a finished job).'), '415': err('Not JSON.'), '404': err('No such job, or not the owner.') },
+      requestBody: body(obj({ action: oneOf(['pause', 'resume', 'cancel', 'retry']), batchSize: int('1 to the run limit (limits.maxItemsPerRun).', { minimum: 1 }), priority: int('-100 to 100; higher runs first.', { minimum: -100, maximum: 100 }) }, { optional: ['action', 'batchSize', 'priority'] }), { action: 'pause' }),
+      responses: { '200': ok(ref('JobDetail')), '400': err('That change isn\'t possible now (e.g. resuming a finished job), nothing to change, a value out of range, or invalid JSON.'), '415': err('Not JSON.'), '404': err('No such job, or not the owner.'), ...adminFailed },
     },
   },
 };
@@ -977,7 +987,11 @@ export function adminSpec(): OpenApiDoc {
   return {
     ...doc,
     info: { ...doc.info, title: `${site.name} API (with owner endpoints)` },
-    tags: [...doc.tags, { name: 'Admin', description: 'Owner only: `Authorization: Bearer <ADMIN_TOKEN>`. Everyone else gets 404.' }],
+    tags: [...doc.tags, {
+        name: 'Admin',
+        description:
+          'Owner only; everyone else gets 404, as if the endpoint did not exist. Usage and users take only `Authorization: Bearer <ADMIN_TOKEN>`; the jobs endpoints and this spec also take a signed-in owner session (a confirmed address in ADMIN_EMAILS), and changes must send JSON. Answers are `private, no-store`. GETs under /api/v1/ share the per-IP limit of 120 a minute. These routes answer no CORS preflight (OPTIONS), so call them from a server, not from a browser on another origin.',
+      }],
     paths: { ...doc.paths, ...adminPaths },
     components: {
       schemas: { ...doc.components.schemas, ...adminSchemas },

@@ -244,6 +244,16 @@ test('openapi: owner spec and admin responses only for the owner', async ({ requ
   await matches(doc, '/api/v1/admin/jobs/{id}', 'get', await request.get('/api/v1/admin/jobs/999999', { headers: ADMIN }));
   await matches(doc, '/api/v1/admin/jobs', 'get', await request.get('/api/v1/admin/jobs', { headers: ADMIN }));
   await matches(doc, '/api/v1/admin/jobs', 'get', await request.get('/api/v1/admin/jobs'));
+  // The spec documents itself, and the errors a dashboard will meet.
+  await matches(doc, '/openapi-admin.json', 'get', await request.get('/openapi-admin.json', { headers: ADMIN }));
+  await matches(doc, '/openapi-admin.json', 'get', await request.get('/openapi-admin.json'));
+  await matches(doc, '/api/v1/admin/jobs', 'post', await request.post('/api/v1/admin/jobs', { headers: { ...ADMIN, 'content-type': 'text/plain' }, data: 'seed' }));
+  await matches(doc, '/api/v1/admin/jobs/{id}', 'patch', await request.patch(`/api/v1/admin/jobs/${job.id}`, { headers: { ...ADMIN, 'content-type': 'application/json' }, data: '{nope' }));
+  await matches(doc, '/api/v1/admin/jobs/{id}', 'patch', await request.patch(`/api/v1/admin/jobs/${job.id}`, { headers: ADMIN, data: {} }));
+  const usage = await matches(doc, '/api/v1/admin/usage', 'get', await request.get('/api/v1/admin/usage?month=2026-13', { headers: ADMIN }));
+  expect(usage.period.month).toBe(new Date().toISOString().slice(0, 7));
+  const tag = (doc as unknown as { tags: { name: string; description: string }[] }).tags.find((t) => t.name === 'Admin');
+  expect(tag?.description).toContain('session');
 });
 
 test('/api page: renders every endpoint from the spec, links it, Admin only for the owner', async ({ page, request }) => {
