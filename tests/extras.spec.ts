@@ -12,6 +12,8 @@ test('last one standing: callout, API field, answer sentence and list', async ({
   await page.goto('/movie/9003-last-reel');
   await expect(page.locator('[data-last-survivor]')).toContainText('Last one standing: Cora Pennington');
   await expect(page.locator('[data-last-survivor]')).toContainText('only cast member on record still alive');
+  await expect(page.locator('[data-last-survivor] a')).toHaveAttribute('href', '/person/3-cora-pennington');
+  await expect(page.locator('[data-latest-death]')).toHaveAttribute('href', /^\/person\/\d+-[a-z-]+$/);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute('content', /Cora Pennington is the last surviving cast member\./);
 
   await expect

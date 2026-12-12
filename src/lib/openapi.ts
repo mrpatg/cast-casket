@@ -234,6 +234,7 @@ const schemas: Record<string, Schema> = {
   ListDeath: obj({
     id: tmdbId(),
     name: str(),
+    path: str('Their person page, e.g. /person/5-jane-doe.'),
     died: date(),
     diedPrecision: precision('death'),
     age: nullable(int()),

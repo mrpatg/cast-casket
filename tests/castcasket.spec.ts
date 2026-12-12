@@ -285,7 +285,7 @@ test('looked-up titles fill the lists, home page and sitemap', async ({ page, re
   const deaths = (await (await request.get('/api/v1/lists/recent-deaths')).json()).items;
   expect(deaths).toEqual([
     expect.objectContaining({
-      id: 5, name: 'Elsie Marchetti', died: '2025-11-20', titles: [{ title: 'Midnight Ferry', path: '/movie/9001-midnight-ferry', character: 'Role 5' }],
+      id: 5, name: 'Elsie Marchetti', path: '/person/5-elsie-marchetti', died: '2025-11-20', titles: [{ title: 'Midnight Ferry', path: '/movie/9001-midnight-ferry', character: 'Role 5' }],
       latest: { title: 'Midnight Ferry', path: '/movie/9001-midnight-ferry', character: 'Role 5', kind: 'movie', year: expect.any(Number) },
       credits: { movies: 1, shows: 0 },
     }),
@@ -299,7 +299,11 @@ test('looked-up titles fill the lists, home page and sitemap', async ({ page, re
   await page.goto('/lists/recent-deaths');
   await expect(page.locator('[data-death="5"]')).toContainText('Died Nov 20, 2025, aged 95');
   await expect(page.locator('[data-death="5"] [data-death-credits]')).toHaveText('Midnight Ferry as Role 5');
+  // Every death links to that person's page, by name and by photo.
+  await expect(page.locator('[data-death="5"] [data-death-person]')).toHaveAttribute('href', '/person/5-elsie-marchetti');
+  await expect(page.locator('[data-death="5"] a[aria-label="About Elsie Marchetti"]')).toHaveAttribute('href', '/person/5-elsie-marchetti');
   await page.goto('/');
+  await expect(page.locator('[data-home-deaths] [data-death-person]').first()).toHaveAttribute('href', '/person/5-elsie-marchetti');
   await expect(page.locator('[data-home-losses]')).toContainText('Harbor Lights');
   await expect(page.locator('[data-home-deaths]')).toContainText('Elsie Marchetti');
 
