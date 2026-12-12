@@ -39,6 +39,12 @@ export const site = {
     personAlive: 60 * 60 * 24,
     personDead: 60 * 60 * 24 * 30,
   },
+  /**
+   * Filtered search (src/lib/titles.ts): TMDB can't filter search results by
+   * genre, so a filtered search reads more pages (cached 6 hours) until this
+   * many match, or it has read `maxPages`.
+   */
+  search: { minResults: 10, maxPages: 5 },
   /** "Where to watch" strip (src/lib/watch.ts): most logos per group (stream, rent, buy). */
   watch: { maxPerGroup: 8 },
   /** Most cast members listed for a whole TV series (aggregate credits can run to thousands). */

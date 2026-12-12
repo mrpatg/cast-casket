@@ -19,6 +19,7 @@ const filtered = hasFilters(filters);
 const result = await load(() => search(q, page, filters));
 if (!result.ok) Astro.response.status = result.status;
 const more = (p: number) => `/search?${filterQuery(filters, { q, page: p })}`;
+const readTo = result.ok ? result.data.page + result.data.scannedPages - 1 : page;
 // People only on the first page, and not while filtering movies and shows.
 const people = result.ok && page === 1 && !filtered ? result.data.people : [];
 const barStats = (t: { castTotal: number; alive: number; dead: number; unknown: number }) => ({ ...statsFor([]), total: t.castTotal, alive: t.alive, dead: t.dead, unknown: t.unknown });
@@ -28,7 +29,7 @@ const barStats = (t: { castTotal: number; alive: number; dead: number; unknown: 
   {result.ok ? (
     <section class="pt-6" id="search" data-browse>
       <h1 class="font-display text-2xl">Results for “{q}”</h1>
-      <BrowseFilters action="/search" filters={filters} fields={['genre', 'kind', 'yearMin', 'yearMax', 'deadMin', 'deadMax']} keep={{ q }} clearHref={`/search?q=${encodeURIComponent(q)}`} />
+      <BrowseFilters action="/search" filters={filters} fields={['genre', 'kind', 'yearMin', 'yearMax', 'deadMin', 'deadMax']} genres={result.data.genres} keep={{ q }} clearHref={`/search?q=${encodeURIComponent(q)}`} />
       <div data-browse-results>
         {people.length > 0 && (
           <>
@@ -55,7 +56,7 @@ const barStats = (t: { castTotal: number; alive: number; dead: number; unknown: 
         )}
         {filtered && result.data.hidden > 0 && (
           <p class="mt-4 text-sm text-muted" data-hidden-note>
-            {result.data.hidden} {result.data.hidden === 1 ? 'result' : 'results'} on this page hidden by the filters.
+            {result.data.hidden} {result.data.hidden === 1 ? 'result' : 'results'} hidden by the filters.
             {(filters.deadMin !== null || filters.deadMax !== null) && ' The cast range only matches titles someone has looked up before.'}
           </p>
         )}
@@ -89,8 +90,8 @@ const barStats = (t: { castTotal: number; alive: number; dead: number; unknown: 
         ) : (
           <p class="mt-4 text-muted" data-empty>{filtered ? 'Nothing here matches the filters.' : 'Nothing matched. Check the spelling or try fewer words.'}</p>
         )}
-        {filtered && result.data.results.length === 0 && result.data.hasMore && <p class="mt-2 text-sm text-muted" data-empty>Nothing on this page matches. There are more results to check.</p>}
-        <MoreLink href={result.data.hasMore ? more(page + 1) : null} note={result.data.totalPages > 1 ? `Page ${page} of ${result.data.totalPages}` : undefined} />
+        {filtered && result.data.results.length === 0 && result.data.hasMore && <p class="mt-2 text-sm text-muted" data-empty>Nothing matches yet. Show more checks further results.</p>}
+        <MoreLink href={result.data.nextPage ? more(result.data.nextPage) : null} note={result.data.totalPages > 1 ? `Checked ${readTo} of ${result.data.totalPages} pages of results` : undefined} />
       </div>
     </section>
   ) : (

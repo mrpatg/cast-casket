@@ -4,7 +4,7 @@
  * cast lists (src/lib/people.ts).
  */
 import { accentFor, type Accent } from './accent';
-import { genreName, genreSlugs, GENRES } from '../config/genres';
+import { genreSlugs, tallyGenres, type GenreCount } from '../config/genres';
 import { inYearRange, pageInfo, type Filters, type PageInfo, type Paging } from './filters';
 import { personCommunity, type Community } from './community';
 import { slugify } from './http';
@@ -35,12 +35,7 @@ export interface PersonCredit {
   genres: string[];
 }
 
-/** A genre in someone's credits, with how many of their movies and shows have it. */
-export interface GenreCount {
-  slug: string;
-  name: string;
-  count: number;
-}
+export type { GenreCount };
 
 export type CreditSort = 'popular' | 'newest' | 'oldest';
 export const CREDIT_SORTS: CreditSort[] = ['popular', 'newest', 'oldest'];
@@ -162,14 +157,7 @@ function creditsOf(p: TmdbPersonFull): PersonCredit[] {
     });
 }
 
-function genreCounts(credits: PersonCredit[]): GenreCount[] {
-  const counts = new Map<string, number>();
-  for (const c of credits) for (const g of c.genres) counts.set(g, (counts.get(g) ?? 0) + 1);
-  const order = new Map(GENRES.map((g, i) => [g.slug, i]));
-  return [...counts]
-    .sort((a, b) => b[1] - a[1] || order.get(a[0])! - order.get(b[0])!)
-    .map(([slug, count]) => ({ slug, name: genreName(slug), count }));
-}
+const genreCounts = (credits: PersonCredit[]): GenreCount[] => tallyGenres(credits.map((c) => c.genres));
 
 /** Their whole filmography, filtered (genre, kind, years) and paged. Same TMDB call as the person page. */
 export async function personCredits(id: number, filters: Filters, paging: Paging, sort: CreditSort = 'popular'): Promise<PersonCredits> {

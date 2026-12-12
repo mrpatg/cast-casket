@@ -59,3 +59,30 @@ export function genreSlugs(kind: 'movie' | 'tv', ids: readonly number[] | null |
   const set = new Set(ids);
   return GENRES.filter((g) => g[kind].some((id) => set.has(id))).map((g) => g.slug);
 }
+
+/** A genre in a set of results, with how many of them have it (for genre pickers). */
+export interface GenreCount {
+  slug: string;
+  name: string;
+  count: number;
+}
+
+/**
+ * Genre counts, most first (ties in this list's order), leaving out genres
+ * nobody has. `keep` (the picked genre) stays in with 0 so a picker can still show it.
+ */
+export function genreCountsOf(counts: Map<string, number>, keep?: string | null): GenreCount[] {
+  const order = new Map(GENRES.map((g, i) => [g.slug, i]));
+  if (keep && order.has(keep) && !counts.get(keep)) counts.set(keep, 0);
+  return [...counts]
+    .filter(([slug, n]) => order.has(slug) && (n > 0 || slug === keep))
+    .sort((a, b) => b[1] - a[1] || order.get(a[0])! - order.get(b[0])!)
+    .map(([slug, count]) => ({ slug, name: genreName(slug), count }));
+}
+
+/** Counts genre slugs across items (each item's own slug list). */
+export function tallyGenres(lists: Iterable<readonly string[]>, keep?: string | null): GenreCount[] {
+  const counts = new Map<string, number>();
+  for (const l of lists) for (const g of l) counts.set(g, (counts.get(g) ?? 0) + 1);
+  return genreCountsOf(counts, keep);
+}

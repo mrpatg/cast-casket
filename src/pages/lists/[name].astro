@@ -6,6 +6,7 @@ import ErrorState from '../../components/ErrorState.astro';
 import BrowseFilters from '../../components/BrowseFilters.astro';
 import MoreLink from '../../components/MoreLink.astro';
 import { LISTS, isListName, list, listFilters, type ListDeath, type ListTitle } from '../../lib/lists';
+import type { GenreCount } from '../../config/genres';
 import { NO_FILTERS, filterQuery, hasFilters, pageInfo, parseFilters, parsePaging, type Filters } from '../../lib/filters';
 
 const name = Astro.params.name;
@@ -19,8 +20,9 @@ const filters: Filters = { ...NO_FILTERS, ...Object.fromEntries(fields.map((k) =
 const paging = parsePaging(Astro.url.searchParams, name === 'recent-deaths' ? 40 : 48, 100, false);
 let items: ListTitle[] | ListDeath[] = [];
 let total = 0;
+let genres: GenreCount[] = [];
 try {
-  if (isListName(name)) ({ items, total } = await list(name, { filters, limit: paging.limit, offset: paging.offset }));
+  if (isListName(name)) ({ items, total, genres } = await list(name, { filters, limit: paging.limit, offset: paging.offset }));
 } catch (err) {
   console.error('list failed', name, err);
 }
@@ -38,7 +40,7 @@ const filtered = hasFilters(filters);
       <p class="text-sm font-semibold uppercase tracking-widest text-primary"><a href="/lists" class="hover:underline">Lists</a></p>
       <h1 class="mt-1 font-display text-3xl">{meta.heading}</h1>
       <p class="mt-2 max-w-prose text-muted">{meta.description} Updated as titles are looked up and re-checked every few days.</p>
-      <BrowseFilters action={base} filters={filters} fields={fields} clearHref={base} />
+      <BrowseFilters action={base} filters={filters} fields={fields} genres={genres} clearHref={base} />
       <div data-browse-results>
         <p class="mt-4 text-sm text-muted" data-total>{total.toLocaleString('en-US')} {name === 'recent-deaths' ? (total === 1 ? 'person' : 'people') : total === 1 ? 'title' : 'titles'}{filtered ? ' match' : ''}</p>
         {items.length === 0 ? (
