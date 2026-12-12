@@ -744,21 +744,32 @@ const paths: Record<string, Record<string, Schema>> = {
 };
 
 const adminSession = [{ adminToken: [] }, { cookieAuth: [] }];
+/** Reads: the full token, the read-only token, and (jobs, spec) a signed-in owner. */
+const adminReadSession = [{ adminToken: [] }, { adminReadToken: [] }, { cookieAuth: [] }];
+const adminRead = [{ adminToken: [] }, { adminReadToken: [] }];
+const readOnly = { '403': err('The read-only token can\'t make changes; use ADMIN_TOKEN.') };
 const adminErrors = { '404': err('Not the owner (the endpoint pretends not to exist).') };
 /** GETs under /api/v1/ share the per-IP lookup limit (middleware), owner or not. */
-const adminLimited = { '429': err('Too many requests from this IP: GETs under /api/v1/ share the 120-a-minute lookup limit.') };
+const adminLimited = { '429': err('Too many requests from this IP (only without a valid token): GETs under /api/v1/ share the 120-a-minute lookup limit.') };
 const adminFailed = { '500': err('Something went wrong on the server.') };
 const adminPaths: Record<string, Record<string, Schema>> = {
   '/openapi-admin.json': {
     get: {
-      tags: ['Admin'], summary: 'This spec: the public API plus the owner endpoints', operationId: 'adminSpec', security: adminSession,
-      description: 'OpenAPI 3.1. Takes the ADMIN_TOKEN bearer or a signed-in owner (a confirmed address in ADMIN_EMAILS). Not rate limited.',
+      tags: ['Admin'], summary: 'This spec: the public API plus the owner endpoints', operationId: 'adminSpec', security: adminReadSession,
+      description: 'OpenAPI 3.1. Takes either owner token or a signed-in owner (a confirmed address in ADMIN_EMAILS). Not rate limited.',
       responses: { '200': ok({ type: 'object', additionalProperties: true, description: 'An OpenAPI 3.1 document.' }), ...adminErrors },
+    },
+  },
+  [`${V1}/admin/report`]: {
+    get: {
+      tags: ['Admin'], summary: 'Site report: health, costs, limits, metrics and jobs in one call', operationId: 'adminReport', security: adminRead,
+      description: 'The open "site report" shape (spec version 1, docs/site-report.md) that a central dashboard polls on every site. Meant for the read-only ADMIN_READ_TOKEN. Each part is read on its own: one that fails is null or empty, with a warning. Costs come from the usage report (cached 10 minutes).',
+      responses: { '200': ok(ref('SiteReport')), ...adminErrors, ...adminLimited, '500': err('The report could not be built.') },
     },
   },
   [`${V1}/admin/usage`]: {
     get: {
-      tags: ['Admin'], summary: 'Usage and estimated cost for a month', operationId: 'adminUsage', security: [{ adminToken: [] }],
+      tags: ['Admin'], summary: 'Usage and estimated cost for a month', operationId: 'adminUsage', security: adminRead,
       description: 'Same `version: 1` shape on every site, for a central dashboard. Kept by the server for 10 minutes (a past month for 30 days). See docs/api.md for what each part means.',
       parameters: [query('month', 'YYYY-MM; default this month so far. A value that doesn\'t match is ignored (this month, not a 400): check `period.month` in the answer.', { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$' })],
       responses: { '200': ok(ref('UsageReport')), ...adminErrors, ...adminLimited, '500': err('The report could not be built.') },
@@ -766,14 +777,14 @@ const adminPaths: Record<string, Record<string, Schema>> = {
   },
   [`${V1}/admin/users`]: {
     get: {
-      tags: ['Admin'], summary: 'Aggregate user metrics (no personal data)', operationId: 'adminUsers', security: [{ adminToken: [] }],
+      tags: ['Admin'], summary: 'Aggregate user metrics (no personal data)', operationId: 'adminUsers', security: adminRead,
       description: 'Read live from D1. No user ids, names, emails or IP addresses.',
       responses: { '200': ok(ref('UserReport')), ...adminErrors, ...adminLimited, '500': err('The report could not be built.') },
     },
   },
   [`${V1}/admin/jobs`]: {
     get: {
-      tags: ['Admin'], summary: 'Background jobs, job types, run limits and recent cron runs', operationId: 'adminJobs', security: adminSession,
+      tags: ['Admin'], summary: 'Background jobs, job types, run limits and recent cron runs', operationId: 'adminJobs', security: adminReadSession,
       description: 'Active jobs first, then the 50 most recent. `runs` is the last six hours of cron runs (every 10 minutes), each step timed. Also shown at /admin/jobs.',
       responses: { '200': ok(ref('JobsOverview')), ...adminErrors, ...adminLimited, ...adminFailed },
     },
@@ -781,12 +792,12 @@ const adminPaths: Record<string, Record<string, Schema>> = {
       tags: ['Admin'], summary: 'Queue a background job', operationId: 'adminQueueJob', security: adminSession,
       description: 'The cron job works through it a batch per run. Types and their params are listed by GET (`types`). Seeder: `{"type": "seed", "params": {"kind": "movie", "limit": 10000}}`. TMDB changes: `{"type": "changes", "params": {"days": 1}}` (also queued daily by itself). Genre backfill: `{"type": "genres"}` (also queued hourly by itself while a saved title has no genres).',
       requestBody: body(obj({ type: oneOf(['seed', 'changes', 'genres']), params: map({}, 'Depends on the type.'), batchSize: int('Items per cron run (default per type, at most the run limit).', { minimum: 1 }), priority: int('-100 to 100; higher runs first (default per type).', { minimum: -100, maximum: 100 }) }, { optional: ['params', 'batchSize', 'priority'] }), { type: 'seed', params: { kind: 'movie', limit: 10000 } }),
-      responses: { '200': ok(ref('JobDetail')), '400': err('Unknown type, bad params, a value out of range, or invalid JSON.'), '415': err('Not JSON.'), ...adminErrors, ...adminFailed },
+      responses: { '200': ok(ref('JobDetail')), '400': err('Unknown type, bad params, a value out of range, or invalid JSON.'), '415': err('Not JSON.'), ...readOnly, ...adminErrors, ...adminFailed },
     },
   },
   [`${V1}/admin/jobs/{id}`]: {
     get: {
-      tags: ['Admin'], summary: 'One background job, with its recent failures', operationId: 'adminJob', security: adminSession,
+      tags: ['Admin'], summary: 'One background job, with its recent failures', operationId: 'adminJob', security: adminReadSession,
       parameters: [pathParam('id', 'Job id.')],
       responses: { '200': ok(ref('JobDetail')), '404': err('No such job, or not the owner.'), ...adminLimited, ...adminFailed },
     },
@@ -795,7 +806,7 @@ const adminPaths: Record<string, Record<string, Schema>> = {
       description: '`retry` puts failed items back in the queue. A change takes effect from the next cron run; a batch already running finishes.',
       parameters: [pathParam('id', 'Job id.')],
       requestBody: body(obj({ action: oneOf(['pause', 'resume', 'cancel', 'retry']), batchSize: int('1 to the run limit (limits.maxItemsPerRun).', { minimum: 1 }), priority: int('-100 to 100; higher runs first.', { minimum: -100, maximum: 100 }) }, { optional: ['action', 'batchSize', 'priority'] }), { action: 'pause' }),
-      responses: { '200': ok(ref('JobDetail')), '400': err('That change isn\'t possible now (e.g. resuming a finished job), nothing to change, a value out of range, or invalid JSON.'), '415': err('Not JSON.'), '404': err('No such job, or not the owner.'), ...adminFailed },
+      responses: { '200': ok(ref('JobDetail')), '400': err('That change isn\'t possible now (e.g. resuming a finished job), nothing to change, a value out of range, or invalid JSON.'), '415': err('Not JSON.'), ...readOnly, '404': err('No such job, or not the owner.'), ...adminFailed },
     },
   },
 };
@@ -823,7 +834,64 @@ const jobProps: Record<string, Schema> = {
     finishedAt: nullable(dateTime()),
 };
 
+const usd = (d?: string) => num(d);
+const reportStatus = oneOf(['ok', 'warn', 'over']);
 const adminSchemas: Record<string, Schema> = {
+  SiteReport: obj(
+    {
+      spec: { type: 'string', const: 'site-report' },
+      specVersion: { type: 'integer', const: 1 },
+      generatedAt: dateTime(),
+      site: obj({ id: str('Stable slug.'), name: str(), url: url(), description: str(), version: str('Short commit.'), environment: str(), repository: url(), platform: str() }),
+      status: oneOf(['ok', 'degraded', 'down'], 'down: a critical check fails. degraded: any check is not ok.'),
+      checks: arr(obj({ id: str(), label: str(), status: oneOf(['ok', 'warn', 'fail']), critical: bool(), detail: str(), observedAt: dateTime() }, { optional: ['observedAt'] })),
+      costs: nullable(
+        obj({
+          currency: str(),
+          period: obj({ month: str('YYYY-MM'), start: date(), end: date(), current: bool() }),
+          estimated: usd(),
+          projected: nullable(usd()),
+          lines: arr(
+            obj(
+              { provider: str(), service: str(), account: str('Opaque id of the Cloudflare account (hash), same on every site on it.'), usage: counts(), included: nullable(counts()), estimated: usd(), projected: nullable(usd()), note: str() },
+              { optional: ['account', 'note'] },
+            ),
+          ),
+          fixed: arr(obj({ name: str(), monthly: usd(), account: str(), note: str() }, { optional: ['account', 'note'] })),
+        }),
+      ),
+      limits: arr(
+        obj({ id: str('Stable id, e.g. "cloudflare.d1.database-size".'), label: str(), used: num(), limit: num(), unit: str(), period: oneOf(['day', 'month', 'none']), kind: oneOf(['hard', 'included']), share: num(), status: reportStatus }),
+        'The usage report\'s limits, with `key` named `id`. Worst first.',
+      ),
+      limitStatus: reportStatus,
+      metrics: arr(obj({ id: str(), label: str(), value: nullable(num()), unit: str(), window: oneOf(['total', 'day', '7d', '30d', 'month']), group: str() })),
+      series: arr(obj({ id: str(), label: str(), unit: str(), points: arr(obj({ date: date(), value: nullable(num()) })) })),
+      jobs: nullable(
+        obj({
+          summary: obj({ active: int(), paused: int(), failed: int(), finished24h: int() }),
+          items: arr(
+            obj({
+              id: str(),
+              type: str(),
+              label: str(),
+              status: oneOf(['queued', 'running', 'paused', 'done', 'cancelled', 'failed']),
+              progress: obj({ total: nullable(int()), done: int(), failed: int(), percent: nullable(num()) }),
+              etaSeconds: nullable(int()),
+              lastError: nullable(str()),
+              createdAt: dateTime(),
+              updatedAt: nullable(dateTime()),
+              actions: arr(oneOf(['pause', 'resume', 'cancel', 'retry']), 'Allowed now, with ADMIN_TOKEN.'),
+            }),
+          ),
+          control: obj({ url: str('Template with {id}.'), method: oneOf(['PATCH']), body: map(str()), token: oneOf(['write']) }),
+        }),
+      ),
+      links: arr(obj({ rel: str(), label: str(), url: url() })),
+      warnings: arr(str()),
+    },
+    { description: 'Open "site report" shape, spec version 1 (docs/site-report.md).' },
+  ),
   Job: obj(jobProps),
   JobDetail: obj({
     ...jobProps,
@@ -990,12 +1058,16 @@ export function adminSpec(): OpenApiDoc {
     tags: [...doc.tags, {
         name: 'Admin',
         description:
-          'Owner only; everyone else gets 404, as if the endpoint did not exist. Usage and users take only `Authorization: Bearer <ADMIN_TOKEN>`; the jobs endpoints and this spec also take a signed-in owner session (a confirmed address in ADMIN_EMAILS), and changes must send JSON. Answers are `private, no-store`. GETs under /api/v1/ share the per-IP limit of 120 a minute. These routes answer no CORS preflight (OPTIONS), so call them from a server, not from a browser on another origin.',
+          'Owner only; everyone else gets 404, as if the endpoint did not exist. Two bearer tokens: `ADMIN_TOKEN` (everything) and the optional, read-only `ADMIN_READ_TOKEN` (every GET; changes answer 403), meant for a dashboard. The jobs endpoints and this spec also take a signed-in owner session (a confirmed address in ADMIN_EMAILS). Changes must send JSON. Answers are `private, no-store`. A valid token skips the per-IP limit; without one, GETs under /api/v1/ share the 120-a-minute limit. No CORS preflight (OPTIONS): call these from a server.',
       }],
     paths: { ...doc.paths, ...adminPaths },
     components: {
       schemas: { ...doc.components.schemas, ...adminSchemas },
-      securitySchemes: { ...doc.components.securitySchemes, adminToken: { type: 'http', scheme: 'bearer', description: 'The ADMIN_TOKEN secret.' } },
+      securitySchemes: {
+        ...doc.components.securitySchemes,
+        adminToken: { type: 'http', scheme: 'bearer', description: 'The ADMIN_TOKEN secret: every owner endpoint, reads and changes.' },
+        adminReadToken: { type: 'http', scheme: 'bearer', description: 'The ADMIN_READ_TOKEN secret (optional): every owner GET, no changes. For a dashboard.' },
+      },
     },
   };
 }

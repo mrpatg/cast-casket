@@ -56,6 +56,8 @@ src/
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
   lib/openapi.ts        # OpenAPI 3.1 spec (hand-written): /openapi.json, owner-only /openapi-admin.json, rendered at /api (lib/openapi-view.ts)
+  lib/admin-token.ts    # tokenRole(): ADMIN_TOKEN (full) or ADMIN_READ_TOKEN (GETs only); valid tokens skip the per-IP limit
+  lib/site-report.ts    # /api/v1/admin/report: the open "site report" shape (docs/site-report.md) for a central dashboard
   lib/admin.ts          # isAdmin(): ADMIN_TOKEN bearer, or signed in with a confirmed ADMIN_EMAILS address (owner docs only)
   lib/rate-limit.ts     # per-IP limit via the LOOKUP_LIMITER binding
   middleware.ts         # canonical host redirect, rate limit, security headers
@@ -157,6 +159,12 @@ src/
   in the sitemap. Title stats read saved tallies (D1) and look up at most
   `site.profile.titleLookups` unsaved titles per view. Share card
   `/og/profile/{handle}.png` is cached an hour.
+- **Site report** (`lib/site-report.ts`, `/api/v1/admin/report`). One call
+  for a central dashboard in the open "site report" shape (`docs/site-report.md`,
+  `docs/site-report.openapi.json`, spec version 1): checks, costs, limits,
+  metrics, series, jobs, links. Read with `ADMIN_READ_TOKEN`; reads D1 and the
+  cached usage report only. Keep metric and check ids stable (the dashboard's
+  history follows them) and the output valid against the spec.
 - **Usage and cost.** Every outside call that costs or is limited goes
   through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og). The
   report is owner only (`ADMIN_TOKEN` bearer, 404 otherwise) and keeps the
@@ -192,7 +200,7 @@ src/
   from Google's OAuth consent screen. Keep `/privacy` in step when accounts,
   sign-in, email or cookies change. `public/castcasket-logo-120.png` is the
   Google consent screen logo (120×120, from the favicon mark).
-- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` ("Continue with Google" shows only with both; redirect URI `https://castcasket.com/api/auth/callback/google`), and for the usage report `ADMIN_TOKEN`, `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_ZONE_ID`, and `ADMIN_EMAILS` (comma-separated owner addresses for the owner API docs): `.dev.vars` locally,
+- **Secrets.** `TMDB_API_KEY`, `BETTER_AUTH_SECRET`, `RESEND_API_KEY`, `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` ("Continue with Google" shows only with both; redirect URI `https://castcasket.com/api/auth/callback/google`), and for the usage report `ADMIN_TOKEN` (plus the optional read-only `ADMIN_READ_TOKEN` for a dashboard), `CF_ACCOUNT_ID`, `CF_API_TOKEN`, `CF_ZONE_ID`, and `ADMIN_EMAILS` (comma-separated owner addresses for the owner API docs): `.dev.vars` locally,
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
   Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,

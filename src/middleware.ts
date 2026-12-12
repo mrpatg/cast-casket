@@ -4,6 +4,7 @@ import { canonicalRedirect } from './lib/canonical';
 import { EMAIL_PATHS, LIMITED_PREFIXES, overLimit } from './lib/rate-limit';
 import { apiError } from './lib/api';
 import { recordView, type ThingKind } from './lib/community';
+import { isAdminPath, tokenRole } from './lib/admin-token';
 
 /** Movie, show (incl. seasons and episodes) and person pages and their API twins count as views. */
 const VIEWED = /^\/(?:api\/v1\/)?(movie|tv|person)\/(\d+)(?:[-/]|$)/;
@@ -35,8 +36,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
   if (canonical) return context.redirect(canonical, 301);
 
   const limited =
-    (request.method === 'GET' && LIMITED_PREFIXES.some((p) => url.pathname.startsWith(p))) ||
-    (request.method === 'POST' && url.pathname.startsWith('/api/auth/'));
+    // A valid owner token (full or read-only) skips the per-IP limit: a dashboard polls from one IP.
+    !(isAdminPath(url.pathname) && (await tokenRole(request))) &&
+    ((request.method === 'GET' && LIMITED_PREFIXES.some((p) => url.pathname.startsWith(p))) ||
+    (request.method === 'POST' && url.pathname.startsWith('/api/auth/')));
   const emailing = request.method === 'POST' && EMAIL_PATHS.includes(url.pathname);
   if ((limited && (await overLimit(request))) || (emailing && (await overLimit(request, 'EMAIL_LIMITER')))) {
     const response = url.pathname.startsWith('/api/')
