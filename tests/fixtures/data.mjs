@@ -184,3 +184,26 @@ export function searchPeople(q) {
     .map(([id, p]) => ({ id: Number(id), name: p.name, profile_path: `/p${id}.jpg`, known_for: [{ title: 'Midnight Ferry' }] }));
   return { page: 1, total_pages: 1, total_results: results.length, results };
 }
+
+/**
+ * TMDB daily export files (background seeder, src/lib/jobs.ts): one JSON
+ * object per line. Adult and video entries are left out by the seeder; 9999
+ * isn't on the fake TMDB (404), so it's skipped.
+ */
+export function exportsFor(file) {
+  if (file === 'tv_series_ids') return [{ id: 9100, original_name: 'Harbor Lights', popularity: 12.5 }];
+  return [
+    { adult: false, id: 9003, original_title: 'Third', popularity: 30.1, video: false },
+    { adult: true, id: 9004, original_title: 'Adult', popularity: 99, video: false },
+    { adult: false, id: 9001, original_title: 'Midnight Ferry', popularity: 50.2, video: false },
+    { adult: false, id: 9005, original_title: 'A video', popularity: 80, video: true },
+    { adult: false, id: 9999, original_title: 'Gone from TMDB', popularity: 20, video: false },
+    { adult: false, id: 9002, original_title: 'Quiet Harbor', popularity: 40, video: false },
+    { adult: false, id: 9006, original_title: 'Obscure', popularity: 0.5, video: false },
+  ];
+}
+
+// TMDB change feeds (the "changes" job): 9001 and 9100 are saved by then; 4242 never is.
+tmdb['/movie/changes'] = { page: 1, total_pages: 1, total_results: 2, results: [{ id: 9001, adult: false }, { id: 4242, adult: null }] };
+tmdb['/tv/changes'] = { page: 1, total_pages: 1, total_results: 1, results: [{ id: 9100, adult: false }] };
+tmdb['/person/changes'] = { page: 1, total_pages: 1, total_results: 2, results: [{ id: 1, adult: false }, { id: 2, adult: false }] };

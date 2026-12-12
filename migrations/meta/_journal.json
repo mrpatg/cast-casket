@@ -57,6 +57,13 @@
       "when": 1796931297704,
       "tag": "0007_pick_follow",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1797082041824,
+      "tag": "0008_jobs",
+      "breakpoints": true
     }
   ]
 }

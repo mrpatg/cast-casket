@@ -53,6 +53,22 @@ export const site = {
     staleAfter: 60 * 60 * 24 * 3,
   },
   /**
+   * Background jobs (src/lib/jobs.ts, /admin/jobs): queued from the admin
+   * API, worked through by the cron job (every 10 minutes). Each run handles
+   * at most `maxItemsPerRun` items across all jobs (a title is about one TMDB
+   * call, one Wikidata query and up to 15 TMDB person calls) and stops
+   * starting new ones after `timeBudgetMs`. A job's own batch size (default
+   * per type, changeable while it runs) can't pass `maxItemsPerRun`. At 20 a
+   * run that's up to 2,880 titles a day; raise it only with an eye on
+   * /api/v1/admin/usage.
+   * `dailyChanges` queues the TMDB changes job in the 00:00 UTC run.
+   */
+  jobs: {
+    maxItemsPerRun: 20,
+    timeBudgetMs: 90_000,
+    dailyChanges: true,
+  },
+  /**
    * Public profiles (/u/{handle}, src/lib/profile.ts). Favorite titles are
    * read from saved tallies; up to `titleLookups` unsaved ones are looked up
    * per view (they're saved, so the next view reads D1). At most `pickLists`

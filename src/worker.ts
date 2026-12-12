@@ -8,18 +8,23 @@
  *    site.refresh.staleAfter, so new deaths show up without a visitor.
  * 2. death alerts (src/lib/alerts.ts): re-check a batch of followed people
  *    and email opted-in users about new deaths.
- * 3. once a day (the run at 00:00 UTC), delete expired cache rows. That
- *    reads the whole cache table, so it must not run more often.
+ * 3. jobs (src/lib/jobs.ts): a small batch of the background jobs the owner
+ *    queued (seeder, TMDB changes), watched at /admin/jobs.
+ * 4. once a day (the run at 00:00 UTC), delete expired cache rows (that
+ *    reads the whole cache table, so it must not run more often), queue the
+ *    daily TMDB changes job and drop item lists of long-finished jobs.
  *
- * The run is recorded for the status page (src/lib/status.ts). Everything
- * is capped to stay inside the Workers subrequest limit.
+ * Each step is timed and caught on its own, so one failing never stops the
+ * rest. The run is recorded for the status page and the jobs page
+ * (src/lib/status.ts). Everything is capped to stay inside Workers limits.
  */
 import astro from '@astrojs/cloudflare/entrypoints/server';
 import { site } from './config/site';
 import { runAlerts } from './lib/alerts';
 import { purgeExpired } from './lib/cache';
+import { pruneJobItems, queueDailyChanges, runJobs, type JobRunSummary } from './lib/jobs';
 import { refresh } from './lib/refresh';
-import { recordCronRun } from './lib/status';
+import { recordCronRun, type CronStep } from './lib/status';
 
 const CRON_EVERY_MINUTES = 10;
 
@@ -31,12 +36,40 @@ function cleanupDue(scheduledTime: number): boolean {
 
 async function cron(scheduledTime: number) {
   const started = Date.now();
-  const { added, refreshed } = await refresh(site.refresh.newPerRun, site.refresh.stalePerRun);
-  const alerts = await runAlerts();
+  const steps: CronStep[] = [];
+  /** Runs one step, timing it and catching its error so the next step still runs. */
+  async function step<T>(name: string, fn: () => Promise<T>, fallback: T): Promise<T> {
+    const t = Date.now();
+    try {
+      const out = await fn();
+      steps.push({ name, ok: true, ms: Date.now() - t });
+      return out;
+    } catch (err) {
+      console.error(`cron: ${name} failed`, err);
+      steps.push({ name, ok: false, ms: Date.now() - t, error: String(err instanceof Error ? err.message : err).slice(0, 300) });
+      return fallback;
+    }
+  }
+  const daily = cleanupDue(scheduledTime);
+  const { added, refreshed } = await step('refresh', () => refresh(site.refresh.newPerRun, site.refresh.stalePerRun), { added: [] as string[], refreshed: [] as string[] });
+  const alerts = await step('alerts', runAlerts, { checked: 0, newlyDead: 0, emailed: 0 });
   console.log(`alerts: checked ${alerts.checked}, newly dead ${alerts.newlyDead}, emailed ${alerts.emailed}`);
-  const purged = cleanupDue(scheduledTime) ? await purgeExpired() : undefined;
+  if (daily && site.jobs.dailyChanges) await step('queue-changes', queueDailyChanges, null);
+  const jobs = await step('jobs', () => runJobs(), [] as JobRunSummary[]);
+  if (jobs.length) console.log(`jobs: ${jobs.map((j) => `#${j.id} ${j.type} ${j.phase} ${j.items}`).join(', ')}`);
+  const purged = daily ? await step('cache-purge', purgeExpired, 0) : undefined;
   if (purged !== undefined) console.log(`cache: purged ${purged} expired rows`);
-  await recordCronRun({ at: new Date().toISOString(), ms: Date.now() - started, added, refreshed, alerts, ...(purged !== undefined && { purged }) });
+  if (daily) await step('prune-job-items', pruneJobItems, 0);
+  await recordCronRun({
+    at: new Date().toISOString(),
+    ms: Date.now() - started,
+    added,
+    refreshed,
+    alerts,
+    jobs: jobs.map(({ id, type, phase, items, done, skipped, failed, status, error }) => ({ id, type, phase, items, done, skipped, failed, status, ...(error && { error }) })),
+    steps,
+    ...(purged !== undefined && { purged }),
+  });
 }
 
 export default {

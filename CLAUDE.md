@@ -28,6 +28,9 @@ src/
   lib/cache.ts          # D1 key/value cache with expiry (table `cache`); never throws
   lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries, sitemap
   lib/refresh.ts        # scheduled job: adds popular titles (TMDB trending/top rated), re-checks stale ones
+  lib/jobs.ts           # background job queue (tables job, job_item): seeder (TMDB daily export), TMDB changes; runJobs() each cron run
+  lib/jobs-overview.ts  # what /api/v1/admin/jobs and /admin/jobs show: jobs, types, limits, recent cron runs
+  lib/admin-api.ts      # withAdmin(): owner endpoints the /admin pages call (bearer or signed-in owner, JSON for changes)
   lib/seo.ts            # <title>, answer sentence (meta description), schema.org JSON-LD
   lib/auth.ts           # Better Auth (email/password, Google when GOOGLE_CLIENT_ID/SECRET are set, bearer tokens for the app), currentUser(), looksSignedIn()
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
@@ -73,6 +76,17 @@ src/
   one per run (`site.refresh`), staying inside the subrequest limit. Lists,
   the home page sections and the sitemap read only D1, never TMDB. Every
   list is also at `/api/v1/lists/{name}`.
+- **Background jobs** (`lib/jobs.ts`, `/admin/jobs`, `/api/v1/admin/jobs`).
+  Finite work (the popularity seeder, the TMDB changes job) goes through the
+  queue, never a bare loop in the cron: the owner can see progress, rate,
+  errors and every cron step, and pause, resume, cancel or retry. Each run
+  shares `site.jobs.maxItemsPerRun` items between active jobs, inside
+  `site.jobs.timeBudgetMs`. A new job type is an entry in `JOB_TYPES` with
+  `parse`, `load` (build the item list, maybe over several runs) and
+  `process` (one item). The cron's own steps (refresh, alerts, cleanup) are
+  timed and recorded in `status:cron-history`; job details stay off the
+  public status. The jobs endpoints are the one owner API that also takes a
+  signed-in owner session (`withAdmin`), so the page can drive them.
 - **SEO.** Title pages use `seoTitle()`, `answer()` (also shown on the page
   with the checked date) and `jsonLd()`. Only day-precision dates go in
   JSON-LD. New public pages go in `sitemap.xml.ts`.
@@ -164,7 +178,7 @@ src/
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
   Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,
-  `TMDB_IMAGE_URL`, `WIKIDATA_SPARQL_URL`, `RESEND_BASE_URL` and `CF_GRAPHQL_URL` exist only so tests can point at fakes.
+  `TMDB_IMAGE_URL`, `TMDB_EXPORT_URL`, `WIKIDATA_SPARQL_URL`, `RESEND_BASE_URL` and `CF_GRAPHQL_URL` exist only so tests can point at fakes.
 - **Tests** (`tests/*.spec.ts`; the fake also takes Resend emails, read back at `/__emails`): `npm test` builds, starts the site on
   an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
   `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,

@@ -234,3 +234,28 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
 - `follows.distribution` buckets every user by how many things they follow.
 - `alerts.emailsSentLast30d` counts alert emails; `alertsSent` counts (user, person) alerts ever sent.
 - `profiles.public` is `null` until public profiles exist (table `profile`, column `public`), then the count.
+
+## Owner: background jobs
+
+Finite background work the owner queues and watches: the popularity seeder and the TMDB changes job. Also at `/admin/jobs` (signed-in owner). These endpoints take `Authorization: Bearer <ADMIN_TOKEN>` **or** a signed-in owner session (`ADMIN_EMAILS`, confirmed address); changes must send JSON. Anyone else gets `404`. Never cached. Code: `src/lib/jobs.ts`.
+
+- `GET /api/v1/admin/jobs`: `jobs` (active first, then the 50 most recent), `types` (each job type, its default batch size and params), `limits` (`maxItemsPerRun`, `timeBudgetMs`, `cronEveryMinutes`, `dailyChanges`) and `runs`: the last six hours of cron runs, each with its steps timed (`refresh`, `alerts`, `jobs`, and on the 00:00 UTC run `queue-changes`, `cache-purge`, `prune-job-items`), a failed step's error, and what each job did.
+- `POST /api/v1/admin/jobs` queues one:
+  - `{"type": "seed", "params": {"kind": "movie", "limit": 10000, "minPopularity": 0}}`: reads TMDB's daily export (`files.tmdb.org/p/exports/movie_ids_MM_DD_YYYY.json.gz`, or `tv_series_ids_…`), keeps the `limit` most popular (no adult or video entries), then looks each one up and saves it like a visit. Saved titles are skipped, and so are titles gone from TMDB.
+  - `{"type": "changes", "params": {"days": 1}}`: reads TMDB's movie, TV and person change feeds. Saved titles that changed are looked up again; changed people's cached records are dropped. Queued by itself every day at 00:00 UTC (`site.jobs.dailyChanges`).
+  - Optional `batchSize` (items per cron run, at most `site.jobs.maxItemsPerRun`) and `priority` (higher first; changes default 10, seed 0).
+- `GET /api/v1/admin/jobs/{id}`: one job, plus its `cursor` and its 20 most recent failures.
+- `PATCH /api/v1/admin/jobs/{id}`: `{"action": "pause" | "resume" | "cancel" | "retry"}` (retry puts failed items back in the queue) and/or `{"batchSize": n, "priority": n}`. Impossible changes, like resuming a finished job, get `400`.
+
+```json
+{
+  "id": 1, "type": "seed", "label": "Popularity seeder", "params": { "kind": "movie", "limit": 10000, "minPopularity": 0 },
+  "status": "running", "phase": "process", "priority": 0, "batchSize": 10,
+  "progress": { "total": 10000, "done": 812, "skipped": 160, "failed": 3, "remaining": 9025, "percent": 9.8 },
+  "runs": 98, "ratePerHour": 60, "etaSeconds": 541500, "lastError": "TMDB answered 502. Please try again.",
+  "createdBy": "token", "createdAt": "2026-12-12T14:00:00.000Z", "startedAt": "2026-12-12T14:10:00.000Z",
+  "lastRunAt": "2026-12-13T06:20:00.000Z", "finishedAt": null
+}
+```
+
+How it runs: every cron run (10 minutes) takes active jobs by priority, then oldest, and shares `site.jobs.maxItemsPerRun` (20) items between them, each taking at most its batch size, and stops starting new items after `site.jobs.timeBudgetMs`. A job first builds its list (`phase: "load"`, which uses that job's whole share of the run), then works through it (`"process"`). A lease keeps overlapping runs off the same job. Item lists of jobs that finished over 30 days ago are dropped; the job rows stay.
