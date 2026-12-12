@@ -18,7 +18,7 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-12',
-    pr: 0,
+    pr: 30,
     title: 'Genre filters that find results',
     changes: [
       'The genre menu on lists and search only offers genres that are actually in the results, with how many of each.',
