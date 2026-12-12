@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-12',
+    pr: 29,
+    title: 'Ready for a central dashboard',
+    changes: [
+      'A read-only owner key, so a dashboard can read reports without being able to change anything.',
+      'A single site report with health, costs, limits, key numbers and background jobs, in an open format other sites can use too.',
+    ],
+  },
+  {
+    date: '2026-12-12',
     pr: 28,
     title: 'Fuller owner API docs',
     changes: ['The owner-only API description now lists every error, limit and sign-in option, for building a dashboard on top of it.'],
