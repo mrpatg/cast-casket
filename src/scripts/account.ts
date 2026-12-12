@@ -160,9 +160,9 @@ function openPickDialog(button: HTMLButtonElement) {
       const li = document.createElement('li');
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = 'flex w-full items-center justify-between rounded-xl px-3 py-2 text-left ring-1 ring-line hover:bg-primary-soft disabled:opacity-50';
+      b.className = 'flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left ring-1 ring-line hover:bg-primary-soft disabled:opacity-50';
       b.disabled = p.count >= 20;
-      b.innerHTML = '<span class="font-semibold"></span><span class="text-xs text-muted"></span>';
+      b.innerHTML = '<span class="min-w-0 truncate font-semibold"></span><span class="shrink-0 text-xs text-muted"></span>';
       b.children[0].textContent = p.name;
       b.children[1].textContent = `${p.count}/20`;
       b.addEventListener('click', () => addTo(p, personId, button, dialog));

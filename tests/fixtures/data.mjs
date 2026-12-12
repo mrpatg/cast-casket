@@ -234,3 +234,16 @@ export function manySearch(page) {
   });
   return { page: p, total_pages: 3, total_results: 60, results };
 }
+
+/** Search "longwinded": titles and overviews long enough to break a card that doesn't clamp them. */
+const longWords = (n) => Array.from({ length: n }, (_, i) => `word${i}`).join(' ');
+export const longSearch = {
+  page: 1,
+  total_pages: 1,
+  total_results: 3,
+  results: [
+    { id: 9801, media_type: 'movie', title: `The Longwinded Picture ${longWords(60)}`, release_date: '1961-01-01', overview: longWords(400), poster_path: null, genre_ids: [18, 35, 10765, 99] },
+    { id: 9802, media_type: 'tv', name: `Longwinded${'x'.repeat(300)}`, first_air_date: '1970-01-01', overview: 'y'.repeat(2000), poster_path: null, genre_ids: [35] },
+    { id: 9803, media_type: 'movie', title: 'Longwinded Short', release_date: '1980-01-01', overview: 'Brief.', poster_path: null, genre_ids: [18] },
+  ],
+};

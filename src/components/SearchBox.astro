@@ -74,7 +74,7 @@ const { value = '', compact = false, autofocus = false } = Astro.props;
           t.className = 'truncate text-sm font-semibold text-ink';
           t.textContent = h.label;
           const meta = document.createElement('div');
-          meta.className = 'text-xs text-muted';
+          meta.className = 'truncate text-xs text-muted';
           meta.textContent = h.meta;
           text.appendChild(t);
           text.appendChild(meta);

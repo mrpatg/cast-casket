@@ -88,6 +88,11 @@ and 700. Headings are bold with -0.02em tracking. Sizes are sp.
   dots, avatars, legend chips and the status bar. No pill buttons.
 - **Spacing:** 4dp grid (2, 4, 6, 8, 12, 16, 20, 24, 32, 48, 64). Screen
   gutter 16dp, card padding 20dp, cast card padding 12dp, gaps 8 to 12dp.
+- **Card text:** cards in grids and lists keep a fixed size, so text is cut
+  with "…": titles and names at most 2 lines, roles and notes 1 line,
+  descriptions (overviews) 3 lines. Long words break instead of overflowing.
+  Lines and character caps are `cardText` in `/styleguide.json`
+  (`maxLines` + `TextOverflow.Ellipsis`, see `CardText` in the theme file).
 - **Touch targets:** at least 48dp (Android's minimum; the site uses 44px).
 - **Elevation:** cards sit on `canvas` with a 1dp soft shadow plus a 1dp
   `line` outline; menus and sheets lift to 6dp. In dark mode lean on the

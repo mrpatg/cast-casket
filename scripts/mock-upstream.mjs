@@ -9,7 +9,7 @@
  */
 import { createServer } from 'node:http';
 import { deflateSync, gzipSync } from 'node:zlib';
-import { exportsFor, manySearch, people, searchPeople, tmdb } from '../tests/fixtures/data.mjs';
+import { exportsFor, longSearch, manySearch, people, searchPeople, tmdb } from '../tests/fixtures/data.mjs';
 
 const PORT = Number(process.env.MOCK_UPSTREAM_PORT ?? 8799);
 const calls = {};
@@ -146,6 +146,7 @@ createServer((req, res) => {
     if (path === '/search/multi') {
       const q = (url.searchParams.get('query') ?? '').toLowerCase();
       if (q === 'many') return send(res, 200, manySearch(Number(url.searchParams.get('page') ?? '1')));
+      if (q === 'longwinded') return send(res, 200, longSearch);
       const data = tmdb[path];
       const results = data.results.filter((r) => (r.title ?? r.name).toLowerCase().includes(q) || q === 'all');
       return send(res, 200, { ...data, results, total_results: results.length });

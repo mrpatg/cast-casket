@@ -102,6 +102,11 @@ export const tokens = {
   /** 4px grid. Names are Tailwind steps. */
   spacing: { '0.5': 2, '1': 4, '1.5': 6, '2': 8, '3': 12, '4': 16, '5': 20, '6': 24, '8': 32, '10': 40, '12': 48, '16': 64 },
   layout: { gutter: 16, cardPadding: 20, castCardPadding: 12, maxContentWidth: 1152, minTouchTarget: 44 },
+  /**
+   * Text on cards in grids and lists: most lines shown (then "…") and the
+   * character cap behind it. The API sends full text; cut it on the device.
+   */
+  cardText: site.cardText,
   /** Corner radii in px, mirroring global.css. */
   radius: {
     badge: 5,

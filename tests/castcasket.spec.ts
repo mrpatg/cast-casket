@@ -4,7 +4,7 @@
  * the alive/dead verdicts, the cast filter, the JSON API and the cache.
  */
 import { expect, test } from '@playwright/test';
-import { moreCredits, shortRole } from '../src/lib/format';
+import { clip, moreCredits, shortRole } from '../src/lib/format';
 
 const MOCK = `http://127.0.0.1:${process.env.MOCK_UPSTREAM_PORT ?? '8799'}`;
 
@@ -354,4 +354,44 @@ test('recent death rows sum up the rest of a career in a few words', () => {
   expect(shortRole('Self / Host / Narrator')).toBe('Self');
   expect(shortRole(null)).toBe('');
   expect(shortRole('A'.repeat(60))).toBe(`${'A'.repeat(39)}…`);
+});
+
+test('card text is cut to a fixed length at a word break', () => {
+  expect(clip('Short title', 100)).toBe('Short title');
+  expect(clip(null, 10)).toBe('');
+  expect(clip('one  two\nthree', 100)).toBe('one two three');
+  const long = clip('alpha beta gamma delta epsilon zeta', 20);
+  expect(long.length).toBeLessThanOrEqual(20);
+  expect(long).toBe('alpha beta gamma…');
+  expect(clip('x'.repeat(300), 100)).toBe(`${'x'.repeat(99)}…`);
+});
+
+test('long titles and overviews stay inside fixed-size cards, desktop and phone', async ({ page }) => {
+  for (const [width, scheme] of [[1280, 'light'], [375, 'dark']] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.goto('/search?q=longwinded');
+    const cards = page.locator('[data-results] [data-result]');
+    await expect(cards).toHaveCount(3);
+    const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(overflow, `${width}px`).toBeLessThanOrEqual(0);
+    // Titles: at most two lines, and the server cut the text too (full text in the tooltip).
+    for (const title of await page.locator('[data-results] [data-card-title]').all()) {
+      const { lines, text, full } = await title.evaluate((el) => ({
+        lines: Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)),
+        text: el.textContent ?? '',
+        full: el.getAttribute('title') ?? '',
+      }));
+      expect(lines, `${width}px ${full.slice(0, 20)}`).toBeLessThanOrEqual(2);
+      expect(text.length).toBeLessThanOrEqual(100);
+    }
+    for (const o of await page.locator('[data-results] [data-card-overview]').all()) {
+      expect(((await o.textContent()) ?? '').length).toBeLessThanOrEqual(240);
+    }
+    // Cards in a row share a height, and none is taller than a poster card should be.
+    const heights = await cards.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
+    for (const h of heights) expect(h, `${width}px`).toBeLessThan(220);
+    const widths = await cards.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().right));
+    for (const r of widths) expect(r).toBeLessThanOrEqual(width);
+  }
 });
