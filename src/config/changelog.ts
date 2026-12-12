@@ -17,6 +17,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: '2026-12-12',
+    pr: 25,
+    title: 'Recent deaths link to the person',
+    changes: [
+      'In the recent deaths list, tapping a name or photo now opens that person\'s page on CastCasket.',
+      'On movie and show pages, the most recent death and the last one standing link to their person pages too.',
+    ],
+  },
+  {
     date: '2026-12-11',
     pr: 24,
     title: 'Style guide for the app',

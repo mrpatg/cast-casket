@@ -10,6 +10,7 @@
 import { and, desc, asc, eq, gte, inArray, isNotNull, lte, sql } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import type { TitlePage } from './titles';
+import { slugify } from './http';
 
 const { title, death, deathCredit } = schema;
 
@@ -39,6 +40,8 @@ export interface ListTitle {
 export interface ListDeath {
   id: number;
   name: string;
+  /** Their person page, e.g. /person/5-jane-doe. */
+  path: string;
   died: string;
   diedPrecision: 'day' | 'month' | 'year' | null;
   age: number | null;
@@ -230,6 +233,7 @@ export async function recentDeaths(limit = 40): Promise<ListDeath[]> {
     return {
       id: p.personId,
       name: p.name,
+      path: `/person/${p.personId}-${slugify(p.name)}`,
       died: p.died,
       diedPrecision: (p.diedPrecision as ListDeath['diedPrecision']) ?? null,
       age: p.age,

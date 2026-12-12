@@ -85,7 +85,7 @@ const toneRing = { alive: 'ring-alive/30', dead: 'ring-dead/30', mixed: 'ring-li
       <span aria-hidden="true" class="mt-0.5 h-2.5 w-2.5 shrink-0 rounded-full bg-alive"></span>
       <span>
         <strong>Last one standing:</strong>{' '}
-        <a href={`/person/${lastSurvivor.id}`} class="font-semibold hover:underline">{lastSurvivor.name}</a>
+        <a href={personPath(lastSurvivor.id, lastSurvivor.name)} class="font-semibold hover:underline">{lastSurvivor.name}</a>
         {lastSurvivor.character && <span class="text-muted"> ({lastSurvivor.character})</span>}
         {' '}is the {lastSurvivor.scope === 'main' ? 'only top-billed cast member' : 'only cast member on record'} still alive{lastSurvivor.age !== null && `, at ${lastSurvivor.age}`}.
       </span>
@@ -106,7 +106,7 @@ const toneRing = { alive: 'ring-alive/30', dead: 'ring-dead/30', mixed: 'ring-li
         <div>
           <p class="text-muted">Most recent death</p>
           <p class="font-semibold">
-            {latestDeath.name}
+            <a href={personPath(latestDeath.id, latestDeath.name)} class="hover:underline" data-latest-death>{latestDeath.name}</a>
             <span class="font-normal text-muted"> · {formatDate(latestDeath.died)}{latestDeath.age !== null && `, aged ${latestDeath.age}`}</span>
           </p>
         </div>
