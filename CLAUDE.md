@@ -20,15 +20,18 @@ with Drizzle, Playwright tests, Workers Builds deploying `master`.
 ```
 src/
   config/site.ts        # name, copy, colors, cache times, caps
+  config/tokens.ts      # design tokens for the Android app, served at /styleguide.json (guide + Compose theme in docs/mobile/)
   config/changelog.ts   # public changelog (/changelog, /api/v1/changelog): one entry per merged PR
   lib/tmdb.ts           # TMDB client (TMDB_API_KEY, v3 key or v4 token), response types, image URLs
   lib/wikidata.ts       # batched SPARQL lookup by TMDB person id (P4985): dates + precision, enwiki, IMDb, Commons photo
   lib/people.ts         # person records: D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
   lib/titles.ts         # search(), moviePage(), tvPage(), seasonPage(), episodePage(): THE API CONTRACT (TitlePage, CastMember, CastStats)
   lib/cache.ts          # D1 key/value cache with expiry (table `cache`); never throws
-  lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries, sitemap
+  lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries (filtered, paged), sitemap
+  lib/filters.ts        # ?genre=&kind=&deadMin=&deadMax=&yearMin=&yearMax=&page=&limit= for lists, search and person credits
+  config/genres.ts      # one genre list for movies and shows (slug → TMDB movie and TV ids), /api/v1/genres
   lib/refresh.ts        # scheduled job: adds popular titles (TMDB trending/top rated), re-checks stale ones
-  lib/jobs.ts           # background job queue (tables job, job_item): seeder (TMDB daily export), TMDB changes; runJobs() each cron run
+  lib/jobs.ts           # background job queue (tables job, job_item): seeder (TMDB daily export), TMDB changes, genre backfill; runJobs() each cron run
   lib/jobs-overview.ts  # what /api/v1/admin/jobs and /admin/jobs show: jobs, types, limits, recent cron runs
   lib/admin-api.ts      # withAdmin(): owner endpoints the /admin pages call (bearer or signed-in owner, JSON for changes)
   lib/seo.ts            # <title>, answer sentence (meta description), schema.org JSON-LD
@@ -48,6 +51,7 @@ src/
   lib/user-metrics.ts   # owner user metrics (/api/v1/admin/users): aggregates only, no personal data
   lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
+  scripts/browse.ts     # filter bars, two-ended slider and "Show more" without a page load (fetches the page's own HTML)
   scripts/header.ts     # header account menu: name, photo and score from /api/v1/me/stats (sessionStorage, 2 min)
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
@@ -77,7 +81,8 @@ src/
   the home page sections and the sitemap read only D1, never TMDB. Every
   list is also at `/api/v1/lists/{name}`.
 - **Background jobs** (`lib/jobs.ts`, `/admin/jobs`, `/api/v1/admin/jobs`).
-  Finite work (the popularity seeder, the TMDB changes job) goes through the
+  Finite work (the popularity seeder, the TMDB changes job, the genre
+  backfill) goes through the
   queue, never a bare loop in the cron: the owner can see progress, rate,
   errors and every cron step, and pause, resume, cancel or retry. Each run
   shares `site.jobs.maxItemsPerRun` items between active jobs, inside
@@ -87,6 +92,15 @@ src/
   timed and recorded in `status:cron-history`; job details stay off the
   public status. The jobs endpoints are the one owner API that also takes a
   signed-in owner session (`withAdmin`), so the page can drive them.
+- **Genres, filters and pages.** Saved titles keep TMDB genre ids
+  (`title.genre_ids`, "|18|35|"; null until known, filled by the `genres`
+  job, which queues itself hourly while any are missing). Every list and search take the same filters
+  (`lib/filters.ts`) and lists are paged with a total count. Search filters
+  each TMDB page (so pages can be short); the cast range there matches only
+  saved tallies. Person pages filter their whole filmography with genre chips
+  (`/api/v1/person/{id}/credits`, no extra TMDB call). Web pages use
+  `BrowseFilters`/`MoreLink` (plain GET forms and links; `scripts/browse.ts`
+  swaps results in place). Filtered or paged views are `noindex`.
 - **SEO.** Title pages use `seoTitle()`, `answer()` (also shown on the page
   with the checked date) and `jsonLd()`. Only day-precision dates go in
   JSON-LD. New public pages go in `sitemap.xml.ts`.
@@ -169,6 +183,10 @@ src/
   `line`, plus `alive` (green) and `dead` (mourning violet) for cast status.
   No raw Tailwind colors (they break dark mode). Light/dark follows the
   device unless picked with `ThemeSwitch` in the footer (cookie, `/theme`).
+- **Mobile style guide.** `src/config/tokens.ts` (served at `/styleguide.json`),
+  `docs/mobile/style-guide.md` and `docs/mobile/CastCasketTheme.kt` describe the
+  look for the Android app. When colors in `site.ts` or `global.css`, radii or
+  type change, update all three (a test checks tokens against `global.css`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
 - **Privacy and terms.** `/privacy` and `/terms` are linked from the footer and
   from Google's OAuth consent screen. Keep `/privacy` in step when accounts,

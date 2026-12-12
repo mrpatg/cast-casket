@@ -10,13 +10,16 @@ export const GET: APIRoute = () =>
     docs: `${site.url}/api`,
     openapi: `${site.url}/openapi.json`,
     endpoints: {
-      search: '/api/v1/search?q={query}&page={page}',
+      search: '/api/v1/search?q={query}&page={page}&genre={slug}&kind={movie|tv}&deadMin={0-100}&deadMax={0-100}',
       movie: '/api/v1/movie/{tmdbId}',
       tv: '/api/v1/tv/{tmdbId}',
       season: '/api/v1/tv/{tmdbId}/season/{seasonNumber}',
       episode: '/api/v1/tv/{tmdbId}/season/{seasonNumber}/episode/{episodeNumber}',
+      person: '/api/v1/person/{tmdbId}',
+      personCredits: '/api/v1/person/{tmdbId}/credits?genre={slug}&kind={movie|tv}&sort={popular|newest|oldest}&page={page}',
+      genres: '/api/v1/genres',
       changelog: '/api/v1/changelog',
-      lists: '/api/v1/lists/{recent-losses|recent-deaths|most-gone|last-one-standing|still-here}?limit={n}',
+      lists: '/api/v1/lists/{recent-losses|recent-deaths|most-gone|last-one-standing|still-here}?page={page}&limit={n}&genre={slug}&kind={movie|tv}&deadMin={0-100}&deadMax={0-100}&yearMin={year}&yearMax={year}',
     },
     attribution: 'Data from TMDB (themoviedb.org) and Wikidata. This product uses the TMDB API but is not endorsed or certified by TMDB.',
   });

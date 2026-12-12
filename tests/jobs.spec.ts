@@ -74,7 +74,7 @@ test('jobs API: owner only, JSON only, checks its input', async ({ request }) =>
   expect(res.status()).toBe(200);
   expect(res.headers()['cache-control']).toContain('no-store');
   const o = await res.json();
-  expect(o.types.map((t: { type: string }) => t.type).sort()).toEqual(['changes', 'seed']);
+  expect(o.types.map((t: { type: string }) => t.type).sort()).toEqual(['changes', 'genres', 'seed']);
   expect(o.limits).toMatchObject({ cronEveryMinutes: 10, maxItemsPerRun: 20 });
 
   expect((await request.post('/api/v1/admin/jobs', { headers: { ...ADMIN, 'content-type': 'text/plain' }, data: 'type=seed' })).status()).toBe(415);
@@ -162,6 +162,18 @@ test('changes job: re-checks saved titles that changed, forgets changed people',
   j = await getJob(request, job.id);
   expect(j).toMatchObject({ status: 'done', progress: { failed: 0, skipped: 0, remaining: 0 } });
   expect(j.progress.done).toBe(j.progress.total);
+});
+
+test('genre backfill: a job type of its own, finishes at once when no title is missing genres', async ({ request }) => {
+  await quiet(request);
+  // Every title saved in these tests already has genres, so the hourly check queues nothing.
+  await cron(request);
+  const { jobs } = await (await request.get('/api/v1/admin/jobs', { headers: ADMIN })).json();
+  expect(jobs.filter((j: { type: string; status: string }) => j.type === 'genres' && j.status !== 'done')).toEqual([]);
+  const job = (await (await queue(request, { type: 'genres' })).json()) as Job;
+  expect(job).toMatchObject({ status: 'queued', phase: 'load' });
+  await cron(request);
+  expect(await getJob(request, job.id)).toMatchObject({ status: 'done', progress: { total: 0, failed: 0 } });
 });
 
 test('/admin/jobs: 404 for others, the owner sees jobs and can pause one', async ({ page, request }) => {

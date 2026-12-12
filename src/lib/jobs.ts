@@ -17,9 +17,9 @@
  */
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
-import { savedKeys, saveTitle } from './lists';
+import { savedKeys, saveTitle, setGenres } from './lists';
 import { buildMovie, buildTv } from './titles';
-import { tmdb, UpstreamError } from './tmdb';
+import { tmdb, UpstreamError, type TmdbMovie, type TmdbTv } from './tmdb';
 import { count } from './usage';
 
 export type JobStatus = 'queued' | 'running' | 'paused' | 'done' | 'cancelled' | 'failed';
@@ -283,7 +283,37 @@ const changes: JobType = {
   process: lookUpAndSave,
 };
 
-export const JOB_TYPES: Record<string, JobType> = { seed, changes };
+/* ---------- Genres: fill in genres for titles saved before they were kept ---------- */
+
+const genres: JobType = {
+  label: 'Genre backfill',
+  description:
+    'Fills in genres for saved titles from before genres were kept (biggest casts first): one TMDB call each, the same cached request as the title page. Queued by itself while any title is missing genres.',
+  priority: 5,
+  defaultBatchSize: 10,
+  params: {},
+  parse: () => ({}),
+  async load() {
+    const { results } = await env.DB.prepare('SELECT key FROM title WHERE genre_ids IS NULL ORDER BY cast_total DESC LIMIT 200000').all<{ key: string }>();
+    return { items: results.map((r) => r.key), finished: true };
+  },
+  async process(ref) {
+    const { kind, id } = parseRef(ref);
+    try {
+      const details =
+        kind === 'movie'
+          ? await tmdb<TmdbMovie>(`/movie/${id}`, { append_to_response: 'credits,external_ids' }, site.cache.title)
+          : await tmdb<TmdbTv>(`/tv/${id}`, { append_to_response: 'aggregate_credits,external_ids' }, site.cache.title);
+      await setGenres(kind, id, (details.genres ?? []).map((g) => g.id));
+      return 'done';
+    } catch (err) {
+      if (err instanceof UpstreamError && err.status === 404) return 'skipped';
+      throw err;
+    }
+  },
+};
+
+export const JOB_TYPES: Record<string, JobType> = { seed, changes, genres };
 
 /* ---------- Queue operations ---------- */
 
@@ -610,6 +640,23 @@ export async function queueDailyChanges(): Promise<number | null> {
     return (await enqueueJob({ type: 'changes', params: { days: 1 } }, 'cron')).id;
   } catch (err) {
     console.error('jobs: queueing daily changes failed', err);
+    return null;
+  }
+}
+
+/**
+ * Queues the genre backfill (hourly cron run) when a saved title has no
+ * genres and no genre job is open. Never throws.
+ */
+export async function queueGenreBackfill(): Promise<number | null> {
+  try {
+    const open = await env.DB.prepare("SELECT id FROM job WHERE type = 'genres' AND status IN ('queued','running','paused') LIMIT 1").first();
+    if (open) return null;
+    const missing = await env.DB.prepare('SELECT 1 FROM title WHERE genre_ids IS NULL LIMIT 1').first();
+    if (!missing) return null;
+    return (await enqueueJob({ type: 'genres' }, 'cron')).id;
+  } catch (err) {
+    console.error('jobs: queueing the genre backfill failed', err);
     return null;
   }
 }

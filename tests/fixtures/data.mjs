@@ -39,8 +39,8 @@ export const tmdb = {
     total_pages: 1,
     total_results: 3,
     results: [
-      { id: 9001, media_type: 'movie', title: 'Midnight Ferry', release_date: '1958-04-02', overview: 'A ferry crosses at midnight.', poster_path: '/midnight.jpg' },
-      { id: 9100, media_type: 'tv', name: 'Harbor Lights', first_air_date: '1975-09-10', overview: 'Life in a harbor town.', poster_path: '/harbor.jpg' },
+      { id: 9001, media_type: 'movie', title: 'Midnight Ferry', release_date: '1958-04-02', overview: 'A ferry crosses at midnight.', poster_path: '/midnight.jpg', genre_ids: [18] },
+      { id: 9100, media_type: 'tv', name: 'Harbor Lights', first_air_date: '1975-09-10', overview: 'Life in a harbor town.', poster_path: '/harbor.jpg', genre_ids: [35, 10765] },
       { id: 1, media_type: 'person', name: 'Ada Whitlock', profile_path: '/p1.jpg', known_for: [{ title: 'Midnight Ferry' }] },
     ],
   },
@@ -53,7 +53,7 @@ export const tmdb = {
     status: 'Released',
     poster_path: '/midnight.jpg',
     backdrop_path: '/midnight-bg.jpg',
-    genres: [{ id: 1, name: 'Drama' }],
+    genres: [{ id: 18, name: 'Drama' }],
     imdb_id: 'tt9000001',
     credits: { cast: movieCast },
     external_ids: { imdb_id: 'tt9000001', wikidata_id: 'Q9000001' },
@@ -69,7 +69,7 @@ export const tmdb = {
     number_of_episodes: 140,
     number_of_seasons: 2,
     poster_path: '/harbor.jpg',
-    genres: [{ id: 2, name: 'Comedy' }],
+    genres: [{ id: 35, name: 'Comedy' }, { id: 10765, name: 'Sci-Fi & Fantasy' }],
     seasons: [
       { season_number: 1, name: 'Season 1', episode_count: 3, air_date: '1975-09-10' },
       { season_number: 2, name: 'Season 2', episode_count: 2, air_date: '1976-09-10' },
@@ -111,6 +111,7 @@ tmdb['/movie/9002'] = {
   runtime: 88,
   status: 'Released',
   poster_path: '/quiet.jpg',
+  genres: [{ id: 10749, name: 'Romance' }, { id: 18, name: 'Drama' }],
   credits: { cast: [3, 4, 9, 11, 12].map((id, i) => ({ ...person(id, people[id].name), character: `Part ${id}`, order: i })) },
   external_ids: {},
 };
@@ -123,6 +124,7 @@ tmdb['/movie/9003'] = {
   runtime: 101,
   status: 'Released',
   poster_path: '/last.jpg',
+  genres: [{ id: 37, name: 'Western' }],
   credits: { cast: [1, 10, 21, 3].map((id, i) => ({ ...person(id, people[id].name), character: `Lead ${id}`, order: i })) },
   external_ids: {},
 };
@@ -169,13 +171,24 @@ for (const [id, p] of Object.entries(people)) {
     images: { profiles: n === 1 ? ['/p1.jpg', '/p1b.jpg', '/p1c.jpg', '/gray1d.jpg', '/p1e.jpg'].map((f, i) => ({ file_path: f, vote_average: 5 - i })) : [] },
     combined_credits: {
       cast: [
-        ...(inMovie ? [{ id: 9001, media_type: 'movie', title: 'Midnight Ferry', character: `Role ${id}`, release_date: '1958-04-02', vote_count: 10 }] : []),
+        ...(inMovie ? [{ id: 9001, media_type: 'movie', title: 'Midnight Ferry', character: `Role ${id}`, release_date: '1958-04-02', vote_count: 10, genre_ids: [18] }] : []),
         // Cora (3) has a release twenty days ago, for the interest chart's markers.
-        ...(n === 3 ? [{ id: 9002, media_type: 'movie', title: 'Quiet Harbor', character: 'Part 3', release_date: new Date(Date.now() - 20 * 86400 * 1000).toISOString().slice(0, 10), vote_count: 5 }] : []),
+        ...(n === 3 ? [{ id: 9002, media_type: 'movie', title: 'Quiet Harbor', character: 'Part 3', release_date: new Date(Date.now() - 20 * 86400 * 1000).toISOString().slice(0, 10), vote_count: 5, genre_ids: [10749, 18] }] : []),
       ],
     },
   };
 }
+
+// Mo Quill (20) has a long career for the filmography filters and paging:
+// 30 made-up credits, every third a show; genres cycle drama, comedy, western.
+tmdb['/person/20'].combined_credits.cast = Array.from({ length: 30 }, (_, i) => {
+  const tv = i % 3 === 2;
+  const genre = [18, 35, 37][i % 3];
+  const year = 1980 + i;
+  return tv
+    ? { id: 9500 + i, media_type: 'tv', name: `Quill Show ${i + 1}`, character: `Host ${i + 1}`, first_air_date: `${year}-05-01`, vote_count: 100 - i, genre_ids: [genre], episode_count: 10 }
+    : { id: 9500 + i, media_type: 'movie', title: `Quill Film ${i + 1}`, character: `Lead ${i + 1}`, release_date: `${year}-05-01`, vote_count: 100 - i, genre_ids: [genre] };
+});
 
 /** /search/person: people whose name contains the query. */
 export function searchPeople(q) {

@@ -9,7 +9,9 @@
  * 2. death alerts (src/lib/alerts.ts): re-check a batch of followed people
  *    and email opted-in users about new deaths.
  * 3. jobs (src/lib/jobs.ts): a small batch of the background jobs the owner
- *    queued (seeder, TMDB changes), watched at /admin/jobs.
+ *    queued (seeder, TMDB changes, genre backfill), watched at /admin/jobs.
+ *    The first run of each hour queues the genre backfill when a saved
+ *    title is missing genres.
  * 4. once a day (the run at 00:00 UTC), delete expired cache rows (that
  *    reads the whole cache table, so it must not run more often), queue the
  *    daily TMDB changes job and drop item lists of long-finished jobs.
@@ -22,7 +24,7 @@ import astro from '@astrojs/cloudflare/entrypoints/server';
 import { site } from './config/site';
 import { runAlerts } from './lib/alerts';
 import { purgeExpired } from './lib/cache';
-import { pruneJobItems, queueDailyChanges, runJobs, type JobRunSummary } from './lib/jobs';
+import { pruneJobItems, queueDailyChanges, queueGenreBackfill, runJobs, type JobRunSummary } from './lib/jobs';
 import { refresh } from './lib/refresh';
 import { recordCronRun, type CronStep } from './lib/status';
 
@@ -51,10 +53,12 @@ async function cron(scheduledTime: number) {
     }
   }
   const daily = cleanupDue(scheduledTime);
+  const hourly = new Date(scheduledTime).getUTCMinutes() < CRON_EVERY_MINUTES;
   const { added, refreshed } = await step('refresh', () => refresh(site.refresh.newPerRun, site.refresh.stalePerRun), { added: [] as string[], refreshed: [] as string[] });
   const alerts = await step('alerts', runAlerts, { checked: 0, newlyDead: 0, emailed: 0 });
   console.log(`alerts: checked ${alerts.checked}, newly dead ${alerts.newlyDead}, emailed ${alerts.emailed}`);
   if (daily && site.jobs.dailyChanges) await step('queue-changes', queueDailyChanges, null);
+  if (hourly) await step('queue-genres', queueGenreBackfill, null);
   const jobs = await step('jobs', () => runJobs(), [] as JobRunSummary[]);
   if (jobs.length) console.log(`jobs: ${jobs.map((j) => `#${j.id} ${j.type} ${j.phase} ${j.items}`).join(', ')}`);
   const purged = daily ? await step('cache-purge', purgeExpired, 0) : undefined;

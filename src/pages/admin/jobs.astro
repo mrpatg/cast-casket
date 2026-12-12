@@ -195,7 +195,7 @@ const runsPerHour = 60 / o.limits.cronEveryMinutes;
       e.preventDefault();
       const f = new FormData(form);
       const t = String(f.get('type'));
-      const params = t === 'seed' ? { kind: f.get('kind'), limit: Number(f.get('limit')) } : { days: Number(f.get('days')) };
+      const params = t === 'seed' ? { kind: f.get('kind'), limit: Number(f.get('limit')) } : t === 'changes' ? { days: Number(f.get('days')) } : {};
       const batchSize = f.get('batchSize') ? Number(f.get('batchSize')) : undefined;
       const error = form.querySelector<HTMLElement>('[data-form-error]')!;
       try {

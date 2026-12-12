@@ -27,6 +27,33 @@ export const changelog: ChangelogEntry[] = [
     ],
   },
   {
+    date: '2026-12-12',
+    pr: 26,
+    title: 'Genres, filters and more results',
+    changes: [
+      'Every list and search can be filtered by genre, movies or TV, years, and a two-ended slider for how much of the cast is gone. Lists no longer stop at a fixed number: a Show more button loads the rest.',
+      'Person pages have genre chips to filter all their movies and shows, with sorting by best known, newest or oldest.',
+      'Search results show genres and, for titles looked up before, how much of the cast is gone. All of it is in the API for apps.',
+    ],
+  },
+  {
+    date: '2026-12-12',
+    pr: 25,
+    title: 'Recent deaths link to the person',
+    changes: [
+      'In the recent deaths list, tapping a name or photo now opens that person\'s page on CastCasket.',
+      'On movie and show pages, the most recent death and the last one standing link to their person pages too.',
+    ],
+  },
+  {
+    date: '2026-12-11',
+    pr: 24,
+    title: 'Style guide for the app',
+    changes: [
+      "The site's colors, fonts and logo are now published at /styleguide.json, so the upcoming Android app looks the same as the website.",
+    ],
+  },
+  {
     date: '2026-12-11',
     pr: 23,
     title: 'API docs',

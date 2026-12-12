@@ -1,6 +1,7 @@
 /**
  * The scheduled refresh (src/worker.ts): looks up a few popular titles that
- * aren't saved yet and re-checks the stalest saved ones.
+ * aren't saved yet and re-checks the stalest saved ones. (Genres for titles
+ * saved before genres were kept are filled in by the "genres" job, src/lib/jobs.ts.)
  */
 import { site } from '../config/site';
 import { savedKeys, saveTitle, stalestTitles } from './lists';

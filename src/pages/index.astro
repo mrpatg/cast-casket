@@ -9,7 +9,7 @@ import { LISTS, recentDeaths, recentLosses, type ListDeath, type ListTitle } fro
 let losses: ListTitle[] = [];
 let deaths: ListDeath[] = [];
 try {
-  [losses, deaths] = await Promise.all([recentLosses(6), recentDeaths(6)]);
+  [losses, deaths] = await Promise.all([recentLosses({ limit: 6 }).then((r) => r.items), recentDeaths({ limit: 6 }).then((r) => r.items)]);
 } catch (err) {
   console.error('home lists failed', err);
 }

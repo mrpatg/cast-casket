@@ -1,0 +1,20 @@
+---
+/** "Show more" under paged results: a link to the next page that scripts/browse.ts turns into an in-place load. */
+interface Props {
+  href: string | null;
+  /** e.g. "Showing 48 of 210". */
+  note?: string;
+}
+const { href, note } = Astro.props;
+---
+
+{(href || note) && (
+  <nav class="mt-6 flex flex-col items-center gap-2 text-sm" aria-label="More results" data-more-nav>
+    {href && <a href={href} data-more class="rounded-xl bg-surface px-4 py-2 font-semibold text-primary shadow-soft ring-1 ring-line hover:bg-primary-soft">Show more</a>}
+    {note && <span class="text-muted" data-more-note>{note}</span>}
+  </nav>
+)}
+
+<script>
+  import '../scripts/browse';
+</script>

@@ -73,6 +73,8 @@ export interface TmdbSearchItem {
   overview?: string;
   poster_path?: string | null;
   popularity?: number;
+  /** Movies and shows. */
+  genre_ids?: number[];
   /** People only. */
   profile_path?: string | null;
   known_for?: { title?: string; name?: string }[];

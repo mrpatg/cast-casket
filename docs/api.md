@@ -19,12 +19,13 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 
 | Endpoint | Returns |
 | --- | --- |
-| `GET /search?q={query}&page={n}` | `SearchPage`: movies and TV shows in `results`, and people on the same TMDB results page in `people` (`{ id, name, photo, knownFor, path }`, as in `/people/search`) |
+| `GET /search?q={query}&page={n}` | `SearchPage`: movies and TV shows in `results` (each with `genres` and the saved `tally` when it has been looked up before), and people on the same TMDB results page in `people` (`{ id, name, photo, knownFor, path }`, as in `/people/search`). Takes the [filters](#filters-and-pages) |
 | `GET /movie/{id}` | `TitlePage` with `kind: "movie"` |
 | `GET /tv/{id}` | `TitlePage` with `kind: "tv"`: whole-series cast (top 150 by episodes), `seasons` |
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
-| `GET /lists/{name}?limit={n}` | `{ name, heading, short, description, items }`. `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`: `titles` (up to 4, biggest cast first), `latest` (most recent saved title, with `kind` and `year`) and `credits` (`{ movies, shows }` counts)). See `src/lib/lists.ts` |
+| `GET /lists/{name}?page={n}&limit={n}` | `{ name, heading, short, description, filters, page, limit, total, totalPages, hasMore, items }`, paged and filtered ([below](#filters-and-pages)). `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `genres` and `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`: `path` (their person page), `titles` (up to 4, biggest cast first), `latest` (most recent saved title, with `kind` and `year`) and `credits` (`{ movies, shows }` counts)). See `src/lib/lists.ts` |
+| `GET /genres` | `{ items: [{ slug, name, movie, tv }] }`: every genre filter, with the TMDB movie and TV genre ids it covers |
 | `GET /changelog` | `{ build: { version, built }, items }`: the running build (short commit, build time) and every change to the site, newest first. Items are `{ date, pr, title, changes, url }` (`pr` and `url` are null for changes from before pull requests). Same data as `/changelog`, from `src/config/changelog.ts` |
 
 ## Example
@@ -87,12 +88,40 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 Credit TMDB in any app that shows this data: "This product uses the TMDB API
 but is not endorsed or certified by TMDB."
 
+## Filters and pages
+
+Lists, search and person credits read the same query parameters (`src/lib/filters.ts`):
+
+| Parameter | Meaning |
+| --- | --- |
+| `genre` | A genre slug from `/genres`, e.g. `drama`, `science-fiction`. One list covers movies and shows: TMDB's combined TV genres count as both ("Sci-Fi & Fantasy" is `science-fiction` and `fantasy`) |
+| `kind` | `movie` or `tv` |
+| `deadMin`, `deadMax` | Share of the cast (with a known status) that has died, 0–100, inclusive. The alive share is the rest. `0`–`100` is the same as no filter; otherwise titles with no records are left out |
+| `yearMin`, `yearMax` | First year (for shows, the year it started) |
+| `page`, `limit` | Page from 1; items per page (max 100; lists default 30, credits 24) |
+
+A bad value answers 400 with a message. Paged responses carry `page`, `limit`, `total`
+(matches across all pages), `totalPages` and `hasMore`, and echo the cleaned-up `filters`
+(null means not filtered).
+
+- **Lists**: every filter applies, except `recent-deaths`, which takes only `genre` and `kind`
+  (people who were in a saved title of that genre or kind).
+- **Search** pages through TMDB's results 20 at a time and filters each page, so a filtered
+  page can be short or empty while `hasMore` is still true: ask for the next page. `hidden`
+  says how many on the page the filters left out. `deadMin`/`deadMax` only match titles
+  with a saved `tally` (looked up before). People are never filtered.
+- **Person credits** take `genre`, `kind`, `yearMin`, `yearMax` and `sort`.
+
+Items carry `genres` as slugs; map them to names with `/genres`. `TitlePage` has TMDB's
+genre names in `genres` and the ids in `genreIds`.
+
 ## People
 
 | Endpoint | Returns |
 | --- | --- |
 | `GET /people/search?q={query}` | `{ query, results: [{ id, name, photo, knownFor, path }] }` |
-| `GET /person/{id}` | `PersonPage`: status, dates, photo, `photos` (up to 4), links, `knownFor` (top 24 credits, each with `date`), `recentCredits` (last year and upcoming), `community`, `accent`. See `src/lib/person.ts` |
+| `GET /person/{id}` | `PersonPage`: status, dates, photo, `photos` (up to 4), links, `knownFor` (top 24 credits, each with `date` and `genres`), `creditCount`, `genres` (`[{ slug, name, count }]`, most credits first, for genre chips), `recentCredits` (last year and upcoming), `community`, `accent`. See `src/lib/person.ts` |
+| `GET /person/{id}/credits?genre=&kind=&yearMin=&yearMax=&sort=&page=&limit=` | `PersonCredits`: their whole filmography, filtered and paged (`items` are `PersonCredit`), with `genres` counted over everything. `sort` is `popular` (default), `newest` or `oldest`. Same TMDB data as `/person/{id}` |
 | `GET /status` | `{ status: "ok" \| "degraded" \| "down", version, services: [{ name, ok, detail }], lastCronRun, counts }` (same as `/status`). `lastCronRun.purged` (expired cache rows deleted) is there only after the daily cleanup run at 00:00 UTC |
 
 **Followers, interest and colors.** Movie, show, season, episode and person responses include:
@@ -237,12 +266,13 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
 
 ## Owner: background jobs
 
-Finite background work the owner queues and watches: the popularity seeder and the TMDB changes job. Also at `/admin/jobs` (signed-in owner). These endpoints take `Authorization: Bearer <ADMIN_TOKEN>` **or** a signed-in owner session (`ADMIN_EMAILS`, confirmed address); changes must send JSON. Anyone else gets `404`. Never cached. Code: `src/lib/jobs.ts`.
+Finite background work the owner queues and watches: the popularity seeder, the TMDB changes job and the genre backfill. Also at `/admin/jobs` (signed-in owner). These endpoints take `Authorization: Bearer <ADMIN_TOKEN>` **or** a signed-in owner session (`ADMIN_EMAILS`, confirmed address); changes must send JSON. Anyone else gets `404`. Never cached. Code: `src/lib/jobs.ts`.
 
-- `GET /api/v1/admin/jobs`: `jobs` (active first, then the 50 most recent), `types` (each job type, its default batch size and params), `limits` (`maxItemsPerRun`, `timeBudgetMs`, `cronEveryMinutes`, `dailyChanges`) and `runs`: the last six hours of cron runs, each with its steps timed (`refresh`, `alerts`, `jobs`, and on the 00:00 UTC run `queue-changes`, `cache-purge`, `prune-job-items`), a failed step's error, and what each job did.
+- `GET /api/v1/admin/jobs`: `jobs` (active first, then the 50 most recent), `types` (each job type, its default batch size and params), `limits` (`maxItemsPerRun`, `timeBudgetMs`, `cronEveryMinutes`, `dailyChanges`) and `runs`: the last six hours of cron runs, each with its steps timed (`refresh`, `alerts`, `jobs`, `queue-genres` in the first run of each hour, and on the 00:00 UTC run `queue-changes`, `cache-purge`, `prune-job-items`), a failed step's error, and what each job did.
 - `POST /api/v1/admin/jobs` queues one:
   - `{"type": "seed", "params": {"kind": "movie", "limit": 10000, "minPopularity": 0}}`: reads TMDB's daily export (`files.tmdb.org/p/exports/movie_ids_MM_DD_YYYY.json.gz`, or `tv_series_ids_…`), keeps the `limit` most popular (no adult or video entries), then looks each one up and saves it like a visit. Saved titles are skipped, and so are titles gone from TMDB.
   - `{"type": "changes", "params": {"days": 1}}`: reads TMDB's movie, TV and person change feeds. Saved titles that changed are looked up again; changed people's cached records are dropped. Queued by itself every day at 00:00 UTC (`site.jobs.dailyChanges`).
+  - `{"type": "genres"}`: fills in genres for saved titles from before genres were kept (biggest casts first, one cached TMDB call each). Queued by itself in the first run of each hour while any saved title has no genres.
   - Optional `batchSize` (items per cron run, at most `site.jobs.maxItemsPerRun`) and `priority` (higher first; changes default 10, seed 0).
 - `GET /api/v1/admin/jobs/{id}`: one job, plus its `cursor` and its 20 most recent failures.
 - `PATCH /api/v1/admin/jobs/{id}`: `{"action": "pause" | "resume" | "cancel" | "retry"}` (retry puts failed items back in the queue) and/or `{"batchSize": n, "priority": n}`. Impossible changes, like resuming a finished job, get `400`.
