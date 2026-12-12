@@ -318,3 +318,62 @@ export const profile = sqliteTable('profile', {
     .notNull()
     .$defaultFn(() => new Date()),
 });
+
+/**
+ * Background jobs (src/lib/jobs.ts): finite tasks the owner queues from the
+ * admin API, such as the popularity seeder. The cron job works through them
+ * a small batch at a time; progress, errors and rate are read from here.
+ */
+export const job = sqliteTable(
+  'job',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** Job type, e.g. "seed" or "changes" (JOB_TYPES in src/lib/jobs.ts). */
+    type: text('type').notNull(),
+    /** JSON parameters given when queued. */
+    params: text('params').notNull().default('{}'),
+    /** queued, running, paused, done, cancelled or failed. */
+    status: text('status').notNull(),
+    /** Where a running job is: "load" (building its item list) or "process". */
+    phase: text('phase').notNull().default('load'),
+    /** Higher runs first; jobs share each cron run's item budget. */
+    priority: integer('priority').notNull().default(0),
+    /** Most items handled per cron run. */
+    batchSize: integer('batch_size').notNull(),
+    total: integer('total').notNull().default(0),
+    done: integer('done').notNull().default(0),
+    skipped: integer('skipped').notNull().default(0),
+    failed: integer('failed').notNull().default(0),
+    /** Cron runs that did work on this job. */
+    runs: integer('runs').notNull().default(0),
+    /** JSON state between runs (e.g. which page of a feed is next). */
+    cursor: text('cursor'),
+    lastError: text('last_error'),
+    /** "token" (ADMIN_TOKEN), "session" (signed-in owner) or "cron". */
+    createdBy: text('created_by').notNull(),
+    createdAt: integer('created_at').notNull(),
+    startedAt: integer('started_at'),
+    lastRunAt: integer('last_run_at'),
+    finishedAt: integer('finished_at'),
+    /** A run holds the job until then, so two cron runs never work on it at once. */
+    leaseUntil: integer('lease_until'),
+  },
+  (t) => [index('job_status_idx').on(t.status)],
+);
+
+/** The items a job works through, in order (title keys like "movie:603"). */
+export const jobItem = sqliteTable(
+  'job_item',
+  {
+    jobId: integer('job_id')
+      .notNull()
+      .references(() => job.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    ref: text('ref').notNull(),
+    /** pending, done, skipped or failed. */
+    status: text('status').notNull().default('pending'),
+    error: text('error'),
+    updatedAt: integer('updated_at'),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.seq] }), index('job_item_pending_idx').on(t.jobId, t.status, t.seq)],
+);

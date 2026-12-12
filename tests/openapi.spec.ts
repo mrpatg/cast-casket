@@ -237,6 +237,13 @@ test('openapi: owner spec and admin responses only for the owner', async ({ requ
   await matches(doc, '/api/v1/admin/usage', 'get', await request.get('/api/v1/admin/usage', { headers: ADMIN }));
   await matches(doc, '/api/v1/admin/users', 'get', await request.get('/api/v1/admin/users', { headers: ADMIN }));
   await matches(doc, '/api/v1/admin/users', 'get', await request.get('/api/v1/admin/users'));
+  const job = await matches(doc, '/api/v1/admin/jobs', 'post', await request.post('/api/v1/admin/jobs', { headers: ADMIN, data: { type: 'seed', params: { kind: 'tv', limit: 1 } } }));
+  await matches(doc, '/api/v1/admin/jobs', 'post', await request.post('/api/v1/admin/jobs', { headers: ADMIN, data: { type: 'nope' } }));
+  await matches(doc, '/api/v1/admin/jobs/{id}', 'patch', await request.patch(`/api/v1/admin/jobs/${job.id}`, { headers: ADMIN, data: { action: 'cancel' } }));
+  await matches(doc, '/api/v1/admin/jobs/{id}', 'get', await request.get(`/api/v1/admin/jobs/${job.id}`, { headers: ADMIN }));
+  await matches(doc, '/api/v1/admin/jobs/{id}', 'get', await request.get('/api/v1/admin/jobs/999999', { headers: ADMIN }));
+  await matches(doc, '/api/v1/admin/jobs', 'get', await request.get('/api/v1/admin/jobs', { headers: ADMIN }));
+  await matches(doc, '/api/v1/admin/jobs', 'get', await request.get('/api/v1/admin/jobs'));
 });
 
 test('/api page: renders every endpoint from the spec, links it, Admin only for the owner', async ({ page, request }) => {

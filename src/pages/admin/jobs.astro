@@ -1,0 +1,218 @@
+---
+/**
+ * /admin/jobs — the owner's view of background work: queued jobs with
+ * progress, rate and errors (pause, resume, cancel, retry, batch size), a
+ * form to queue a new one, and the recent cron runs with every step timed.
+ * Signed-in owner only (isAdmin); 404 for everyone else. Reads D1 only.
+ * Buttons call /api/v1/admin/jobs; the page reloads itself every 30 seconds
+ * while a job is active.
+ */
+import Layout from '../../layouts/Layout.astro';
+import { isAdmin } from '../../lib/admin';
+import { looksSignedIn } from '../../lib/auth';
+import { jobsOverview } from '../../lib/jobs-overview';
+
+if (!looksSignedIn(Astro.request) && !Astro.request.headers.get('authorization')) return Astro.rewrite('/404');
+if (!(await isAdmin(Astro.request))) return Astro.rewrite('/404');
+Astro.response.headers.set('cache-control', 'private, no-store');
+
+const o = await jobsOverview();
+const active = o.jobs.some((j) => j.status === 'queued' || j.status === 'running');
+const n = (v: number) => v.toLocaleString('en-US');
+const when = (iso: string | null) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : '—');
+const ago = (iso: string | null) => {
+  if (!iso) return 'never';
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
+const eta = (s: number | null) => (s === null ? '—' : s < 3600 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} h` : `${Math.round(s / 86400)} days`);
+const tone: Record<string, string> = {
+  running: 'bg-primary text-primary-foreground',
+  queued: 'bg-canvas text-ink ring-1 ring-line',
+  paused: 'bg-canvas text-muted ring-1 ring-line',
+  done: 'bg-alive text-canvas',
+  cancelled: 'bg-canvas text-muted ring-1 ring-line',
+  failed: 'bg-danger text-canvas',
+};
+const btn = 'rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ring-line hover:bg-canvas disabled:opacity-50';
+const lastRun = o.runs[0] ?? null;
+const runsPerHour = 60 / o.limits.cronEveryMinutes;
+---
+
+<Layout title="Background jobs" noindex>
+  <section class="mx-auto max-w-4xl pt-8" data-jobs-page data-active={active ? 'true' : 'false'}>
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary">Admin</p>
+    <h1 class="mt-1 font-display text-3xl">Background jobs</h1>
+    <p class="mt-1 text-sm text-muted">
+      The cron job runs every {o.limits.cronEveryMinutes} minutes and handles at most {o.limits.maxItemsPerRun} job items per run
+      (up to {n(o.limits.maxItemsPerRun * runsPerHour * 24)} a day). Last run: {lastRun ? `${ago(lastRun.at)}, took ${(lastRun.ms / 1000).toFixed(1)}s` : 'none recorded yet'}.
+      {active && ' This page refreshes every 30 seconds.'} Same data: <a class="text-primary hover:underline" href="/api/v1/admin/jobs">/api/v1/admin/jobs</a>.
+    </p>
+
+    <h2 class="mt-8 font-display text-xl">Jobs</h2>
+    {o.jobs.length === 0 && <p class="mt-2 text-sm text-muted" data-no-jobs>No jobs yet. Queue one below.</p>}
+    <ul class="mt-3 space-y-3">
+      {o.jobs.map((j) => {
+        const handled = j.progress.done + j.progress.skipped + j.progress.failed;
+        const pct = j.progress.percent ?? 0;
+        const live = j.status === 'queued' || j.status === 'running';
+        return (
+          <li class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-job={j.id} data-job-status={j.status}>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="font-semibold">#{j.id} {j.label}</span>
+                <span class={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone[j.status]}`} data-status-badge>{j.status}</span>
+                {live && j.phase === 'load' && <span class="text-xs text-muted">building the list</span>}
+              </div>
+              <code class="text-xs text-muted">{JSON.stringify(j.params)}</code>
+            </div>
+            <div class="mt-3 h-2 overflow-hidden rounded-full bg-canvas ring-1 ring-line" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={pct}>
+              <div class="h-full bg-primary" style={`width: ${Math.min(100, pct)}%`}></div>
+            </div>
+            <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+              <div><dt class="text-muted">Progress</dt><dd data-progress>{n(handled)} of {n(j.progress.total)}{j.progress.percent !== null && ` (${j.progress.percent}%)`}</dd></div>
+              <div><dt class="text-muted">Saved · skipped · failed</dt><dd>{n(j.progress.done)} · {n(j.progress.skipped)} · <span class={j.progress.failed ? 'text-danger' : ''}>{n(j.progress.failed)}</span></dd></div>
+              <div><dt class="text-muted">Rate · time left</dt><dd>{j.ratePerHour === null ? '—' : `${n(j.ratePerHour)}/h`} · {eta(j.etaSeconds)}</dd></div>
+              <div><dt class="text-muted">Last run</dt><dd title={when(j.lastRunAt)}>{ago(j.lastRunAt)} ({j.runs} runs)</dd></div>
+            </dl>
+            {j.lastError && <p class="mt-2 break-words text-sm text-danger" data-last-error>Last error: {j.lastError}</p>}
+            <div class="mt-3 flex flex-wrap items-center gap-2">
+              {live && <button type="button" class={btn} data-action="pause">Pause</button>}
+              {(j.status === 'paused' || j.status === 'failed') && <button type="button" class={btn} data-action="resume">Resume</button>}
+              {j.progress.failed > 0 && j.status !== 'cancelled' && <button type="button" class={btn} data-action="retry">Retry failed</button>}
+              {(live || j.status === 'paused') && <button type="button" class={`${btn} text-danger`} data-action="cancel">Cancel</button>}
+              {(live || j.status === 'paused') && (
+                <label class="ml-auto flex items-center gap-2 text-sm text-muted">
+                  Per run
+                  <input type="number" min="1" max={o.limits.maxItemsPerRun} value={j.batchSize} class="w-16 rounded-lg bg-canvas px-2 py-1 text-ink ring-1 ring-line" data-batch />
+                </label>
+              )}
+            </div>
+            <p class="mt-2 text-xs text-muted">Queued {when(j.createdAt)} by {j.createdBy}{j.finishedAt && ` · finished ${when(j.finishedAt)}`}</p>
+          </li>
+        );
+      })}
+    </ul>
+
+    <h2 class="mt-10 font-display text-xl">Queue a job</h2>
+    <form class="mt-3 space-y-3 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-queue-form>
+      <div class="flex flex-wrap gap-3">
+        <label class="flex flex-col text-sm">
+          <span class="text-muted">Type</span>
+          <select name="type" class="rounded-lg bg-canvas px-2 py-1.5 ring-1 ring-line">
+            {o.types.map((t) => <option value={t.type}>{t.label}</option>)}
+          </select>
+        </label>
+        <label class="flex flex-col text-sm" data-for="seed">
+          <span class="text-muted">Kind</span>
+          <select name="kind" class="rounded-lg bg-canvas px-2 py-1.5 ring-1 ring-line"><option value="movie">Movies</option><option value="tv">TV shows</option></select>
+        </label>
+        <label class="flex flex-col text-sm" data-for="seed">
+          <span class="text-muted">How many (most popular)</span>
+          <input name="limit" type="number" min="1" max="200000" value="10000" class="w-32 rounded-lg bg-canvas px-2 py-1.5 ring-1 ring-line" />
+        </label>
+        <label class="flex flex-col text-sm" data-for="changes" hidden>
+          <span class="text-muted">Days back</span>
+          <input name="days" type="number" min="1" max="14" value="1" class="w-20 rounded-lg bg-canvas px-2 py-1.5 ring-1 ring-line" />
+        </label>
+        <label class="flex flex-col text-sm">
+          <span class="text-muted">Per run</span>
+          <input name="batchSize" type="number" min="1" max={o.limits.maxItemsPerRun} placeholder="default" class="w-24 rounded-lg bg-canvas px-2 py-1.5 ring-1 ring-line" />
+        </label>
+      </div>
+      {o.types.map((t) => <p class="text-sm text-muted" data-for={t.type} hidden={t.type !== o.types[0]?.type}>{t.description}</p>)}
+      <button class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90">Queue it</button>
+      <p class="text-sm text-danger" data-form-error hidden></p>
+    </form>
+
+    <h2 class="mt-10 font-display text-xl">Recent cron runs</h2>
+    <p class="mt-1 text-sm text-muted">Every step of each run, newest first (the last six hours).</p>
+    {o.runs.length === 0 && <p class="mt-2 text-sm text-muted">None recorded yet.</p>}
+    <div class="mt-3 overflow-x-auto rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+      <table class="w-full text-left text-sm" data-runs>
+        <thead class="text-muted"><tr><th class="px-4 py-2 font-semibold">When</th><th class="px-4 py-2 font-semibold">Took</th><th class="px-4 py-2 font-semibold">Steps</th><th class="px-4 py-2 font-semibold">Jobs</th></tr></thead>
+        <tbody class="divide-y divide-line">
+          {o.runs.map((r) => (
+            <tr data-run>
+              <td class="whitespace-nowrap px-4 py-2">{r.at.slice(11, 16)} <span class="text-muted">{r.at.slice(5, 10)}</span></td>
+              <td class="px-4 py-2">{(r.ms / 1000).toFixed(1)}s</td>
+              <td class="px-4 py-2">
+                {(r.steps ?? []).map((s) => (
+                  <span class={`mr-2 inline-block ${s.ok ? '' : 'text-danger'}`} title={s.error ?? ''}>{s.ok ? '' : '✕ '}{s.name} {(s.ms / 1000).toFixed(1)}s</span>
+                ))}
+                <span class="text-muted">+{r.added.length} new, {r.refreshed.length} re-checked, {r.alerts.checked} people checked</span>
+              </td>
+              <td class="px-4 py-2">{(r.jobs ?? []).map((j) => <span class="mr-2 inline-block">#{j.id} {j.phase === 'load' ? `listed ${n(j.items)}` : `${j.done}/${j.skipped}/${j.failed}`}{j.error ? ' ⚠' : ''}</span>)}{!(r.jobs ?? []).length && <span class="text-muted">—</span>}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</Layout>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-jobs-page]');
+  if (root) {
+    const call = async (method: string, path: string, body: unknown) => {
+      const res = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), credentials: 'same-origin' });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? `Failed (${res.status})`);
+      return data;
+    };
+    root.querySelectorAll<HTMLElement>('[data-job]').forEach((card) => {
+      const id = card.dataset.job;
+      card.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((b) =>
+        b.addEventListener('click', async () => {
+          b.disabled = true;
+          try {
+            await call('PATCH', `/api/v1/admin/jobs/${id}`, { action: b.dataset.action });
+            location.reload();
+          } catch (err) {
+            b.disabled = false;
+            b.title = (err as Error).message;
+            b.textContent = `${b.textContent} (failed)`;
+          }
+        }),
+      );
+      const batch = card.querySelector<HTMLInputElement>('[data-batch]');
+      batch?.addEventListener('change', async () => {
+        try {
+          await call('PATCH', `/api/v1/admin/jobs/${id}`, { batchSize: Number(batch.value) });
+          batch.classList.remove('ring-danger');
+        } catch {
+          batch.classList.add('ring-danger');
+        }
+      });
+    });
+
+    const form = root.querySelector<HTMLFormElement>('[data-queue-form]');
+    const type = form?.querySelector<HTMLElement & { value: string }>('[name=type]');
+    const show = () => form?.querySelectorAll<HTMLElement>('[data-for]').forEach((el) => (el.hidden = el.dataset.for !== type?.value));
+    type?.addEventListener('change', show);
+    show();
+    form?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = new FormData(form);
+      const t = String(f.get('type'));
+      const params = t === 'seed' ? { kind: f.get('kind'), limit: Number(f.get('limit')) } : t === 'changes' ? { days: Number(f.get('days')) } : {};
+      const batchSize = f.get('batchSize') ? Number(f.get('batchSize')) : undefined;
+      const error = form.querySelector<HTMLElement>('[data-form-error]')!;
+      try {
+        await call('POST', '/api/v1/admin/jobs', { type: t, params, batchSize });
+        location.reload();
+      } catch (err) {
+        error.textContent = (err as Error).message;
+        error.hidden = false;
+      }
+    });
+
+    // Keep it live while something is running, but not while the owner is typing.
+    if (root.dataset.active === 'true') {
+      setInterval(() => {
+        const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLSelectElement;
+        if (document.visibilityState === 'visible' && !typing) location.reload();
+      }, 30_000);
+    }
+  }
+</script>

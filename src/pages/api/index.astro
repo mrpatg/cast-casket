@@ -99,6 +99,8 @@ const slug = (tag: string) => `tag-${tag.toLowerCase().replace(/\s+/g, '-')}`;
               /openapi-admin.json
             </a>
             .
+            Background jobs (seeder, TMDB changes, every cron step) are watched and controlled at{' '}
+            <a class="text-primary underline" href="/admin/jobs" data-admin-jobs-link>/admin/jobs</a>; the jobs endpoints also take your signed-in session.
           </p>
           <div class="mt-3 grid grid-cols-1 gap-3">{adminOps.flatMap(([, ops]) => ops).map((op) => <ApiOperation op={op} />)}</div>
           <div class="mt-3 grid grid-cols-1 gap-3">

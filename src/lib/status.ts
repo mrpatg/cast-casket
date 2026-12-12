@@ -18,11 +18,32 @@ export interface CronRun {
   alerts: { checked: number; newlyDead: number; emailed: number };
   /** Expired cache rows deleted; only on the daily cleanup run (00:00 UTC), else absent. */
   purged?: number;
+  /** Background jobs worked on this run (src/lib/jobs.ts). Absent on runs from before jobs existed. */
+  jobs?: { id: number; type: string; phase: 'load' | 'process'; items: number; done: number; skipped: number; failed: number; status: string; error?: string }[];
+  /** Each step of the run, timed; a failed step has its error. */
+  steps?: CronStep[];
 }
 
-export async function recordCronRun(run: CronRun): Promise<void> {
-  await setMany([{ key: 'status:cron', value: run, ttl: 60 * 60 * 24 * 30 }]);
+export interface CronStep {
+  name: string;
+  ok: boolean;
+  ms: number;
+  error?: string;
 }
+
+/** How many past runs the jobs page keeps (36 = six hours at one run per 10 minutes). */
+const HISTORY = 36;
+
+export async function recordCronRun(run: CronRun): Promise<void> {
+  const history = (await getOne<CronRun[]>('status:cron-history')) ?? [];
+  await setMany([
+    { key: 'status:cron', value: run, ttl: 60 * 60 * 24 * 30 },
+    { key: 'status:cron-history', value: [run, ...history].slice(0, HISTORY), ttl: 60 * 60 * 24 * 30 },
+  ]);
+}
+
+/** Recent cron runs, newest first. */
+export const cronHistory = async (): Promise<CronRun[]> => (await getOne<CronRun[]>('status:cron-history')) ?? [];
 
 export interface SiteStatus {
   status: 'ok' | 'degraded' | 'down';
@@ -48,7 +69,9 @@ export async function siteStatus(): Promise<SiteStatus> {
   }
   const tmdb = tmdbConfigured();
   services.push({ name: 'Movie and TV data (TMDB)', ok: tmdb, detail: tmdb ? 'Configured' : 'API key missing' });
-  const lastCronRun = await getOne<CronRun>('status:cron');
+  // Job details and step errors are for the owner (/api/v1/admin/jobs), not the public page.
+  const stored = await getOne<CronRun>('status:cron');
+  const lastCronRun = stored && (({ jobs: _j, steps: _s, ...rest }) => rest)(stored);
   const minutesAgo = lastCronRun ? (Date.now() - Date.parse(lastCronRun.at)) / 60000 : Infinity;
   const cronOk = minutesAgo <= CRON_EVERY_MINUTES * 3;
   services.push({

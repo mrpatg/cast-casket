@@ -743,6 +743,7 @@ const paths: Record<string, Record<string, Schema>> = {
   },
 };
 
+const adminSession = [{ adminToken: [] }, { cookieAuth: [] }];
 const adminErrors = { '404': err('Not the owner (the endpoint pretends not to exist).') };
 const adminPaths: Record<string, Record<string, Schema>> = {
   [`${V1}/admin/usage`]: {
@@ -760,11 +761,87 @@ const adminPaths: Record<string, Record<string, Schema>> = {
       responses: { '200': ok(ref('UserReport')), ...adminErrors, '500': err('The report could not be built.') },
     },
   },
+  [`${V1}/admin/jobs`]: {
+    get: {
+      tags: ['Admin'], summary: 'Background jobs, job types, run limits and recent cron runs', operationId: 'adminJobs', security: adminSession,
+      description: 'Active jobs first, then the 50 most recent. `runs` is the last six hours of cron runs (every 10 minutes), each step timed. Also shown at /admin/jobs.',
+      responses: { '200': ok(ref('JobsOverview')), ...adminErrors },
+    },
+    post: {
+      tags: ['Admin'], summary: 'Queue a background job', operationId: 'adminQueueJob', security: adminSession,
+      description: 'The cron job works through it a batch per run. Types and their params are listed by GET (`types`). Seeder: `{"type": "seed", "params": {"kind": "movie", "limit": 10000}}`. TMDB changes: `{"type": "changes", "params": {"days": 1}}` (also queued daily by itself). Genre backfill: `{"type": "genres"}` (also queued hourly by itself while a saved title has no genres).',
+      requestBody: body(obj({ type: oneOf(['seed', 'changes', 'genres']), params: map({}, 'Depends on the type.'), batchSize: int('Items per cron run (default per type, at most the run limit).'), priority: int('Higher runs first (default per type).') }, { optional: ['params', 'batchSize', 'priority'] }), { type: 'seed', params: { kind: 'movie', limit: 10000 } }),
+      responses: { '200': ok(ref('JobDetail')), '400': err('Unknown type or bad params.'), '415': err('Not JSON.'), ...adminErrors },
+    },
+  },
+  [`${V1}/admin/jobs/{id}`]: {
+    get: {
+      tags: ['Admin'], summary: 'One background job, with its recent failures', operationId: 'adminJob', security: adminSession,
+      parameters: [pathParam('id', 'Job id.')],
+      responses: { '200': ok(ref('JobDetail')), '404': err('No such job, or not the owner.') },
+    },
+    patch: {
+      tags: ['Admin'], summary: 'Pause, resume, cancel or retry a job, or change its batch size', operationId: 'adminUpdateJob', security: adminSession,
+      description: '`retry` puts failed items back in the queue. A change takes effect from the next cron run; a batch already running finishes.',
+      parameters: [pathParam('id', 'Job id.')],
+      requestBody: body(obj({ action: oneOf(['pause', 'resume', 'cancel', 'retry']), batchSize: int(), priority: int() }, { optional: ['action', 'batchSize', 'priority'] }), { action: 'pause' }),
+      responses: { '200': ok(ref('JobDetail')), '400': err('That change isn\'t possible now (e.g. resuming a finished job).'), '415': err('Not JSON.'), '404': err('No such job, or not the owner.') },
+    },
+  },
 };
 
 const counts = (description?: string) => map(num(), description);
 const followed = obj({ kind: ref('FavoriteKind'), id: tmdbId(), name: str(), path: nullable(str()), followers: int() });
+const jobProps: Record<string, Schema> = {
+    id: int(),
+    type: str('"seed", "changes" or "genres".'),
+    label: str(),
+    params: map({}, 'As queued.'),
+    status: oneOf(['queued', 'running', 'paused', 'done', 'cancelled', 'failed']),
+    phase: oneOf(['load', 'process'], 'load: building the item list. process: working through it.'),
+    priority: int(),
+    batchSize: int('Most items per cron run.'),
+    progress: obj({ total: int(), done: int(), skipped: int('Already saved, or gone from TMDB.'), failed: int(), remaining: int(), percent: nullable(num()) }),
+    runs: int('Cron runs that worked on it.'),
+    ratePerHour: nullable(num('Items handled per hour since it started.')),
+    etaSeconds: nullable(int('Time left at that rate.')),
+    lastError: nullable(str()),
+    createdBy: str('"token", "session" or "cron".'),
+    createdAt: dateTime(),
+    startedAt: nullable(dateTime()),
+    lastRunAt: nullable(dateTime()),
+    finishedAt: nullable(dateTime()),
+};
+
 const adminSchemas: Record<string, Schema> = {
+  Job: obj(jobProps),
+  JobDetail: obj({
+    ...jobProps,
+    cursor: { description: 'Job state between runs (e.g. the export file read, or the next feed page).' },
+    recentFailures: arr(obj({ ref: str('e.g. "movie:603".'), error: nullable(str()), at: nullable(dateTime()) }), 'The 20 most recent.'),
+  }),
+  JobsOverview: obj({
+    generatedAt: dateTime(),
+    limits: obj({ cronEveryMinutes: int(), maxItemsPerRun: int(), timeBudgetMs: int(), dailyChanges: bool() }),
+    types: arr(obj({ type: str(), label: str(), description: str(), priority: int(), defaultBatchSize: int(), params: map(str(), 'Param name → what it means.') })),
+    jobs: arr(ref('Job')),
+    runs: arr(
+      obj(
+        {
+          at: dateTime(),
+          ms: int(),
+          added: arr(str()),
+          refreshed: arr(str()),
+          alerts: obj({ checked: int(), newlyDead: int(), emailed: int() }),
+          purged: int(),
+          jobs: arr(obj({ id: int(), type: str(), phase: oneOf(['load', 'process']), items: int(), done: int(), skipped: int(), failed: int(), status: str(), error: str() }, { optional: ['error'] })),
+          steps: arr(obj({ name: str(), ok: bool(), ms: int(), error: str() }, { optional: ['error'] })),
+        },
+        { optional: ['purged', 'jobs', 'steps'] },
+      ),
+      'Newest first.',
+    ),
+  }),
   UsageReport: obj({
     site: str(),
     url: url(),

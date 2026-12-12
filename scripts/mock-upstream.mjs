@@ -4,11 +4,12 @@
  * TMDB: GET /3/<path>, needs api_key=test-key. Wikidata: POST /sparql.
  * GET /__calls lists how many times each TMDB path was requested, so tests
  * can check the D1 cache. Resend: POST /emails (needs key re_test) stores the
- * email; GET /__emails lists them, newest last.
+ * email; GET /__emails lists them, newest last. TMDB daily exports:
+ * GET /p/exports/{movie_ids|tv_series_ids}_MM_DD_YYYY.json.gz (gzipped JSON lines).
  */
 import { createServer } from 'node:http';
-import { deflateSync } from 'node:zlib';
-import { people, searchPeople, tmdb } from '../tests/fixtures/data.mjs';
+import { deflateSync, gzipSync } from 'node:zlib';
+import { exportsFor, people, searchPeople, tmdb } from '../tests/fixtures/data.mjs';
 
 const PORT = Number(process.env.MOCK_UPSTREAM_PORT ?? 8799);
 const calls = {};
@@ -131,6 +132,12 @@ createServer((req, res) => {
       send(res, 200, sparql(new URLSearchParams(body).get('query') ?? ''));
     });
     return;
+  }
+  const exp = url.pathname.match(/^\/p\/exports\/(movie_ids|tv_series_ids)_\d\d_\d\d_\d{4}\.json\.gz$/);
+  if (exp) {
+    calls[`/exports/${exp[1]}`] = (calls[`/exports/${exp[1]}`] ?? 0) + 1;
+    res.writeHead(200, { 'content-type': 'application/octet-stream' });
+    return res.end(gzipSync(exportsFor(exp[1]).map((r) => JSON.stringify(r)).join('\n') + '\n'));
   }
   if (url.pathname.startsWith('/3/')) {
     if (url.searchParams.get('api_key') !== 'test-key') return send(res, 401, { status_message: 'Invalid API key' });
