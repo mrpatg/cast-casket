@@ -10,6 +10,8 @@ import { genreName } from '../config/genres';
 import { filterQuery, hasFilters, parseFilters } from '../lib/filters';
 import { load } from '../lib/page-load';
 import { search, statsFor } from '../lib/titles';
+import { clip } from '../lib/format';
+import { site } from '../config/site';
 
 const q = Astro.url.searchParams.get('q')?.trim() ?? '';
 const page = Math.min(Math.max(Number.parseInt(Astro.url.searchParams.get('page') ?? '1', 10) || 1, 1), 500);
@@ -36,12 +38,12 @@ const barStats = (t: { castTotal: number; alive: number; dead: number; unknown: 
             <h2 class="mt-5 font-display text-lg">People</h2>
             <ul class="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3" data-people-results>
               {people.map((p) => (
-                <li class="flex items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-soft ring-1 ring-line hover:ring-primary" data-person-result={p.id}>
+                <li class="flex min-w-0 items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-soft ring-1 ring-line hover:ring-primary" data-person-result={p.id}>
                   <a href={p.path} class="flex min-w-0 flex-1 items-center gap-3">
                     {p.photo ? <img src={p.photo} alt="" loading="lazy" width="44" height="64" class="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <span class="h-16 w-11 shrink-0 rounded-lg bg-ink/10"></span>}
                     <span class="min-w-0">
-                      <span class="block font-semibold">{p.name}</span>
-                      {p.knownFor.length > 0 && <span class="block truncate text-xs text-muted">{p.knownFor.join(', ')}</span>}
+                      <span class="line-clamp-2 font-semibold wrap-anywhere" title={p.name} data-card-title>{clip(p.name, site.cardText.name.chars)}</span>
+                      {p.knownFor.length > 0 && <span class="block truncate text-xs text-muted">{clip(p.knownFor.join(', '), site.cardText.note.chars)}</span>}
                     </span>
                   </a>
                   <span class="flex shrink-0 flex-col items-end gap-1">
@@ -63,16 +65,16 @@ const barStats = (t: { castTotal: number; alive: number; dead: number; unknown: 
         {result.data.results.length || people.length || result.data.hasMore ? (
           <ul class="mt-4 grid gap-3 sm:grid-cols-2" data-results data-items>
             {result.data.results.map((r) => (
-              <li class="relative" data-result={`${r.kind}:${r.id}`}>
+              <li class="relative min-w-0" data-result={`${r.kind}:${r.id}`}>
                 <span class="absolute right-3 top-3 z-10"><FavButton kind={r.kind} id={r.id} name={r.title} /></span>
-                <a href={r.path} class="flex gap-3 rounded-2xl bg-surface p-3 pr-10 shadow-soft ring-1 ring-line hover:ring-primary">
+                <a href={r.path} class="flex h-full gap-3 rounded-2xl bg-surface p-3 pr-10 shadow-soft ring-1 ring-line hover:ring-primary">
                   {r.poster ? <img src={r.poster} alt="" loading="lazy" width="64" height="96" class="h-24 w-16 shrink-0 rounded-lg object-cover" /> : <span class="h-24 w-16 shrink-0 rounded-lg bg-ink/10"></span>}
                   <span class="min-w-0 flex-1">
-                    <span class="block font-semibold">{r.title}</span>
+                    <span class="line-clamp-2 font-semibold leading-snug wrap-anywhere" title={r.title} data-card-title>{clip(r.title, site.cardText.title.chars)}</span>
                     <span class="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
                       <span class={`rounded-md px-1.5 py-0.5 font-semibold uppercase tracking-wide ${r.kind === 'tv' ? 'bg-primary-soft text-primary' : 'bg-ink/8 text-ink'}`}>{r.kind === 'tv' ? 'TV' : 'Movie'}</span>
                       {r.year}
-                      {r.genres.length > 0 && <span data-genres>{r.genres.slice(0, 3).map(genreName).join(', ')}</span>}
+                      {r.genres.length > 0 && <span class="min-w-0 max-w-full truncate" data-genres>{r.genres.slice(0, 3).map(genreName).join(', ')}</span>}
                     </span>
                     {r.tally ? (
                       <span class="mt-1.5 block" data-tally>
@@ -80,7 +82,7 @@ const barStats = (t: { castTotal: number; alive: number; dead: number; unknown: 
                         <span class="mt-0.5 block text-xs">{r.tally.percentDead !== null ? <strong>{r.tally.percentDead}% gone</strong> : 'No records yet'}<span class="text-muted"> · {r.tally.alive} alive, {r.tally.dead} dead</span></span>
                       </span>
                     ) : (
-                      r.overview && <span class="mt-1 line-clamp-2 block text-sm text-muted">{r.overview}</span>
+                      r.overview && <span class="mt-1 line-clamp-3 text-sm text-muted wrap-anywhere" data-card-overview>{clip(r.overview, site.cardText.overview.chars)}</span>
                     )}
                   </span>
                 </a>

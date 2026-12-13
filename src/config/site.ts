@@ -47,6 +47,19 @@ export const site = {
   search: { minResults: 10, maxPages: 5 },
   /** "Where to watch" strip (src/lib/watch.ts): most logos per group (stream, rent, buy). */
   watch: { maxPerGroup: 8 },
+  /**
+   * Card text (src/lib/format.ts clip()): most characters a card in a grid shows
+   * before "…", so a runaway title or description can't stretch the layout. CSS
+   * line clamps do the visible cut; these are the fallback. `lines` is how many
+   * lines each one shows (also in /styleguide.json for the app).
+   */
+  cardText: {
+    title: { chars: 100, lines: 2 },
+    name: { chars: 80, lines: 2 },
+    role: { chars: 80, lines: 1 },
+    overview: { chars: 240, lines: 3 },
+    note: { chars: 120, lines: 1 },
+  },
   /** Most cast members listed for a whole TV series (aggregate credits can run to thousands). */
   maxSeriesCast: 150,
   /** Cast members missing from Wikidata are looked up one by one on TMDB, up to this many per title. */

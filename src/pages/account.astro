@@ -113,10 +113,10 @@ const plural = (v: number, one: string, many: string) => `${n(v)} ${v === 1 ? on
             const c = tally?.byTitle[`${f.kind}:${f.id}`];
             return (
               <li>
-                <a href={f.path} class="flex items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-soft ring-1 ring-line hover:ring-primary" data-title={`${f.kind}:${f.id}`}>
+                <a href={f.path} class="flex h-full items-center gap-3 rounded-2xl bg-surface p-2.5 shadow-soft ring-1 ring-line hover:ring-primary" data-title={`${f.kind}:${f.id}`}>
                   {f.image ? <img src={f.image} alt="" loading="lazy" class="h-16 w-11 shrink-0 rounded-lg object-cover" /> : <span class="h-16 w-11 shrink-0 rounded-lg bg-ink/10"></span>}
                   <span class="flex min-w-0 flex-1 flex-col">
-                    <span class="truncate font-semibold">{f.name}</span>
+                    <span class="truncate font-semibold" title={f.name}>{f.name}</span>
                     {c && c.alive + c.dead > 0 ? (
                       <>
                         <StatusBar stats={{ ...statsFor([]), total: c.alive + c.dead + c.unknown, alive: c.alive, dead: c.dead, unknown: c.unknown }} class="mt-1.5 h-1.5" />

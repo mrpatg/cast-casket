@@ -272,6 +272,18 @@ object Space {
     val xxxl = 32.dp
 }
 
+/**
+ * Card text in grids and lists (cardText in /styleguide.json): use as
+ * maxLines with TextOverflow.Ellipsis so long titles can't resize a card.
+ */
+object CardText {
+    const val titleLines = 2
+    const val nameLines = 2
+    const val roleLines = 1
+    const val overviewLines = 3
+    const val noteLines = 1
+}
+
 object Elevation {
     val soft = 1.dp
     val lift = 6.dp

@@ -4,7 +4,8 @@
  * fades to grey, a violet edge and the † with their dates. Unknown: neutral.
  */
 import type { CastMember } from '../lib/titles';
-import { formatDate, yearOf } from '../lib/format';
+import { clip, formatDate, yearOf } from '../lib/format';
+import { site } from '../config/site';
 import { personPath } from '../lib/person';
 import FavButton from './FavButton.astro';
 import PickButton from './PickButton.astro';
@@ -35,7 +36,7 @@ const links = [
 ].filter((l) => l.href);
 ---
 
-<li class={`flex gap-3 rounded-2xl border-l-4 bg-surface p-3 shadow-soft ring-1 ring-line ${edge}`} data-status={p.status} data-person={p.id}>
+<li class={`flex min-w-0 gap-3 rounded-2xl border-l-4 bg-surface p-3 shadow-soft ring-1 ring-line ${edge}`} data-status={p.status} data-person={p.id}>
   <a href={page} class={`shrink-0 self-start rounded-lg ${photoRing}`} aria-label={`About ${p.name}`}>
     {p.photo ? (
       <img
@@ -55,9 +56,9 @@ const links = [
   </a>
   <div class="min-w-0 flex-1">
     <div class="flex items-start justify-between gap-2">
-      <h3 class="font-semibold leading-snug">
+      <h3 class="line-clamp-2 min-w-0 font-semibold leading-snug wrap-anywhere" title={p.name} data-card-title>
         {p.status === 'dead' && <span class="text-dead" aria-hidden="true">† </span>}
-        <a href={page} class="hover:underline">{p.name}</a>
+        <a href={page} class="hover:underline">{clip(p.name, site.cardText.name.chars)}</a>
       </h3>
       <span
         class={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide ${
@@ -68,8 +69,8 @@ const links = [
         {p.status === 'alive' ? 'Alive' : p.status === 'dead' ? 'Dead' : 'Unknown'}
       </span>
     </div>
-    {p.character && <p class="truncate text-sm text-muted" title={p.character}>as {p.character}</p>}
-    <p class="mt-1 text-sm">{line}</p>
+    {p.character && <p class="truncate text-sm text-muted" title={p.character}>as {clip(p.character, site.cardText.role.chars)}</p>}
+    <p class="mt-1 text-sm wrap-anywhere">{line}</p>
     <p class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
       {p.episodeCount !== null && <span class="text-muted">{p.episodeCount} ep{p.episodeCount === 1 ? '' : 's'}</span>}
       {p.guest && <span class="text-muted">Guest star</span>}
