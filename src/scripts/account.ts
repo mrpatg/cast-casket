@@ -146,6 +146,11 @@ document.addEventListener('click', async (e) => {
   if (pick) {
     e.preventDefault();
     if (!signedIn) return toSignIn();
+    // Clicked before your lists arrived (e.g. right after a page load): wait for them.
+    if (!me) {
+      loadMe();
+      await mePromise;
+    }
     openPickDialog(pick);
   }
 });
@@ -228,10 +233,11 @@ function followFromPrompt() {
 }
 
 let meRequested = false;
+let mePromise: Promise<void> | null = null;
 function loadMe() {
   if (!signedIn || meRequested || !document.querySelector('[data-fav-kind], [data-pick-person], [data-needs-me]')) return;
   meRequested = true;
-  api('GET', '/api/v1/me')
+  mePromise = api('GET', '/api/v1/me')
     .then((data) => {
       me = data as Me;
       markFavorites();
