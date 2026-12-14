@@ -72,7 +72,8 @@ document.addEventListener('click', async (e) => {
   const share = (e.target as Element).closest<HTMLButtonElement>('[data-share]');
   if (share) {
     // Share sheet where there is one (phones), else copy the page's clean link.
-    const url = share.dataset.url || document.querySelector<HTMLLinkElement>('link[rel=canonical]')?.href || location.href;
+    // Tagged ?ref=share so the owner's growth report can count what sharing brings in.
+    const url = withRef(share.dataset.url || document.querySelector<HTMLLinkElement>('link[rel=canonical]')?.href || location.href);
     if (navigator.share) {
       try {
         await navigator.share({ title: document.title, text: share.dataset.text, url });
@@ -203,6 +204,29 @@ async function addTo(list: Summary, personId: number, button: HTMLButtonElement,
   }
 }
 
+function withRef(raw: string): string {
+  try {
+    const u = new URL(raw, location.href);
+    u.searchParams.set('ref', 'share');
+    return u.href;
+  } catch {
+    return raw;
+  }
+}
+
+/**
+ * Back from signing up through a follow prompt (?follow=1): follow the page's
+ * main subject once, then drop the parameter from the address.
+ */
+function followFromPrompt() {
+  const params = new URLSearchParams(location.search);
+  if (params.get('follow') !== '1') return;
+  params.delete('follow');
+  history.replaceState(history.state, '', `${location.pathname}${params.size ? `?${params}` : ''}${location.hash}`);
+  const main = document.querySelector<HTMLButtonElement>('[data-fav-main]');
+  if (main && main.getAttribute('aria-pressed') !== 'true') main.click();
+}
+
 let meRequested = false;
 function loadMe() {
   if (!signedIn || meRequested || !document.querySelector('[data-fav-kind], [data-pick-person], [data-needs-me]')) return;
@@ -211,6 +235,7 @@ function loadMe() {
     .then((data) => {
       me = data as Me;
       markFavorites();
+      followFromPrompt();
       document.dispatchEvent(new CustomEvent('castcasket:me', { detail: me }));
     })
     .catch(() => {});

@@ -27,7 +27,11 @@ src/
   lib/people.ts         # person records: D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
   lib/titles.ts         # search(), moviePage(), tvPage(), seasonPage(), episodePage(): THE API CONTRACT (TitlePage, CastMember, CastStats)
   lib/cache.ts          # D1 key/value cache with expiry (table `cache`); never throws
-  lib/lists.ts          # saved titles + deaths (tables title, death, death_credit): saveTitle(), list queries (filtered, paged), sitemap
+  lib/lists.ts          # saved titles + deaths (tables title, death, death_credit, person_index): saveTitle(), list queries (filtered, paged)
+  lib/sitemap.ts        # /sitemap.xml index → /sitemaps/{pages,titles-N,people-N}.xml from D1; pageEntries() lists static pages; sitemapSummary()
+  lib/attribution.ts    # where visitors come from: cc_src cookie (source|landing, 30 days), visit_day counts (middleware), signup_source (auth hook)
+  lib/growth.ts         # owner growth report (/api/v1/admin/growth): arrivals by source/channel, signups, activation, shares, sitemap, reports, news moments
+  lib/reports.ts        # "Report a mistake" (table mistake_report): POST /api/v1/reports, owner review at /api/v1/admin/reports
   lib/filters.ts        # ?genre=&kind=&deadMin=&deadMax=&yearMin=&yearMax=&page=&limit= for lists, search and person credits
   config/genres.ts      # one genre list for movies and shows (slug → TMDB movie and TV ids), /api/v1/genres
   lib/refresh.ts        # scheduled job: adds popular titles (TMDB trending/top rated), re-checks stale ones
@@ -108,7 +112,23 @@ src/
   swaps results in place). Filtered or paged views are `noindex`.
 - **SEO.** Title pages use `seoTitle()`, `answer()` (also shown on the page
   with the checked date) and `jsonLd()`. Only day-precision dates go in
-  JSON-LD. New public pages go in `sitemap.xml.ts`.
+  JSON-LD. New public pages go in `pageEntries()` (`lib/sitemap.ts`); titles
+  and people (`person_index`: the cast of saved titles with a known status,
+  `site.sitemap.peoplePerTitle` each, written by `saveTitle()`) are listed
+  automatically, in files of `site.sitemap.perFile`.
+- **Growth tracking** (`lib/attribution.ts`, `lib/growth.ts`). The middleware
+  counts an arrival (one `visit_day` upsert) on a visitor's first HTML page
+  view (no `cc_src` cookie) or a tagged one (`?ref=`, `?utm_source=`); bots
+  and `/api/` are skipped. Sign-up copies the cookie into `signup_source`
+  (Better Auth `databaseHooks`). The Share button adds `?ref=share`.
+  Aggregates only: no per-visitor rows, nothing personal in the cookie.
+  Activation = `site.growth.activationFollows` follows within
+  `activationHours` of signing up. Everything shows in `/api/v1/admin/growth`
+  and as `growth.*` metrics in the site report; keep those ids stable.
+- **Person pages** show a follow prompt to signed-out visitors when the
+  person is alive (`FollowPrompt`: sign up, come back with `?follow=1`, the
+  main `FavButton` is followed) and "Report a mistake" (`ReportMistake`,
+  `POST /api/v1/reports`, on the `EMAIL_LIMITER`).
 - **Email.** `sendEmail()` never throws and skips without `RESEND_API_KEY`.
   Sign-up sends the welcome email, which is also the email confirmation;
   death alerts need a confirmed address. Password reset links go to

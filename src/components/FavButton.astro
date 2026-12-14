@@ -12,14 +12,17 @@ interface Props {
   /** Follower count to show (updated on toggle). */
   count?: number;
   class?: string;
+  /** The page's main subject: followed automatically after signing up from a follow prompt (?follow=1). */
+  main?: boolean;
 }
-const { kind, id, name, label = false, count, class: extra = '' } = Astro.props;
+const { kind, id, name, label = false, count, class: extra = '', main = false } = Astro.props;
 ---
 
 <button
   type="button"
   data-fav-kind={kind}
   data-fav-id={id}
+  data-fav-main={main ? '' : undefined}
   aria-pressed="false"
   aria-label={`Follow ${name}`}
   title="Follow"

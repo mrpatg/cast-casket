@@ -5,6 +5,7 @@ import { EMAIL_PATHS, LIMITED_PREFIXES, overLimit } from './lib/rate-limit';
 import { apiError } from './lib/api';
 import { recordView, type ThingKind } from './lib/community';
 import { isAdminPath, tokenRole } from './lib/admin-token';
+import { trackArrival } from './lib/attribution';
 
 /** Movie, show (incl. seasons and episodes) and person pages and their API twins count as views. */
 const VIEWED = /^\/(?:api\/v1\/)?(movie|tv|person)\/(\d+)(?:[-/]|$)/;
@@ -50,5 +51,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const response = await next();
   const viewed = response.status === 200 ? VIEWED.exec(url.pathname) : null;
   if (viewed) recordView(viewed[1] as ThingKind, Number(viewed[2]), request);
+  // Where visitors come from (first page view or a tagged link), for the owner's growth report.
+  if (!url.pathname.startsWith('/api/')) trackArrival(request, url, response);
   return secure(response, url);
 });

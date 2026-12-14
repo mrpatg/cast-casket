@@ -64,6 +64,19 @@ export const site = {
   maxSeriesCast: 150,
   /** Cast members missing from Wikidata are looked up one by one on TMDB, up to this many per title. */
   maxPersonFallbacks: 15,
+  /**
+   * Sitemaps (src/lib/sitemap.ts): /sitemap.xml is an index of files of at
+   * most `perFile` URLs (the protocol allows 50,000). Each saved title adds
+   * up to `peoplePerTitle` of its cast (status known) to the people sitemap.
+   */
+  sitemap: { perFile: 40_000, peoplePerTitle: 40 },
+  /**
+   * Growth report (/api/v1/admin/growth): an account is "activated" when it
+   * follows at least `activationFollows` people or titles within
+   * `activationHours` of signing up. "Report a mistake" notes are cut to
+   * `reportNoteChars`.
+   */
+  growth: { activationFollows: 3, activationHours: 24, newsMomentDays: 14, reportNoteChars: 500 },
   /** Scheduled refresh (src/worker.ts, cron in wrangler.jsonc): titles per run. */
   refresh: {
     newPerRun: 1,

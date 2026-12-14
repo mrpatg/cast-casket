@@ -11,6 +11,7 @@ import { site } from '../config/site';
 import { LISTS } from './lists';
 import { GENRES } from '../config/genres';
 import { CREDIT_SORTS } from './person';
+import { REPORT_KINDS, REPORT_PROBLEMS, REPORT_STATUSES } from './reports';
 
 type Schema = Record<string, unknown>;
 
@@ -736,6 +737,17 @@ const paths: Record<string, Record<string, Schema>> = {
       responses: { '200': ok(ref('AlertPrefs')), ...changeErrors, '409': err('Confirm the email address first.') },
     },
   },
+  [`${V1}/reports`]: {
+    post: {
+      tags: ['Site'], summary: 'Report a mistake about a person, movie or show', operationId: 'reportMistake',
+      description: 'No account needed. The same open problem reported again adds to its count. No IP, email or account is kept. 5 a minute per IP.',
+      requestBody: body(
+        obj({ kind: oneOf([...REPORT_KINDS]), id: tmdbId(), problem: oneOf([...REPORT_PROBLEMS], 'status: alive or dead is wrong. dates, photo, links, other.'), note: str(`Optional, up to ${site.growth.reportNoteChars} characters.`) }, { optional: ['note'] }),
+        { kind: 'person', id: 9201, problem: 'status', note: 'Died last week, per the news.' },
+      ),
+      responses: { '201': ok(obj({ ok: bool(), id: int('Report id.'), count: int('Times this open problem has been reported.') }), 'Saved'), '400': err('Bad kind, id or problem, or invalid JSON.'), '415': err('Not JSON.'), '429': err('Too many reports: 5 a minute per IP.') },
+    },
+  },
   [`${V1}/alerts/unsubscribe`]: {
     post: {
       tags: ['Alerts'], summary: 'One-click unsubscribe (no sign-in)', operationId: 'unsubscribe',
@@ -784,6 +796,39 @@ const adminPaths: Record<string, Record<string, Schema>> = {
       tags: ['Admin'], summary: 'Aggregate user metrics (no personal data)', operationId: 'adminUsers', security: adminRead,
       description: 'Read live from D1. No user ids, names, emails or IP addresses.',
       responses: { '200': ok(ref('UserReport')), ...adminErrors, ...adminLimited, '500': err('The report could not be built.') },
+    },
+  },
+  [`${V1}/admin/growth`]: {
+    get: {
+      tags: ['Admin'], summary: 'Growth: where visitors come from, signups, activation, sharing, sitemap and news moments', operationId: 'adminGrowth', security: adminRead,
+      description: `Aggregates only, read live from D1. Arrivals are a visitor's first page view (no source cookie yet) or any page view with ?ref= or ?utm_source=; bots are skipped. An account is activated when it follows ${site.growth.activationFollows}+ people or titles within ${site.growth.activationHours} hours of signing up. Rates are percentages with one decimal, null when there is nothing to divide by.`,
+      responses: { '200': ok(ref('GrowthReport')), ...adminErrors, ...adminLimited, '500': err('The report could not be built.') },
+    },
+  },
+  [`${V1}/admin/reports`]: {
+    get: {
+      tags: ['Admin'], summary: '"Report a mistake" submissions', operationId: 'adminReports', security: adminReadSession,
+      description: 'Newest activity first, with how many there are per status.',
+      parameters: [
+        query('status', 'Which reports (default open).', oneOf([...REPORT_STATUSES, 'all'])),
+        query('limit', 'Up to 200.', { type: 'integer', minimum: 1, maximum: 200, default: 50 }),
+        query('offset', 'Skip this many.', { type: 'integer', minimum: 0, default: 0 }),
+      ],
+      responses: { '200': ok(ref('MistakeReportList')), '400': err('Unknown status.'), ...adminErrors, ...adminLimited, ...adminFailed },
+    },
+  },
+  [`${V1}/admin/reports/{id}`]: {
+    get: {
+      tags: ['Admin'], summary: 'One mistake report', operationId: 'adminReport1', security: adminReadSession,
+      parameters: [pathParam('id', 'Report id.')],
+      responses: { '200': ok(ref('MistakeReport')), '404': err('No such report, or not the owner.'), ...adminLimited, ...adminFailed },
+    },
+    patch: {
+      tags: ['Admin'], summary: 'Mark a report fixed or dismissed, or re-check the record', operationId: 'adminUpdateReport', security: adminSession,
+      description: '`recheck: true` drops the cached record (Wikidata/TMDB) for that person or title, so the next view looks it up again. Send status, recheck or both.',
+      parameters: [pathParam('id', 'Report id.')],
+      requestBody: body(obj({ status: oneOf([...REPORT_STATUSES]), recheck: bool() }, { optional: ['status', 'recheck'] }), { status: 'fixed', recheck: true }),
+      responses: { '200': ok(ref('MistakeReport')), '400': err('Bad status or recheck, nothing to change, or invalid JSON.'), '415': err('Not JSON.'), ...readOnly, '404': err('No such report, or not the owner.'), ...adminFailed },
     },
   },
   [`${V1}/admin/jobs`]: {
@@ -840,6 +885,7 @@ const jobProps: Record<string, Schema> = {
 
 const usd = (d?: string) => num(d);
 const reportStatus = oneOf(['ok', 'warn', 'over']);
+const CHANNEL = oneOf(['search', 'ai', 'social', 'community', 'share', 'campaign', 'referral', 'direct', 'unknown'], 'Group of sources.');
 const adminSchemas: Record<string, Schema> = {
   SiteReport: obj(
     {
@@ -869,7 +915,7 @@ const adminSchemas: Record<string, Schema> = {
         'The usage report\'s limits, with `key` named `id`. Worst first.',
       ),
       limitStatus: reportStatus,
-      metrics: arr(obj({ id: str(), label: str(), value: nullable(num()), unit: str(), window: oneOf(['total', 'day', '7d', '30d', 'month']), group: str() })),
+      metrics: arr(obj({ id: str(), label: str(), value: nullable(num()), unit: str(), window: oneOf(['total', 'day', '7d', '30d', 'month']), group: str(), previous: nullable(num('The same window one step earlier.')) }, { optional: ['previous'] })),
       series: arr(obj({ id: str(), label: str(), unit: str(), points: arr(obj({ date: date(), value: nullable(num()) })) })),
       jobs: nullable(
         obj({
@@ -999,6 +1045,55 @@ const adminSchemas: Record<string, Schema> = {
     profiles: obj({ public: nullable(int()) }),
   }),
 };
+
+const rate = obj({ signups: int(), activated: int(), rate: nullable(num('Percent, one decimal.')) });
+const reportSchema = obj({
+  id: int(),
+  kind: oneOf([...REPORT_KINDS]),
+  tmdbId: tmdbId(),
+  name: nullable(str('From our own records, when known.')),
+  path: nullable(str('Page on the site.')),
+  problem: oneOf([...REPORT_PROBLEMS]),
+  problemLabel: str(),
+  note: nullable(str()),
+  count: int('Times reported while open.'),
+  status: oneOf([...REPORT_STATUSES]),
+  createdAt: dateTime(),
+  updatedAt: dateTime(),
+});
+adminSchemas.MistakeReport = reportSchema;
+adminSchemas.MistakeReportList = obj({ items: arr(ref('MistakeReport')), total: int('Matching the status filter.'), counts: obj({ open: int(), fixed: int(), dismissed: int() }) });
+adminSchemas.GrowthReport = obj({
+  site: str(),
+  version: { type: 'integer', const: 1 },
+  generatedAt: dateTime(),
+  visits: obj({
+    last1d: int('Today (UTC).'),
+    last7d: int(),
+    previous7d: int('The 7 days before that.'),
+    last30d: int(),
+    daily: arr(obj({ date: date(), visits: int(), signups: int() }), '30 days, today last.'),
+    byChannel: arr(obj({ channel: CHANNEL, visits7d: int(), visits30d: int(), signups30d: int(), activated30d: int() })),
+    bySource: arr(obj({ source: str('"google", "reddit", "share", "direct", "campaign-<name>", a referring host, …'), channel: CHANNEL, visits7d: int(), visits30d: int(), signups30d: int(), activated30d: int() }), 'Top 30 by visits in 30 days. Accounts from before tracking count as "unknown".'),
+    byLanding: arr(obj({ landing: str('person, movie, tv, list, picks, profile, home, search or other.'), visits30d: int(), signups30d: int() })),
+  }),
+  funnel: obj({ visits: int(), signups: int(), activated: int(), signupRate: nullable(num()), activationRate: nullable(num()) }, { description: 'Last 30 days.' }),
+  activation: obj({ follows: int(), hours: int(), last7d: rate, last30d: rate }, { description: 'Cohorts of accounts at least `hours` old: created 1–8 and 1–31 days ago.' }),
+  shares: obj({ visits7d: int(), visits30d: int(), signups30d: int() }, { description: 'Links shared with the Share button (?ref=share).' }),
+  sitemap: obj({
+    url: url(),
+    files: arr(str(), 'Files the index lists, under /sitemaps/.'),
+    urls: obj({ pages: int(), titles: int(), people: int(), total: int() }),
+    people: obj({ alive: int(), dead: int() }),
+    lastUpdated: nullable(date()),
+    newTitles7d: int('Titles first saved in the last 7 days.'),
+  }),
+  reports: obj({ open: int('Open reports.'), openReports: int('Submissions behind them (repeats count).'), last7d: int(), total: int(), oldestOpen: nullable(dateTime()) }),
+  newsMoments: obj({
+    days: int(),
+    items: arr(obj({ personId: tmdbId(), name: str(), path: str(), died: date(), followers: int(), views7d: int(), titles: int('Saved titles they were in.') }), 'Most followed, then most viewed, up to 10.'),
+  }),
+});
 
 const description = `JSON for the ${site.name} website and apps: search a movie or TV show and see who in the cast is alive or dead.
 

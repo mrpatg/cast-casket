@@ -13,8 +13,9 @@ import { GENRES, genre, genreCountsOf, genreIds, genreSlugs, type Genre, type Ge
 import { NO_FILTERS, type Filters } from './filters';
 import type { TitlePage } from './titles';
 import { slugify } from './http';
+import { site } from '../config/site';
 
-const { title, death, deathCredit } = schema;
+const { title, death, deathCredit, personIndex } = schema;
 
 /** A title is saved again at most this often (seconds). */
 const RESAVE_AFTER = 60 * 60;
@@ -144,10 +145,35 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {})
         return db.insert(death).values(d).onConflictDoUpdate({ target: death.personId, set });
       }),
       ...dead.map((c) => db.insert(deathCredit).values({ personId: c.id, titleKey: key, character: c.character || null }).onConflictDoNothing()),
+      ...indexPeople(page, t),
     ] as unknown as Parameters<typeof db.batch>[0]);
   } catch (err) {
     console.error('saving title failed', page.kind, page.id, err);
   }
+}
+
+/**
+ * Upserts for the people sitemap (person_index): the top-billed cast whose
+ * status is known, up to site.sitemap.peoplePerTitle, 20 rows a statement
+ * (D1 allows 100 bound values per statement).
+ */
+function indexPeople(page: TitlePage, t: number) {
+  const db = getDb();
+  const seen = new Set<number>();
+  const rows = page.cast
+    .filter((c) => (c.status === 'alive' || c.status === 'dead') && c.name && !seen.has(c.id) && seen.add(c.id))
+    .slice(0, site.sitemap.peoplePerTitle)
+    .map((c) => ({ personId: c.id, name: c.name, status: c.status, checkedAt: t }));
+  const out = [];
+  for (let i = 0; i < rows.length; i += 20) {
+    out.push(
+      db
+        .insert(personIndex)
+        .values(rows.slice(i, i + 20))
+        .onConflictDoUpdate({ target: personIndex.personId, set: { name: sql`excluded.name`, status: sql`excluded.status`, checkedAt: sql`excluded.checked_at` } }),
+    );
+  }
+  return out;
 }
 
 type TitleRow = typeof title.$inferSelect;
@@ -352,11 +378,6 @@ export async function setGenres(kind: string, tmdbId: number, ids: number[]): Pr
     .update(title)
     .set({ genreIds: encodeGenreIds(ids) })
     .where(eq(title.key, `${kind}:${tmdbId}`));
-}
-
-/** Every saved title for the sitemap, most recently checked first. */
-export async function sitemapTitles(limit = 45_000): Promise<{ path: string; checkedAt: number }[]> {
-  return getDb().select({ path: title.path, checkedAt: title.checkedAt }).from(title).orderBy(desc(title.checkedAt)).limit(limit).all();
 }
 
 /** Saved titles checked longest ago (for the scheduled refresh). */

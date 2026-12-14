@@ -11,8 +11,8 @@ export function clientIp(request: Request): string {
   return request.headers.get('cf-connecting-ip') ?? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? '';
 }
 
-/** Requests that send an email have their own, tighter limit. */
-export const EMAIL_PATHS = ['/api/auth/request-password-reset', '/api/auth/forget-password', '/api/auth/send-verification-email'];
+/** Requests that send an email (and mistake reports, which a person sends rarely) have their own, tighter limit. */
+export const EMAIL_PATHS = ['/api/auth/request-password-reset', '/api/auth/forget-password', '/api/auth/send-verification-email', '/api/v1/reports'];
 
 /** True when this visitor has gone over the limit (LOOKUP_LIMITER, or EMAIL_LIMITER for reset emails). */
 export async function overLimit(request: Request, which: 'LOOKUP_LIMITER' | 'EMAIL_LIMITER' = 'LOOKUP_LIMITER'): Promise<boolean> {

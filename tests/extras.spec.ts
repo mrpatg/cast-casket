@@ -240,7 +240,7 @@ test('privacy, terms and the Google branding logo', async ({ page, request }) =>
   await expect(page.locator('h1')).toHaveText('Terms of service');
   await expect(page.locator('footer a[href="/privacy"]')).toBeVisible();
 
-  const sitemap = await (await request.get('/sitemap.xml')).text();
+  const sitemap = await (await request.get('/sitemaps/pages.xml')).text();
   expect(sitemap).toContain('/privacy</loc>');
   expect(sitemap).toContain('/terms</loc>');
 
@@ -273,7 +273,7 @@ test('changelog page and API', async ({ page, request }) => {
   expect(dates).toEqual([...dates].sort().reverse());
   expect(api.items.find((i: { pr: number | null }) => i.pr === 11).url).toBe('https://github.com/mrpatg/cast-casket/pull/11');
   expect((await (await request.get('/api/v1')).json()).endpoints.changelog).toBe('/api/v1/changelog');
-  expect(await (await request.get('/sitemap.xml')).text()).toContain('/changelog</loc>');
+  expect(await (await request.get('/sitemaps/pages.xml')).text()).toContain('/changelog</loc>');
 });
 
 test('footer: links grouped by topic, theme switch lives there (not the header)', async ({ page }) => {

@@ -26,6 +26,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
 | `GET /lists/{name}?page={n}&limit={n}` | `{ name, heading, short, description, filters, page, limit, total, totalPages, hasMore, items }`, paged and filtered ([below](#filters-and-pages)). `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `genres` and `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`: `path` (their person page), `titles` (up to 4, biggest cast first), `latest` (most recent saved title, with `kind` and `year`) and `credits` (`{ movies, shows }` counts)). See `src/lib/lists.ts` |
 | `GET /genres` | `{ items: [{ slug, name, movie, tv }] }`: every genre filter, with the TMDB movie and TV genre ids it covers |
+| `POST /reports` | "Report a mistake": `{ kind: "person"\|"movie"\|"tv", id, problem: "status"\|"dates"\|"photo"\|"links"\|"other", note? }` (note up to 500 characters). No account; 5 a minute per IP. `201 { ok, id, count }`; the same open problem reported again adds to `count`. Keeps no IP, email or account |
 | `GET /changelog` | `{ build: { version, built }, items }`: the running build (short commit, build time) and every change to the site, newest first. Items are `{ date, pr, title, changes, url }` (`pr` and `url` are null for changes from before pull requests). Same data as `/changelog`, from `src/config/changelog.ts` |
 
 ## Example
@@ -294,6 +295,42 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
 - `follows.distribution` buckets every user by how many things they follow.
 - `alerts.emailsSentLast30d` counts alert emails; `alertsSent` counts (user, person) alerts ever sent.
 - `profiles.public` is `null` until public profiles exist (table `profile`, column `public`), then the count.
+
+## Owner: growth
+
+`GET /api/v1/admin/growth` with either token (`404` otherwise, never cached). Where visitors come from,
+how many sign up and activate, what sharing brings in, the sitemap, mistake reports and recent deaths
+worth posting about. Aggregates only, live from D1. Shape: `GrowthReport` in `src/lib/growth.ts`.
+
+- **Arrivals** (`visits`): a visitor's first page view (no `cc_src` cookie yet) or any page view with
+  `?ref=` or `?utm_source=`, by UTC day, source and landing page kind (`visit_day`). Bots and JSON calls
+  are left out. `source` is a known site (`google`, `bing`, `duckduckgo`, `chatgpt`, `reddit`,
+  `hackernews`, `facebook`, `x`, `bluesky`, …), `share` (the Share button adds `?ref=share`), `direct`,
+  `campaign-<name>` for other tags, or the referring host. `channel` groups them: search, ai, social,
+  community, share, campaign, referral, direct, unknown. `daily` has visits and signups per day.
+- **Signups** keep the source from the cookie (`signup_source`); app sign-ups and accounts from before
+  tracking are `unknown`. `funnel` is the last 30 days: visits → signups → activated, with rates in percent.
+- **Activation**: an account is activated when it follows 3+ people or titles within 24 hours of signing
+  up (`site.growth`). `activation.last7d`/`last30d` are cohorts at least a day old (created 1–8 and
+  1–31 days ago); the per-source `activated30d` counts every signup of the last 30 days.
+- `sitemap`: URL counts per section (`pages`, `titles`, `people`), the files the index lists, alive/dead
+  people, newest `lastmod`, titles first saved this week.
+- `reports`: open mistake reports (and how many submissions are behind them), the last 7 days, the oldest open one.
+- `newsMoments`: people who died in the last 14 days, most followed then most viewed (with how many
+  saved titles they were in): the moments worth a post.
+
+The site report adds `growth.*` metrics (arrivals 7d with `previous`, signup and activation rates,
+share arrivals, sitemap URLs, open reports), a `growth.visits` series and a `sitemap` check.
+
+## Owner: mistake reports
+
+`GET /api/v1/admin/reports?status=open|fixed|dismissed|all&limit=50&offset=0` (default open, newest
+activity first) answers `{ items, total, counts: { open, fixed, dismissed } }`; `GET /api/v1/admin/reports/{id}`
+one `MistakeReport` (`{ id, kind, tmdbId, name, path, problem, problemLabel, note, count, status, createdAt, updatedAt }`;
+`name` is from our own records, never the client). `PATCH /api/v1/admin/reports/{id}` with
+`{ "status": "fixed"|"dismissed"|"open", "recheck": true }` (either or both) needs `ADMIN_TOKEN` or a
+signed-in owner; `recheck` drops the cached Wikidata/TMDB record so the next view looks it up again. Reads
+take either token or a signed-in owner. Code: `src/lib/reports.ts`.
 
 ## Owner: background jobs
 

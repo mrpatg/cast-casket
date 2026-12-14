@@ -1,0 +1,63 @@
+---
+/**
+ * "Report a mistake" under a person's answer: a small form that posts to
+ * /api/v1/reports (no account needed). The owner reviews reports in the
+ * admin API (/api/v1/admin/reports).
+ */
+import { PROBLEM_LABELS, REPORT_PROBLEMS } from '../lib/reports';
+import { site } from '../config/site';
+
+interface Props {
+  kind: 'person' | 'movie' | 'tv';
+  id: number;
+  name: string;
+}
+const { kind, id, name } = Astro.props;
+---
+
+<details class="mt-3 max-w-prose text-sm" data-report>
+  <summary class="cursor-pointer text-muted hover:text-primary">Report a mistake</summary>
+  <form class="mt-2 grid gap-2 rounded-2xl bg-surface p-4 ring-1 ring-line" data-report-form data-kind={kind} data-id={id}>
+    <p class="font-semibold">What's wrong about {name}?</p>
+    <fieldset class="grid gap-1">
+      <legend class="sr-only">Problem</legend>
+      {REPORT_PROBLEMS.map((p, i) => (
+        <label class="flex items-center gap-2"><input type="radio" name="problem" value={p} checked={i === 0} class="accent-primary" /> {PROBLEM_LABELS[p]}</label>
+      ))}
+    </fieldset>
+    <label class="grid gap-1">
+      <span class="text-muted">Details (optional), e.g. where you saw it</span>
+      <textarea name="note" rows="2" maxlength={site.growth.reportNoteChars} class="rounded-xl bg-canvas px-3 py-2 ring-1 ring-line focus:outline-2 focus:outline-primary"></textarea>
+    </label>
+    <p class="flex items-center gap-3">
+      <button type="submit" class="rounded-lg bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50">Send report</button>
+      <span class="text-muted" data-report-result role="status"></span>
+    </p>
+  </form>
+</details>
+
+<script>
+  for (const form of document.querySelectorAll<HTMLFormElement>('[data-report-form]')) {
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const result = form.querySelector<HTMLElement>('[data-report-result]')!;
+      const button = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
+      const data = new FormData(form);
+      button.disabled = true;
+      try {
+        const res = await fetch('/api/v1/reports', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ kind: form.dataset.kind, id: Number(form.dataset.id), problem: data.get('problem'), note: data.get('note') || undefined }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error((body as { error?: string }).error ?? 'Something went wrong.');
+        result.textContent = "Thanks. We'll check it.";
+        form.reset();
+      } catch (err) {
+        result.textContent = (err as Error).message;
+        button.disabled = false;
+      }
+    });
+  }
+</script>

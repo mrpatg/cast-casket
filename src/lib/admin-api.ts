@@ -9,6 +9,7 @@ import { apiError, privateJson } from './api';
 import { isAdmin } from './admin';
 import { tokenRole } from './admin-token';
 import { JobInputError } from './jobs';
+import { ReportInputError } from './reports';
 
 export async function withAdmin(
   request: Request,
@@ -33,7 +34,7 @@ export async function withAdmin(
     const out = await action(body, by);
     return out instanceof Response ? out : privateJson(out);
   } catch (err) {
-    if (err instanceof JobInputError) return apiError(err.message, 400);
+    if (err instanceof JobInputError || err instanceof ReportInputError) return apiError(err.message, 400);
     console.error('admin action failed', err);
     return apiError('Something went wrong. Please try again.', 500);
   }
