@@ -26,7 +26,7 @@ const vars = {
   RESEND_BASE_URL: MOCK,
   ADMIN_TOKEN: 'test-admin-token',
   ADMIN_READ_TOKEN: 'test-read-token',
-  ADMIN_EMAILS: 'owner-docs@example.com,owner-jobs@example.com',
+  ADMIN_EMAILS: 'owner-docs@example.com,owner-jobs@example.com,owner-collections@example.com',
   CF_API_TOKEN: 'cf-test',
   CF_ACCOUNT_ID: 'acct-test',
   CF_ZONE_ID: 'zone-test',

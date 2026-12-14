@@ -25,6 +25,8 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
 | `GET /lists/{name}?page={n}&limit={n}` | `{ name, heading, short, description, filters, page, limit, total, totalPages, hasMore, items }`, paged and filtered ([below](#filters-and-pages)). `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `genres` and `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`: `path` (their person page), `titles` (up to 4, biggest cast first), `latest` (most recent saved title, with `kind` and `year`) and `credits` (`{ movies, shows }` counts)). See `src/lib/lists.ts` |
+| `GET /collections?view={live\|archive}&page={n}&limit={n}` | `{ view, items, page, limit, total, totalPages, hasMore }`: special collections (hand-picked by the site owner). `live` (default) is what's live now, featured first; `archive` is ended or archived ones, most recent first. Items are `CollectionSummary`: `{ slug, name, description, path, url, state, featured, startsAt, endsAt, counts: { people, movies, shows, total }, images, updatedAt }` |
+| `GET /collections/{slug}` | `Collection`: the summary plus `people` (same shape as pick list people: status, ages, photo, links, `note`, `position`), `titles` (`{ kind, id, name, path, year, poster, note, position, tally }`, `tally` being the saved `ListTitle` or null), `stats` (people), `titleStats` (across the titles' casts), `headline`. Drafts and scheduled ones are 404. See `src/lib/collections.ts` |
 | `GET /genres` | `{ items: [{ slug, name, movie, tv }] }`: every genre filter, with the TMDB movie and TV genre ids it covers |
 | `POST /reports` | "Report a mistake": `{ kind: "person"\|"movie"\|"tv", id, problem: "status"\|"dates"\|"photo"\|"links"\|"other", note? }` (note up to 500 characters). No account; 5 a minute per IP. `201 { ok, id, count }`; the same open problem reported again adds to `count`. Keeps no IP, email or account |
 | `GET /changelog` | `{ build: { version, built }, items }`: the running build (short commit, build time) and every change to the site, newest first. Items are `{ date, pr, title, changes, url }` (`pr` and `url` are null for changes from before pull requests). Same data as `/changelog`, from `src/config/changelog.ts` |
@@ -200,7 +202,7 @@ didn't exist. Two bearer tokens:
 - `ADMIN_TOKEN`: everything, reads and changes.
 - `ADMIN_READ_TOKEN` (optional): every owner `GET`, nothing else. Changes answer `403`. Give this one to a dashboard.
 
-The jobs endpoints and `/openapi-admin.json` also take a signed-in owner session (a confirmed address in
+The jobs and collections endpoints and `/openapi-admin.json` also take a signed-in owner session (a confirmed address in
 `ADMIN_EMAILS`). Answers are `private, no-store`. A request with a valid token skips the per-IP limit;
 without one, GETs under `/api/v1/` share the limit of 120 a minute (`429`). There is no CORS preflight
 (`OPTIONS` is a `404`): call these from a server. Errors are `{"error": "message"}`: `400` bad input or
@@ -357,3 +359,48 @@ Finite background work the owner queues and watches: the popularity seeder, the 
 ```
 
 How it runs: every cron run (10 minutes) takes active jobs by priority, then oldest, and shares `site.jobs.maxItemsPerRun` (20) items between them, each taking at most its batch size, and stops starting new items after `site.jobs.timeBudgetMs`. A job first builds its list (`phase: "load"`, which uses that job's whole share of the run), then works through it (`"process"`). A lease keeps overlapping runs off the same job. Item lists of jobs that finished over 30 days ago are dropped; the job rows stay.
+
+## Owner: special collections
+
+Hand-picked lineups of people, movies and shows ("Holiday classics", "Cheers: who's still here") that the
+owner makes, schedules, features on the home page and archives. Public at `/collections` and
+`/collections/{slug}` (and in the sitemap) once published. Also at `/admin/collections` (signed-in owner).
+Same auth as the jobs endpoints: `ADMIN_TOKEN` or a signed-in owner for changes, `ADMIN_READ_TOKEN` for
+GETs. Code: `src/lib/collections.ts`.
+
+The state is worked out from the dates on every read, so nothing has to run for a collection to go live or
+come down (public pages and answers are cached 5 minutes, so a change shows within that):
+
+| State | When | Public? |
+| --- | --- | --- |
+| `draft` | not published | no (the owner sees a preview at its page) |
+| `scheduled` | published, `startsAt` ahead | no |
+| `live` | published, started, not ended | yes; on the home page when `featured` (up to 3, by `featureRank`) |
+| `ended` | published, `endsAt` passed | yes, in the archive |
+| `archived` | archived by hand | yes, in the archive (if it was published) |
+
+- `GET /api/v1/admin/collections`: `summary` (count per state, `featuredLive`, `public`, `total`), `upcoming`
+  (scheduled starts and ends, soonest first), `limits` and `collections` (each `CollectionSummary` plus `id`,
+  `published`, `public`, `featureRank`, `archivedAt`, `createdAt`, `publishedAt`, `createdBy`, `nextChange`,
+  `views` (`last7d`, `last30d`) and `problems`, such as an empty collection).
+- `POST /api/v1/admin/collections`: creates one, a draft unless `"publish": true`:
+  ```json
+  { "name": "Holiday classics", "description": "Who from the holiday favorites is still with us.",
+    "startsAt": "2026-12-01", "endsAt": "2027-01-02T00:00:00Z", "featured": true, "featureRank": 10,
+    "publish": true, "items": ["movie:771", "tv:1100 Every Christmas special", {"kind": "person", "id": 31, "note": "Sam Malone"}],
+    "fromPickList": "abc123" }
+  ```
+  `slug` is optional (from the name). `fromPickList` copies a pick list's people and notes first. Items are
+  `{kind, id, note}` or strings (`person:31`, `movie:603 A note`, or a TMDB or CastCasket link), or one string
+  with one per line. Names and images come from TMDB. At most 60 items, and at most 25 new ones per call.
+- `GET /api/v1/admin/collections/{id}`: one, with its `items`.
+- `PATCH /api/v1/admin/collections/{id}`: any of `name`, `slug`, `description`, `startsAt`, `endsAt`
+  (null clears), `featured`, `featureRank`, `items` (replaces them all, in order), and
+  `{"action": "publish" | "unpublish" | "archive" | "unarchive"}`.
+- `DELETE /api/v1/admin/collections/{id}`: gone for good (archive it to keep the page up).
+- `POST /api/v1/admin/collections/{id}/items`: adds one (`{kind, id, note, position}` or `{ref, position}`).
+  `PUT` replaces them all (`{"items": [...]}`). `DELETE /api/v1/admin/collections/{id}/items/{ref}` removes
+  one (`person:31`).
+
+The site report adds `collections.live`, `collections.featured`, `collections.scheduled`,
+`collections.drafts` and `collections.public` metrics.

@@ -13,6 +13,7 @@ import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { LISTS } from './lists';
 import { personPath } from './person';
+import { sitemapCollections } from './collections';
 
 export type SitemapSection = 'pages' | 'titles' | 'people';
 
@@ -26,17 +27,25 @@ const day = (unixSeconds: number) => new Date(unixSeconds * 1000).toISOString().
 
 /** Public pages that aren't titles or people. */
 export async function pageEntries(): Promise<SitemapEntry[]> {
+  let collections: SitemapEntry[] = [];
+  try {
+    collections = await sitemapCollections();
+  } catch (err) {
+    console.error('sitemap collections failed', err);
+  }
   return [
     { path: '/' },
     { path: '/lists' },
     ...Object.keys(LISTS).map((k) => ({ path: `/lists/${k}` })),
+    // Collections (src/lib/collections.ts): the index page and every public one.
+    { path: '/collections' },
+    ...collections,
     { path: '/about' },
     { path: '/status' },
     { path: '/privacy' },
     { path: '/terms' },
     { path: '/changelog' },
     { path: '/api' },
-    // Collections (src/lib/collections.ts) add their live URLs here.
   ];
 }
 

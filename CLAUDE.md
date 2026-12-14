@@ -42,6 +42,7 @@ src/
   lib/auth.ts           # Better Auth (email/password, Google when GOOGLE_CLIENT_ID/SECRET are set, bearer tokens for the app), currentUser(), looksSignedIn()
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
   lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList(), follow others' lists (table pick_follow)
+  lib/collections.ts    # special collections (tables collection, collection_item): owner-curated, drafts, schedule, featured on home, archive; /collections, /api/v1/admin/collections
   lib/tally.ts          # per-user alive/dead tally (header score, account page), cached; dropped on follow/pick changes (tally-key.ts)
   lib/profile.ts        # opt-in public profiles (/u/{handle}, table profile): settings, headline death stats over follows and picks
   lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
@@ -96,8 +97,8 @@ src/
   `parse`, `load` (build the item list, maybe over several runs) and
   `process` (one item). The cron's own steps (refresh, alerts, cleanup) are
   timed and recorded in `status:cron-history`; job details stay off the
-  public status. The jobs endpoints are the one owner API that also takes a
-  signed-in owner session (`withAdmin`), so the page can drive them.
+  public status. The jobs and collections endpoints are the owner APIs that also take a
+  signed-in owner session (`withAdmin`), so their pages can drive them.
 - **Genres, filters and pages.** Saved titles keep TMDB genre ids
   (`title.genre_ids`, "|18|35|"; null until known, filled by the `genres`
   job, which queues itself hourly while any are missing). Every list and search take the same filters
@@ -166,6 +167,16 @@ src/
   never pickable itself. The account page lists your own lists first, then the
   ones you follow; it's `no-store` and reloads when restored by Back, so it never
   shows an old copy. Its sections load independently (one failure never hides the rest).
+- **Special collections** (`lib/collections.ts`, `/collections`, `/admin/collections`,
+  `/api/v1/collections`, `/api/v1/admin/collections`). Owner-curated lineups of people, movies
+  and shows (a holiday list, "Cheers: who's still here"), made only through the owner API (the
+  admin page calls it too). The state (draft, scheduled, live, ended, archived) is worked out
+  from `published`, `starts_at`, `ends_at` and `archived_at` on every read: no cron step.
+  Featured live ones are pinned to the home page (`site.collections.homeMax`); live, ended and
+  archived ones are public and in the sitemap. People get status like pick lists
+  (`peopleWithStatus()`), titles show saved tallies (D1 only). Items are looked up on TMDB
+  when added (at most `site.collections.lookupsPerChange` per change). Views are counted in
+  `interest_day` with kind `collection` and the row id.
 - **Account page and header.** `/account` has three tabs (`?tab=`): Following
   (default: people, then movies and shows with their cast counts), Pick lists
   (yours, then ones you follow) and Settings (alerts, public profile). Sign out

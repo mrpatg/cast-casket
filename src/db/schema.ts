@@ -459,3 +459,65 @@ export const personIndex = sqliteTable(
   },
   (t) => [index('person_index_checked_idx').on(t.checkedAt)],
 );
+
+/**
+ * Special collections (src/lib/collections.ts): owner-curated lineups of
+ * people, movies and shows, e.g. "Holiday classics" or "Cheers: who's still
+ * here". Made and changed through /api/v1/admin/collections (or
+ * /admin/collections). The state is worked out from the fields, never stored:
+ * draft until published; scheduled until `starts_at`; live until `ends_at`;
+ * then ended; archived once archived by hand. Live ones can be featured on
+ * the home page. Live, ended and archived ones are public at
+ * /collections/{slug}.
+ */
+export const collection = sqliteTable(
+  'collection',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** Lowercase letters, digits and hyphens; unique; the page is /collections/{slug}. */
+    slug: text('slug').notNull().unique(),
+    name: text('name').notNull(),
+    /** A line or two under the name (also the meta description). */
+    description: text('description'),
+    /** False while a draft. */
+    published: integer('published', { mode: 'boolean' }).notNull().default(false),
+    /** Unix seconds; null means "as soon as it's published". */
+    startsAt: integer('starts_at'),
+    /** Unix seconds; null means "until archived". */
+    endsAt: integer('ends_at'),
+    /** Shown on the home page while live. */
+    featured: integer('featured', { mode: 'boolean' }).notNull().default(false),
+    /** Higher shows first among featured collections. */
+    featureRank: integer('feature_rank').notNull().default(0),
+    archivedAt: integer('archived_at'),
+    /** "token" (ADMIN_TOKEN) or "session" (signed-in owner). */
+    createdBy: text('created_by').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    publishedAt: integer('published_at'),
+  },
+  (t) => [index('collection_live_idx').on(t.published, t.archivedAt)],
+);
+
+/** What's in a collection, in order. Names and images are looked up on TMDB when added. */
+export const collectionItem = sqliteTable(
+  'collection_item',
+  {
+    collectionId: integer('collection_id')
+      .notNull()
+      .references(() => collection.id, { onDelete: 'cascade' }),
+    /** "person", "movie" or "tv". */
+    kind: text('kind').notNull(),
+    tmdbId: integer('tmdb_id').notNull(),
+    name: text('name').notNull(),
+    /** TMDB image path (profile or poster), or null. */
+    imagePath: text('image_path'),
+    /** Movies and shows: first year. */
+    year: integer('year'),
+    /** e.g. "Sam Malone in Cheers" or "Watch it on Christmas Eve". */
+    note: text('note'),
+    position: integer('position').notNull(),
+    addedAt: integer('added_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.collectionId, t.kind, t.tmdbId] })],
+);

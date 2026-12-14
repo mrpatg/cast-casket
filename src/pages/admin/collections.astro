@@ -1,0 +1,208 @@
+---
+/**
+ * /admin/collections — the owner's view of special collections: every one
+ * with its state (draft, scheduled, live, ended, archived), what changes
+ * next, views and problems; buttons to publish, unpublish, archive and
+ * delete; and forms to create one or change its name, dates, featuring and
+ * items. Signed-in owner only (isAdmin); 404 for everyone else. Everything
+ * goes through /api/v1/admin/collections, the same API a dashboard uses.
+ */
+import Layout from '../../layouts/Layout.astro';
+import { isAdmin } from '../../lib/admin';
+import { looksSignedIn } from '../../lib/auth';
+import { adminCollection, collectionsOverview, type AdminCollectionDetail } from '../../lib/collections';
+
+if (!looksSignedIn(Astro.request) && !Astro.request.headers.get('authorization')) return Astro.rewrite('/404');
+if (!(await isAdmin(Astro.request))) return Astro.rewrite('/404');
+Astro.response.headers.set('cache-control', 'private, no-store');
+
+const o = await collectionsOverview();
+const details: AdminCollectionDetail[] = await Promise.all(o.collections.slice(0, 60).map((c) => adminCollection(c.id)));
+const when = (iso: string | null) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : '—');
+const local = (iso: string | null) => (iso ? iso.slice(0, 16) : '');
+const tone: Record<string, string> = {
+  live: 'bg-alive text-canvas',
+  scheduled: 'bg-primary text-primary-foreground',
+  draft: 'bg-canvas text-ink ring-1 ring-line',
+  ended: 'bg-canvas text-muted ring-1 ring-line',
+  archived: 'bg-canvas text-muted ring-1 ring-line',
+};
+const btn = 'rounded-xl px-3 py-1.5 text-sm font-semibold ring-1 ring-line hover:bg-canvas disabled:opacity-50';
+const input = 'rounded-lg bg-canvas px-2 py-1.5 ring-1 ring-line';
+const itemLines = (c: AdminCollectionDetail) => c.items.map((i) => `${i.kind}:${i.id}${i.note ? ` ${i.note}` : ''}`).join('\n');
+---
+
+<Layout title="Collections" noindex>
+  <section class="mx-auto max-w-4xl pt-8" data-collections-admin>
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary">Admin</p>
+    <h1 class="mt-1 font-display text-3xl">Special collections</h1>
+    <p class="mt-1 text-sm text-muted">
+      Drafts stay private. Published ones go live at their start time and move to the archive at their end time by themselves (public pages update within {Math.round(o.limits.cacheSeconds / 60)} minutes).
+      Featured live ones are pinned to the home page (up to {o.limits.homeMax}). Same data: <a class="text-primary hover:underline" href="/api/v1/admin/collections">/api/v1/admin/collections</a>.
+    </p>
+    <dl class="mt-4 grid grid-cols-3 gap-2 text-center text-sm sm:grid-cols-6" data-summary>
+      {(['live', 'scheduled', 'draft', 'ended', 'archived'] as const).map((s) => (
+        <div class="rounded-2xl bg-surface p-2 ring-1 ring-line"><dt class="text-muted">{s}</dt><dd class="font-display text-xl" data-count={s}>{o.summary[s]}</dd></div>
+      ))}
+      <div class="rounded-2xl bg-surface p-2 ring-1 ring-line"><dt class="text-muted">on home</dt><dd class="font-display text-xl">{o.summary.featuredLive}</dd></div>
+    </dl>
+    {o.upcoming.length > 0 && (
+      <p class="mt-3 text-sm" data-upcoming>
+        <span class="text-muted">Next:</span> {o.upcoming.slice(0, 3).map((u) => `${u.name} ${u.change === 'goes-live' ? 'goes live' : 'ends'} ${when(u.at)}`).join(' · ')}
+      </p>
+    )}
+
+    <h2 class="mt-8 font-display text-xl">Collections</h2>
+    {details.length === 0 && <p class="mt-2 text-sm text-muted">None yet. Create one below.</p>}
+    <ul class="mt-3 space-y-3">
+      {details.map((c) => (
+        <li class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-admin-collection={c.id} data-state={c.state}>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              <a class="font-semibold hover:underline" href={c.path}>{c.name}</a>
+              <span class={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone[c.state]}`} data-state-badge>{c.state}</span>
+              {c.featured && <span class="rounded-full bg-primary-soft px-2 py-0.5 text-xs font-semibold text-primary">featured{c.featureRank ? ` · ${c.featureRank}` : ''}</span>}
+            </div>
+            <code class="text-xs text-muted">#{c.id} {c.path}</code>
+          </div>
+          <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+            <div><dt class="text-muted">Starts</dt><dd>{c.startsAt ? when(c.startsAt) : 'when published'}</dd></div>
+            <div><dt class="text-muted">Ends</dt><dd>{c.endsAt ? when(c.endsAt) : 'never'}</dd></div>
+            <div><dt class="text-muted">Items</dt><dd>{c.counts.people} people · {c.counts.movies} movies · {c.counts.shows} shows</dd></div>
+            <div><dt class="text-muted">Views 7d · 30d</dt><dd>{c.views.last7d} · {c.views.last30d}</dd></div>
+          </dl>
+          {c.problems.map((p) => <p class="mt-2 text-sm text-danger" data-problem>{p}</p>)}
+          <div class="mt-3 flex flex-wrap gap-2">
+            {!c.published && <button type="button" class={btn} data-action="publish">Publish</button>}
+            {c.published && c.state !== 'archived' && <button type="button" class={btn} data-action="unpublish">Back to draft</button>}
+            {c.state !== 'archived' ? <button type="button" class={btn} data-action="archive">Archive</button> : <button type="button" class={btn} data-action="unarchive">Unarchive</button>}
+            <button type="button" class={btn} data-feature={c.featured ? 'off' : 'on'}>{c.featured ? 'Unfeature' : 'Feature on home'}</button>
+            <button type="button" class={`${btn} text-danger`} data-delete>Delete</button>
+          </div>
+          <details class="mt-3">
+            <summary class="cursor-pointer text-sm font-semibold text-primary">Edit</summary>
+            <form class="mt-3 space-y-3" data-edit-form>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="flex flex-col text-sm"><span class="text-muted">Name</span><input name="name" value={c.name} maxlength="100" required class={input} /></label>
+                <label class="flex flex-col text-sm"><span class="text-muted">Slug</span><input name="slug" value={c.slug} maxlength="80" class={input} /></label>
+                <label class="flex flex-col text-sm sm:col-span-2"><span class="text-muted">Description</span><input name="description" value={c.description ?? ''} maxlength="400" class={input} /></label>
+                <label class="flex flex-col text-sm"><span class="text-muted">Starts (UTC; empty: when published)</span><input name="startsAt" type="datetime-local" value={local(c.startsAt)} class={input} /></label>
+                <label class="flex flex-col text-sm"><span class="text-muted">Ends (UTC; empty: never)</span><input name="endsAt" type="datetime-local" value={local(c.endsAt)} class={input} /></label>
+                <label class="flex flex-col text-sm"><span class="text-muted">Feature rank (higher first)</span><input name="featureRank" type="number" min="-100" max="100" value={c.featureRank} class={input} /></label>
+              </div>
+              <label class="flex flex-col text-sm">
+                <span class="text-muted">Items, one per line: person:31, movie:603 or tv:1100 (or a TMDB link), then an optional note</span>
+                <textarea name="items" rows="6" class={`${input} font-mono text-xs`}>{itemLines(c)}</textarea>
+              </label>
+              {c.items.length > 0 && <p class="text-xs text-muted">{c.items.map((i) => `${i.kind}:${i.id} ${i.name}`).join(' · ')}</p>}
+              <button class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90">Save changes</button>
+              <p class="text-sm text-danger" data-form-error hidden></p>
+            </form>
+          </details>
+        </li>
+      ))}
+    </ul>
+
+    <h2 class="mt-10 font-display text-xl">New collection</h2>
+    <form class="mt-3 space-y-3 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-create-form>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="flex flex-col text-sm"><span class="text-muted">Name</span><input name="name" maxlength="100" required placeholder="Holiday classics" class={input} /></label>
+        <label class="flex flex-col text-sm"><span class="text-muted">Slug (optional)</span><input name="slug" maxlength="80" placeholder="holiday-classics" class={input} /></label>
+        <label class="flex flex-col text-sm sm:col-span-2"><span class="text-muted">Description</span><input name="description" maxlength="400" class={input} /></label>
+        <label class="flex flex-col text-sm"><span class="text-muted">Starts (UTC; empty: when published)</span><input name="startsAt" type="datetime-local" class={input} /></label>
+        <label class="flex flex-col text-sm"><span class="text-muted">Ends (UTC; empty: never)</span><input name="endsAt" type="datetime-local" class={input} /></label>
+        <label class="flex flex-col text-sm"><span class="text-muted">Copy people from a pick list (id, optional)</span><input name="fromPickList" maxlength="40" class={input} /></label>
+        <label class="flex items-center gap-2 self-end text-sm"><input name="featured" type="checkbox" /> Feature on the home page while live</label>
+      </div>
+      <label class="flex flex-col text-sm">
+        <span class="text-muted">Items, one per line: person:31, movie:603 or tv:1100 (or a TMDB link), then an optional note</span>
+        <textarea name="items" rows="5" class={`${input} font-mono text-xs`} placeholder={'movie:603\nperson:31 Sam Malone in Cheers'}></textarea>
+      </label>
+      <div class="flex flex-wrap gap-2">
+        <button class="rounded-xl px-4 py-2 text-sm font-semibold ring-1 ring-line hover:bg-canvas" name="publish" value="no">Save as draft</button>
+        <button class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90" name="publish" value="yes">Publish</button>
+      </div>
+      <p class="text-sm text-danger" data-form-error hidden></p>
+    </form>
+  </section>
+</Layout>
+
+<script>
+  const root = document.querySelector<HTMLElement>('[data-collections-admin]');
+  if (root) {
+    const call = async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(path, { method, headers: body === undefined ? {} : { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin' });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(data.error ?? `Failed (${res.status})`);
+      return data;
+    };
+    const utc = (v: FormDataEntryValue | null) => (v ? `${String(v)}:00Z` : null);
+    const fail = (el: HTMLElement | null, err: unknown) => {
+      if (!el) return;
+      el.textContent = (err as Error).message;
+      el.hidden = false;
+    };
+    const failButton = (b: HTMLButtonElement, err: unknown) => {
+      b.disabled = false;
+      b.title = (err as Error).message;
+      b.textContent = `${b.textContent} (failed: ${(err as Error).message})`;
+    };
+
+    root.querySelectorAll<HTMLElement>('[data-admin-collection]').forEach((card) => {
+      const path = `/api/v1/admin/collections/${card.dataset.adminCollection}`;
+      card.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((b) =>
+        b.addEventListener('click', () => {
+          b.disabled = true;
+          call('PATCH', path, { action: b.dataset.action }).then(() => location.reload(), (err) => failButton(b, err));
+        }),
+      );
+      const feature = card.querySelector<HTMLButtonElement>('[data-feature]');
+      feature?.addEventListener('click', () => {
+        feature.disabled = true;
+        call('PATCH', path, { featured: feature.dataset.feature === 'on' }).then(() => location.reload(), (err) => failButton(feature, err));
+      });
+      const del = card.querySelector<HTMLButtonElement>('[data-delete]');
+      del?.addEventListener('click', () => {
+        if (del.dataset.confirm !== 'yes') {
+          del.dataset.confirm = 'yes';
+          del.textContent = 'Click again to delete for good';
+          return;
+        }
+        call('DELETE', path).then(() => location.reload(), (err) => failButton(del, err));
+      });
+      const form = card.querySelector<HTMLFormElement>('[data-edit-form]');
+      form?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const f = new FormData(form);
+        call('PATCH', path, {
+          name: f.get('name'),
+          slug: f.get('slug'),
+          description: f.get('description'),
+          startsAt: utc(f.get('startsAt')),
+          endsAt: utc(f.get('endsAt')),
+          featureRank: Number(f.get('featureRank') || 0),
+          items: String(f.get('items') ?? ''),
+        }).then(() => location.reload(), (err) => fail(form.querySelector('[data-form-error]'), err));
+      });
+    });
+
+    const create = root.querySelector<HTMLFormElement>('[data-create-form]');
+    create?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const f = new FormData(create);
+      const publish = ((e as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'yes';
+      const fromPickList = String(f.get('fromPickList') ?? '').trim();
+      call('POST', '/api/v1/admin/collections', {
+        name: f.get('name'),
+        ...(String(f.get('slug') ?? '').trim() ? { slug: String(f.get('slug')).trim() } : {}),
+        description: f.get('description'),
+        startsAt: utc(f.get('startsAt')),
+        endsAt: utc(f.get('endsAt')),
+        featured: f.get('featured') === 'on',
+        ...(fromPickList ? { fromPickList } : {}),
+        items: String(f.get('items') ?? ''),
+        publish,
+      }).then(() => location.reload(), (err) => fail(create.querySelector('[data-form-error]'), err));
+    });
+  }
+</script>

@@ -121,6 +121,21 @@ const pageFields = {
 };
 const pickListSummary = { id: str('List id (used in /picks/{id}).'), name: str(), count: int('People on the list.'), path: str('e.g. /picks/abc123'), updatedAt: dateTime() };
 
+const collectionSummaryProps: Record<string, Schema> = {
+    slug: str('Used in /collections/{slug}.'),
+    name: str(),
+    description: nullable(str()),
+    path: str('e.g. /collections/holiday-classics'),
+    url: url(),
+    state: ref('CollectionState'),
+    featured: bool('Pinned to the home page while live.'),
+    startsAt: nullable(dateTime('When it goes (or went) live; null: when published.')),
+    endsAt: nullable(dateTime('When it moves (or moved) to the archive; null: never.')),
+    counts: obj({ people: int(), movies: int(), shows: int(), total: int() }),
+    images: arr(url(), 'Up to four photos and posters, for a card.'),
+    updatedAt: dateTime(),
+};
+
 const schemas: Record<string, Schema> = {
   Error: obj({ error: str('What went wrong, in plain words.') }, { description: 'Every error has this shape, with a fitting HTTP status.' }),
   LifeStatus: oneOf(['alive', 'dead', 'unknown'], 'dead: a death date is on record. alive: a birth date, no death date, age 105 or under. unknown: anything else.'),
@@ -401,6 +416,28 @@ const schemas: Record<string, Schema> = {
     },
     { optional: ['status', 'born', 'died', 'age'], description: 'A followed movie, show or person. People also get status, born, died and age.' },
   ),
+  CollectionState: oneOf(['draft', 'scheduled', 'live', 'ended', 'archived'], 'Worked out from the dates: draft (not published), scheduled (starts later), live, ended (its end date passed; in the archive), archived (by hand). The public API only shows live, ended and archived.'),
+  CollectionSummary: obj(collectionSummaryProps),
+  CollectionTitle: obj({
+    kind: oneOf(['movie', 'tv']),
+    id: tmdbId(),
+    name: str(),
+    path: str(),
+    year: nullable(int()),
+    poster: nullable(url()),
+    note: nullable(str()),
+    position: int('Place in the whole collection, from 0 (people and titles share one order).'),
+    tally: nullable(ref('ListTitle'), 'The saved cast tally; null until the title has been looked up.'),
+  }),
+  Collection: obj({
+    ...collectionSummaryProps,
+    people: arr(ref('PickPerson'), 'In collection order.'),
+    titles: arr(ref('CollectionTitle'), 'In collection order.'),
+    stats: ref('CastStats'),
+    titleStats: obj({ titles: int(), checked: int('Titles with a saved tally.'), alive: int(), dead: int(), unknown: int(), percentDead: nullable(int()) }, { description: 'Across the casts of its movies and shows.' }),
+    headline: str('e.g. "14 of 20 still alive".'),
+    warnings: arr(str()),
+  }),
   PickListSummary: obj(pickListSummary),
   FollowedPickList: obj({ ...pickListSummary, owner: obj({ name: str() }) }),
   PickPerson: obj({ id: tmdbId(), name: str(), note: nullable(str('What they were picked for, e.g. "Sam Malone in Cheers".')), position: int(), ...life, photo, links: ref('Links'), path: str() }),
@@ -690,6 +727,22 @@ const paths: Record<string, Record<string, Schema>> = {
       responses: { '200': ok(ref('PickList')), ...meErrors, '404': err('Not your list, or no such person.') },
     },
   },
+  [`${V1}/collections`]: {
+    get: {
+      tags: ['Collections'], summary: 'Special collections, live or archived', operationId: 'listCollections',
+      description: 'Hand-picked collections of people, movies and shows. `view=live` (default): live now, featured first. `view=archive`: ended or archived, most recent first. Cached 5 minutes.',
+      parameters: [query('view', 'Which ones.', oneOf(['live', 'archive']), false), ...pageParams(24)],
+      responses: { '200': ok(obj({ view: oneOf(['live', 'archive']), items: arr(ref('CollectionSummary')), ...pageFields })), '400': err('Bad view, page or limit.') },
+    },
+  },
+  [`${V1}/collections/{slug}`]: {
+    get: {
+      tags: ['Collections'], summary: 'One special collection', operationId: 'getCollection',
+      description: 'Its people with alive/dead status (same rules as cast lists) and its movies and shows with their saved cast tallies. Drafts and scheduled collections are 404. Cached 5 minutes.',
+      parameters: [pathParam('slug', 'Collection slug.', { type: 'string' })],
+      responses: { '200': ok(ref('Collection')), '404': err('No such public collection.'), '500': err('Something went wrong.') },
+    },
+  },
   [`${V1}/picks/{id}`]: {
     get: {
       tags: ['Pick lists'], summary: 'A shared pick list (public)', operationId: 'getPickList', security: optionalSession,
@@ -860,6 +913,83 @@ const adminPaths: Record<string, Record<string, Schema>> = {
   },
 };
 
+const collectionId = pathParam('id', 'Collection id (numeric; stays the same when the slug changes).');
+const collectionItemInput = {
+  oneOf: [
+    obj({ kind: oneOf(['person', 'movie', 'tv']), id: tmdbId(), note: nullable(str('Up to 120 characters, e.g. "Sam Malone in Cheers".')) }, { optional: ['note'] }),
+    str('"person:31", "movie:603 A note", or a TMDB or CastCasket link (text after it is the note).', { example: 'movie:603' }),
+  ],
+};
+const collectionFields = {
+  name: str('Up to 100 characters.'),
+  slug: str('Lowercase letters, digits and hyphens. Default: from the name.', { pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$' }),
+  description: nullable(str('Up to 400 characters.')),
+  startsAt: nullable(str('ISO date or time (or unix seconds) it goes live; null: as soon as it is published.')),
+  endsAt: nullable(str('ISO date or time it moves to the archive; null: never.')),
+  featured: bool('Pin to the home page while live.'),
+  featureRank: int('-100 to 100; higher shows first among featured.', { minimum: -100, maximum: 100 }),
+  items: { oneOf: [arr(collectionItemInput), str('One item per line, as in the strings above.')], description: 'Replaces every item, in this order. At most 60; at most 25 new ones (looked up on TMDB) per call.' },
+};
+const collectionErrors = { '400': err('Bad input (the message says what to fix), or invalid JSON.'), '409': err('That slug is taken.'), '415': err('Not JSON.'), ...readOnly };
+adminPaths[`${V1}/admin/collections`] = {
+  get: {
+    tags: ['Admin'], summary: 'Special collections: every one with its state, schedule, views and problems', operationId: 'adminCollections', security: adminReadSession,
+    description: 'Counts per state, the scheduled starts and ends (soonest first), the limits, and every collection (live, scheduled, draft, ended, archived). States are worked out from the dates on each read: nothing has to run for a collection to go live or come down. Also shown at /admin/collections.',
+    responses: { '200': ok(ref('CollectionsOverview')), ...adminErrors, ...adminLimited, ...adminFailed },
+  },
+  post: {
+    tags: ['Admin'], summary: 'Create a special collection', operationId: 'adminCreateCollection', security: adminSession,
+    description: 'A draft unless `publish` is true. Names and images come from TMDB. `fromPickList` copies the people (and notes) of a pick list first.',
+    requestBody: body(obj({ ...collectionFields, publish: bool('Publish now (live, or scheduled when startsAt is ahead).'), fromPickList: str('A pick list id (from /picks/{id}).') }, { optional: [...Object.keys(collectionFields).filter((k) => k !== 'name'), 'publish', 'fromPickList'] }), {
+      name: 'Holiday classics', description: 'Who from the cast of the holiday favorites is still with us.', startsAt: '2026-12-01', endsAt: '2027-01-02', featured: true, publish: true, items: ['movie:9001', 'tv:9100 Every Christmas special'],
+    }),
+    responses: { '200': ok(ref('AdminCollectionDetail')), ...collectionErrors, '404': err('fromPickList: no such pick list, or not the owner.'), ...adminFailed },
+  },
+};
+adminPaths[`${V1}/admin/collections/{id}`] = {
+  get: {
+    tags: ['Admin'], summary: 'One special collection with its items', operationId: 'adminCollection', security: adminReadSession,
+    parameters: [collectionId],
+    responses: { '200': ok(ref('AdminCollectionDetail')), '404': err('No such collection, or not the owner.'), ...adminLimited, ...adminFailed },
+  },
+  patch: {
+    tags: ['Admin'], summary: 'Change a collection, publish, unpublish, archive or unarchive it', operationId: 'adminUpdateCollection', security: adminSession,
+    description: '`publish`: live now, or scheduled when startsAt is ahead. `unpublish`: back to a private draft. `archive`: into the public archive now (off the home page). Sending `items` replaces them all.',
+    parameters: [collectionId],
+    requestBody: body(obj({ ...collectionFields, action: oneOf(['publish', 'unpublish', 'archive', 'unarchive']) }, { optional: [...Object.keys(collectionFields), 'action'] }), { action: 'publish' }),
+    responses: { '200': ok(ref('AdminCollectionDetail')), ...collectionErrors, '404': err('No such collection, or not the owner.'), ...adminFailed },
+  },
+  delete: {
+    tags: ['Admin'], summary: 'Delete a collection for good', operationId: 'adminDeleteCollection', security: adminSession,
+    description: 'Archive it instead to keep the page up.',
+    parameters: [collectionId],
+    responses: { '200': ok(obj({ deleted: { type: 'boolean', const: true }, id: int(), slug: str() })), ...readOnly, '404': err('No such collection, or not the owner.'), ...adminFailed },
+  },
+};
+adminPaths[`${V1}/admin/collections/{id}/items`] = {
+  post: {
+    tags: ['Admin'], summary: 'Add one item to a collection', operationId: 'adminAddCollectionItem', security: adminSession,
+    description: 'Looked up on TMDB. Goes at the end, or at `position` (from 0). An item already in moves there and keeps its note unless a new one is sent.',
+    parameters: [collectionId],
+    requestBody: body({ oneOf: [obj({ kind: oneOf(['person', 'movie', 'tv']), id: tmdbId(), note: nullable(str()), position: int(undefined, { minimum: 0 }) }, { optional: ['note', 'position'] }), obj({ ref: str('e.g. "person:31 Sam Malone in Cheers".'), position: int(undefined, { minimum: 0 }) }, { optional: ['position'] })] }, { kind: 'person', id: 1, note: 'The ferry captain' }),
+    responses: { '200': ok(ref('AdminCollectionDetail')), ...collectionErrors, '404': err('No such collection, or not the owner.'), ...adminFailed },
+  },
+  put: {
+    tags: ['Admin'], summary: 'Replace every item of a collection, in order', operationId: 'adminSetCollectionItems', security: adminSession,
+    description: 'Items already in keep their stored names and images; only new ones are looked up (at most 25 per call).',
+    parameters: [collectionId],
+    requestBody: body(obj({ items: collectionFields.items }), { items: ['person:1', 'movie:9001 The one with the ferry'] }),
+    responses: { '200': ok(ref('AdminCollectionDetail')), ...collectionErrors, '404': err('No such collection, or not the owner.'), ...adminFailed },
+  },
+};
+adminPaths[`${V1}/admin/collections/{id}/items/{ref}`] = {
+  delete: {
+    tags: ['Admin'], summary: 'Remove one item from a collection', operationId: 'adminRemoveCollectionItem', security: adminSession,
+    parameters: [collectionId, pathParam('ref', '"person:31", "movie:603" or "tv:1100".', { type: 'string', example: 'person:31' })],
+    responses: { '200': ok(ref('AdminCollectionDetail')), '400': err('Not a valid ref.'), ...readOnly, '404': err('No such collection or item, or not the owner.'), ...adminFailed },
+  },
+};
+
 const counts = (description?: string) => map(num(), description);
 const followed = obj({ kind: ref('FavoriteKind'), id: tmdbId(), name: str(), path: nullable(str()), followers: int() });
 const jobProps: Record<string, Schema> = {
@@ -886,7 +1016,33 @@ const jobProps: Record<string, Schema> = {
 const usd = (d?: string) => num(d);
 const reportStatus = oneOf(['ok', 'warn', 'over']);
 const CHANNEL = oneOf(['search', 'ai', 'social', 'community', 'share', 'campaign', 'referral', 'direct', 'unknown'], 'Group of sources.');
+const adminCollectionProps: Record<string, Schema> = {
+  ...collectionSummaryProps,
+  id: int('Stable id for the admin endpoints.'),
+  published: bool('False while a draft.'),
+  public: bool('Anyone can see it: live, ended, or archived after being published.'),
+  featureRank: int(),
+  archivedAt: nullable(dateTime()),
+  createdAt: dateTime(),
+  publishedAt: nullable(dateTime('First published.')),
+  createdBy: oneOf(['token', 'session']),
+  nextChange: nullable(obj({ change: oneOf(['goes-live', 'ends']), at: dateTime() })),
+  views: obj({ last7d: int(), last30d: int() }, { description: 'Page and API views (people, not bots).' }),
+  problems: arr(str(), 'Things worth fixing, e.g. an empty collection.'),
+};
+
 const adminSchemas: Record<string, Schema> = {
+  AdminCollection: obj(adminCollectionProps),
+  AdminCollectionDetail: obj({
+    ...adminCollectionProps,
+    items: arr(obj({ kind: oneOf(['person', 'movie', 'tv']), id: tmdbId(), name: str(), note: nullable(str()), position: int(), image: nullable(url()), path: str(), year: nullable(int()) })),
+  }),
+  CollectionsOverview: obj({
+    summary: obj({ draft: int(), scheduled: int(), live: int(), ended: int(), archived: int(), total: int(), featuredLive: int('Live and featured: on the home page now.'), public: int() }),
+    upcoming: arr(obj({ id: int(), slug: str(), name: str(), change: oneOf(['goes-live', 'ends']), at: dateTime() }), 'Scheduled starts and ends, soonest first.'),
+    limits: obj({ maxItems: int(), lookupsPerChange: int('New items looked up on TMDB per change.'), homeMax: int('Featured collections shown on the home page.'), cacheSeconds: int('How long public pages and answers are cached, so how late a scheduled change can show.') }),
+    collections: arr(ref('AdminCollection'), 'Live first, then scheduled, drafts, ended, archived.'),
+  }),
   SiteReport: obj(
     {
       spec: { type: 'string', const: 'site-report' },
@@ -1112,6 +1268,7 @@ const tags = [
   { name: 'Auth', description: 'Better Auth endpoints the app needs: sign up, sign in, sessions, email confirmation, password reset.' },
   { name: 'Account', description: 'Signed in: you and what you follow ("follow" is a favorite).' },
   { name: 'Pick lists', description: 'Named lineups of up to 20 people, shareable and followable.' },
+  { name: 'Collections', description: 'Hand-picked special collections of people, movies and shows (made by the site owner), with live, scheduled and archived ones.' },
   { name: 'Profiles', description: 'Opt-in public profiles.' },
   { name: 'Alerts', description: 'Death alert emails.' },
 ];
