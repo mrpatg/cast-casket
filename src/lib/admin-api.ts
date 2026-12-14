@@ -1,6 +1,6 @@
 /**
  * Owner endpoints that the /admin pages also call from the browser
- * (/api/v1/admin/jobs). They take the ADMIN_TOKEN bearer, the read-only
+ * (/api/v1/admin/jobs, /api/v1/admin/collections). They take the ADMIN_TOKEN bearer, the read-only
  * ADMIN_READ_TOKEN (GET only; 403 on changes) or a signed-in owner
  * (ADMIN_EMAILS, confirmed address); everyone else gets 404. Changes
  * must send JSON, which a cross-site form can't (CSRF guard, as withUser).
@@ -9,6 +9,7 @@ import { apiError, privateJson } from './api';
 import { isAdmin } from './admin';
 import { tokenRole } from './admin-token';
 import { JobInputError } from './jobs';
+import { UpstreamError } from './tmdb';
 
 export async function withAdmin(
   request: Request,
@@ -34,6 +35,7 @@ export async function withAdmin(
     return out instanceof Response ? out : privateJson(out);
   } catch (err) {
     if (err instanceof JobInputError) return apiError(err.message, 400);
+    if (err instanceof UpstreamError) return apiError(err.message, err.status);
     console.error('admin action failed', err);
     return apiError('Something went wrong. Please try again.', 500);
   }

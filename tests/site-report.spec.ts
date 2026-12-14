@@ -84,3 +84,12 @@ test('site report: valid against the open spec (docs/site-report.openapi.json)',
   check(spec, { $ref: '#/components/schemas/SiteReport' }, example, 'example', exampleErrors);
   expect(exampleErrors).toEqual([]);
 });
+
+test('site report: special collection metrics', async ({ request }) => {
+  const report = await (await request.get('/api/v1/admin/report', { headers: READ })).json();
+  const ids = report.metrics.map((m: { id: string }) => m.id);
+  for (const id of ['collections.live', 'collections.featured', 'collections.scheduled', 'collections.drafts', 'collections.public']) expect(ids).toContain(id);
+  // tests/collections.spec.ts leaves live collections behind.
+  expect(report.metrics.find((m: { id: string }) => m.id === 'collections.live').value).toBeGreaterThan(0);
+  expect(report.links.some((l: { url: string }) => l.url.endsWith('/admin/collections'))).toBe(true);
+});

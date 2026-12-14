@@ -82,12 +82,50 @@ function newId(): string {
   return Array.from(bytes, (b) => chars[b % chars.length]).join('');
 }
 
-function headlineFor(s: CastStats): string {
+export function headlineFor(s: CastStats): string {
   if (!s.total) return 'No picks yet';
   if (s.percentDead === null) return `${s.total} picks, no records yet`;
   if (s.dead === 0) return s.alive === 1 ? 'Still alive' : `All ${s.alive} still alive`;
   if (s.alive === 0) return s.dead === 1 ? 'Gone' : `All ${s.dead} gone`;
   return `${s.alive} of ${s.alive + s.dead} still alive`;
+}
+
+/** Status, ages, photos and links for picked people (pick lists and collections), same rules as cast lists. */
+export async function peopleWithStatus(
+  items: { personId: number; name: string; profilePath: string | null; note: string | null; position: number }[],
+  warnings: string[],
+): Promise<PickPerson[]> {
+  const records = items.length ? await personRecords(items.map((i) => i.personId), warnings) : new Map();
+  return items.map((i) => {
+    const r = records.get(i.personId);
+    const life = lifeOf(r);
+    const photo = i.profilePath
+      ? { small: image(i.profilePath, 'w185')!, large: image(i.profilePath, 'h632')!, source: 'tmdb' as const }
+      : r?.commonsImage
+        ? { small: r.commonsImage, large: r.commonsImage.replace(/\?width=\d+$/, '?width=800'), source: 'wikimedia' as const }
+        : null;
+    return {
+      id: i.personId,
+      name: i.name,
+      note: i.note,
+      position: i.position,
+      status: life.status,
+      born: life.born,
+      died: life.died,
+      age: life.age,
+      ageApproximate: life.approximate,
+      bornPrecision: life.bornPrecision,
+      diedPrecision: life.diedPrecision,
+      photo,
+      links: {
+        tmdb: `https://www.themoviedb.org/person/${i.personId}`,
+        imdb: r?.imdb ? `https://www.imdb.com/name/${r.imdb}/` : null,
+        wikipedia: r?.wikipedia ?? wikipediaVia(r?.wikidata),
+        wikidata: r?.wikidata ? `https://www.wikidata.org/wiki/${r.wikidata}` : null,
+      },
+      path: personPath(i.personId, i.name),
+    };
+  });
 }
 
 export async function listsFor(userId: string): Promise<PickListSummary[]> {
@@ -121,37 +159,7 @@ export async function getPickList(id: string, viewerId: string | null): Promise<
       .get(),
   ]);
   const warnings: string[] = [];
-  const records = items.length ? await personRecords(items.map((i) => i.personId), warnings) : new Map();
-  const people: PickPerson[] = items.map((i) => {
-    const r = records.get(i.personId);
-    const life = lifeOf(r);
-    const photo = i.profilePath
-      ? { small: image(i.profilePath, 'w185')!, large: image(i.profilePath, 'h632')!, source: 'tmdb' as const }
-      : r?.commonsImage
-        ? { small: r.commonsImage, large: r.commonsImage.replace(/\?width=\d+$/, '?width=800'), source: 'wikimedia' as const }
-        : null;
-    return {
-      id: i.personId,
-      name: i.name,
-      note: i.note,
-      position: i.position,
-      status: life.status,
-      born: life.born,
-      died: life.died,
-      age: life.age,
-      ageApproximate: life.approximate,
-      bornPrecision: life.bornPrecision,
-      diedPrecision: life.diedPrecision,
-      photo,
-      links: {
-        tmdb: `https://www.themoviedb.org/person/${i.personId}`,
-        imdb: r?.imdb ? `https://www.imdb.com/name/${r.imdb}/` : null,
-        wikipedia: r?.wikipedia ?? wikipediaVia(r?.wikidata),
-        wikidata: r?.wikidata ? `https://www.wikidata.org/wiki/${r.wikidata}` : null,
-      },
-      path: personPath(i.personId, i.name),
-    };
-  });
+  const people = await peopleWithStatus(items, warnings);
   const stats = statsFor(people);
   return {
     id: row.list.id,

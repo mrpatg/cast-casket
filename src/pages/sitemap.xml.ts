@@ -1,8 +1,9 @@
 import type { APIRoute } from 'astro';
 import { site } from '../config/site';
 import { LISTS, sitemapTitles } from '../lib/lists';
+import { sitemapCollections } from '../lib/collections';
 
-/** Home, lists and every saved movie and show page, with when each was last checked. */
+/** Home, lists, public collections and every saved movie and show page, with when each was last checked or changed. */
 export const GET: APIRoute = async ({ url }) => {
   const origin = url.hostname.endsWith('.workers.dev') || url.hostname === 'localhost' ? url.origin : site.url;
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -13,12 +14,20 @@ export const GET: APIRoute = async ({ url }) => {
   } catch (err) {
     console.error('sitemap titles failed', err);
   }
+  let collections: { path: string; lastmod: string }[] = [];
+  try {
+    collections = await sitemapCollections();
+  } catch (err) {
+    console.error('sitemap collections failed', err);
+  }
   const body = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     entry('/'),
     entry('/lists'),
     ...Object.keys(LISTS).map((k) => entry(`/lists/${k}`)),
+    entry('/collections'),
+    ...collections.map((c) => entry(c.path, c.lastmod)),
     entry('/about'),
     entry('/status'),
     entry('/privacy'),
