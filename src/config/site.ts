@@ -107,6 +107,20 @@ export const site = {
     /** While some followed titles haven't been counted yet. */
     partialTtl: 60 * 5,
   },
+  /**
+   * Special collections (src/lib/collections.ts, /collections): at most
+   * `maxItems` people, movies and shows each; one change looks up at most
+   * `lookupsPerChange` new items on TMDB (Workers limit subrequests). The
+   * home page shows up to `homeMax` featured live collections. Public pages
+   * and API answers are cached `cacheSeconds`, so a scheduled start or end
+   * shows within that long.
+   */
+  collections: {
+    maxItems: 60,
+    lookupsPerChange: 25,
+    homeMax: 3,
+    cacheSeconds: 300,
+  },
   /** Who made it: shown in the footer and on /about. */
   creator: {
     name: 'Patrick Godbey',

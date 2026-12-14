@@ -1,0 +1,130 @@
+---
+/**
+ * /collections/{slug} — one special collection: a summary (how many are
+ * still alive), its people with status, and its movies and shows with their
+ * cast tallies. Drafts and scheduled ones are 404, except to the signed-in
+ * owner, who sees a preview with its state. Public views are counted for
+ * the admin API (interest_day, kind "collection").
+ */
+import Layout from '../../layouts/Layout.astro';
+import ErrorState from '../../components/ErrorState.astro';
+import PersonTile from '../../components/PersonTile.astro';
+import StatusBar from '../../components/StatusBar.astro';
+import TitleTile from '../../components/TitleTile.astro';
+import { getCollection, type Collection } from '../../lib/collections';
+import { recordView } from '../../lib/community';
+import { isAdmin } from '../../lib/admin';
+import { looksSignedIn } from '../../lib/auth';
+import { ldScript } from '../../lib/seo';
+import { formatDate } from '../../lib/format';
+import { site } from '../../config/site';
+import type { ListTitle } from '../../lib/lists';
+
+const slug = Astro.params.slug ?? '';
+let c: (Collection & { id: number }) | null = null;
+let failed = false;
+let preview = false;
+try {
+  c = await getCollection(slug);
+} catch (err) {
+  const status = (err as { status?: number }).status;
+  if (status === 404 && looksSignedIn(Astro.request) && (await isAdmin(Astro.request))) {
+    try {
+      c = await getCollection(slug, { preview: true });
+      preview = true;
+    } catch {
+      // Not there at all.
+    }
+  } else if (status !== 404) {
+    failed = true;
+    console.error('collection page failed', err);
+  }
+}
+if (!c) Astro.response.status = failed ? 500 : 404;
+if (!c || preview) Astro.response.headers.set('cache-control', 'private, no-store');
+if (c && !preview) recordView('collection', c.id, Astro.request);
+
+const toneText = c ? { alive: 'text-alive', dead: 'text-dead', mixed: 'text-ink', unknown: 'text-muted' }[c.stats.tone] : '';
+const past = c && (c.state === 'ended' || c.state === 'archived');
+const tile = (t: Collection['titles'][number]): ListTitle =>
+  t.tally ?? { kind: t.kind, id: t.id, title: t.name, path: t.path, year: t.year, endYear: null, poster: t.poster, genres: [], castTotal: 0, alive: 0, dead: 0, unknown: 0, percentDead: null, latestDeath: null, lastSurvivor: null, checkedAt: '' };
+const description = c ? [c.description, c.headline].filter(Boolean).join(' · ') : undefined;
+const ld = c && !preview
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      name: c.name,
+      ...(c.description ? { description: c.description } : {}),
+      url: c.url,
+      numberOfItems: c.counts.total,
+      itemListElement: [...c.people.map((p) => ({ name: p.name, path: p.path, position: p.position })), ...c.titles.map((t) => ({ name: t.name, path: t.path, position: t.position }))]
+        .sort((a, b) => a.position - b.position)
+        .map((x, i) => ({ '@type': 'ListItem', position: i + 1, name: x.name, url: `${site.url}${x.path}` })),
+    }
+  : null;
+const firstImage = c?.people.find((p) => p.photo)?.photo?.large ?? c?.titles.find((t) => t.poster)?.poster ?? null;
+---
+
+<Layout title={c ? c.name : 'Collection not found'} description={description} image={firstImage} noindex={!c || preview}>
+  {ld && <script type="application/ld+json" slot="head" set:html={ldScript(ld)} />}
+  {c ? (
+    <section class="pt-8" data-collection-page={c.slug} data-state={c.state}>
+      {preview && (
+        <p class="mb-4 rounded-2xl bg-primary-soft px-4 py-3 text-sm" data-preview>
+          <strong>Preview ({c.state}).</strong> Only you can see this.
+          {c.state === 'scheduled' && c.startsAt && ` Goes live ${formatDate(c.startsAt.slice(0, 10))}.`}
+          {' '}<a class="font-semibold text-primary hover:underline" href="/admin/collections">Manage collections</a>
+        </p>
+      )}
+      <p class="text-sm font-semibold uppercase tracking-widest text-primary">
+        <a href="/collections" class="hover:underline">{past ? 'From the archive' : 'Collection'}</a>
+      </p>
+      <h1 class="mt-1 font-display text-3xl">{c.name}</h1>
+      {c.description && <p class="mt-1 max-w-prose text-muted">{c.description}</p>}
+      {past && c.endsAt && <p class="mt-1 text-xs text-muted">Featured until {formatDate(c.endsAt.slice(0, 10))}. Everyone's status is as of today.</p>}
+
+      <div class="mt-5 rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line">
+        <div class="flex items-end justify-between gap-4">
+          <div>
+            <p class={`font-display text-2xl ${c.people.length ? toneText : ''}`} data-collection-headline>{c.headline}</p>
+            <p class="text-sm text-muted">
+              {c.people.length > 0 && `${c.stats.verdict} · `}
+              {[c.counts.people && `${c.counts.people} ${c.counts.people === 1 ? 'person' : 'people'}`, c.counts.movies && `${c.counts.movies} ${c.counts.movies === 1 ? 'movie' : 'movies'}`, c.counts.shows && `${c.counts.shows} ${c.counts.shows === 1 ? 'show' : 'shows'}`].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          {c.people.length > 0 && c.stats.percentDead !== null && <p class={`font-display text-4xl ${toneText}`}>{100 - c.stats.percentDead}%<span class="block text-right text-xs font-normal text-muted">alive</span></p>}
+        </div>
+        {c.people.length > 0 && <StatusBar stats={c.stats} class="mt-4" />}
+        <div class="mt-4 flex flex-wrap gap-2">
+          <button type="button" class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground" data-share data-url={c.url} data-text={`${c.name}: ${c.headline}`}>Share</button>
+          <span class="self-center text-xs text-muted">Checked {formatDate(new Date().toISOString().slice(0, 10))}</span>
+        </div>
+      </div>
+
+      {c.people.length > 0 && (
+        <>
+          {c.titles.length > 0 && <h2 class="mt-8 font-display text-xl">People</h2>}
+          <ol class="mt-4 grid gap-2 sm:grid-cols-2" data-collection-people>
+            {c.people.map((p) => <PersonTile id={p.id} name={p.name} path={p.path} photo={p.photo?.small ?? null} status={p.status} born={p.born} died={p.died} age={p.age} note={p.note} />)}
+          </ol>
+        </>
+      )}
+
+      {c.titles.length > 0 && (
+        <>
+          <h2 class="mt-8 font-display text-xl">Movies and shows</h2>
+          {c.titleStats.percentDead !== null && (
+            <p class="text-sm text-muted">Across their casts: {c.titleStats.alive} alive, {c.titleStats.dead} dead{c.titleStats.checked < c.titleStats.titles && ` (${c.titleStats.checked} of ${c.titleStats.titles} titles counted so far)`}.</p>
+          )}
+          <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-collection-titles>
+            {c.titles.map((t) => <TitleTile item={tile(t)} />)}
+          </ul>
+        </>
+      )}
+
+      {!c.counts.total && <p class="mt-6 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line">Nothing in this collection yet.</p>}
+    </section>
+  ) : (
+    <ErrorState title={failed ? 'Lookup failed' : 'No collection here'} message={failed ? 'Something went wrong. Please try again.' : "That link doesn't match any collection. It may have ended."} />
+  )}
+</Layout>

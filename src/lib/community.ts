@@ -48,8 +48,8 @@ function later(task: Promise<unknown>) {
   }
 }
 
-/** Counts a view, after the response. Skips bots and link previews. */
-export function recordView(kind: ThingKind, id: number, request: Request): void {
+/** Counts a view, after the response. Skips bots and link previews. Collections (src/lib/collections.ts) count by their row id. */
+export function recordView(kind: ThingKind | 'collection', id: number, request: Request): void {
   if (request.method !== 'GET' || BOT.test(request.headers.get('user-agent') ?? '')) return;
   later(
     env.DB.prepare('INSERT INTO interest_day (kind, tmdb_id, day, views) VALUES (?, ?, ?, 1) ON CONFLICT(kind, tmdb_id, day) DO UPDATE SET views = views + 1')

@@ -1,0 +1,48 @@
+---
+/**
+ * /collections — special collections: the live ones (featured first), then
+ * the archive (ended and archived, newest first, "Show more" pages through
+ * it with ?page=). Reads D1 only.
+ */
+import Layout from '../../layouts/Layout.astro';
+import CollectionCard from '../../components/CollectionCard.astro';
+import MoreLink from '../../components/MoreLink.astro';
+import { listCollections, type CollectionPage } from '../../lib/collections';
+
+const page = Math.max(1, Math.floor(Number(Astro.url.searchParams.get('page')) || 1));
+let live: CollectionPage | null = null;
+let archive: CollectionPage | null = null;
+try {
+  [live, archive] = await Promise.all([page === 1 ? listCollections({ view: 'live', limit: 48 }) : Promise.resolve(null), listCollections({ view: 'archive', page, limit: 24 })]);
+} catch (err) {
+  console.error('collections page failed', err);
+}
+const more = archive?.hasMore ? `/collections?page=${page + 1}` : null;
+---
+
+<Layout title="Collections" description="Hand-picked collections of movies, shows and people: who from the cast is still with us, and who has passed." noindex={page > 1}>
+  <section class="pt-8" data-collections-page>
+    <h1 class="font-display text-3xl">Collections</h1>
+    <p class="mt-1 max-w-prose text-muted">Hand-picked lineups of movies, shows and people, with who's still with us and who has passed.</p>
+
+    {page === 1 && (
+      <div class="mt-6" data-live-collections>
+        {live?.items.length ? (
+          <ul class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{live.items.map((c) => <CollectionCard item={c} />)}</ul>
+        ) : (
+          <p class="rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line" data-no-collections>No collections right now. Check back soon.</p>
+        )}
+      </div>
+    )}
+
+    {archive && archive.total > 0 && (
+      <div class="mt-12" data-browse>
+        <h2 class="font-display text-xl">From the archive</h2>
+        <div data-browse-results>
+          <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-items data-archive-collections>{archive.items.map((c) => <CollectionCard item={c} />)}</ul>
+          <MoreLink href={more} note={archive.total > archive.items.length ? `Showing ${Math.min(archive.total, page * archive.limit)} of ${archive.total}` : undefined} />
+        </div>
+      </div>
+    )}
+  </section>
+</Layout>

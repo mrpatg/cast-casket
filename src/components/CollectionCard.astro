@@ -1,0 +1,39 @@
+---
+/** A special collection on the home page and /collections: up to four images, name, description and what's in it. */
+import type { CollectionSummary } from '../lib/collections';
+import { clip, formatDate } from '../lib/format';
+import { site } from '../config/site';
+interface Props {
+  item: CollectionSummary;
+  /** Bigger card (the first featured one on the home page). */
+  large?: boolean;
+}
+const { item, large = false } = Astro.props;
+const parts = [
+  item.counts.people && `${item.counts.people} ${item.counts.people === 1 ? 'person' : 'people'}`,
+  item.counts.movies && `${item.counts.movies} ${item.counts.movies === 1 ? 'movie' : 'movies'}`,
+  item.counts.shows && `${item.counts.shows} ${item.counts.shows === 1 ? 'show' : 'shows'}`,
+].filter(Boolean);
+const past = item.state === 'ended' || item.state === 'archived';
+---
+
+<li class={large ? 'sm:col-span-2 lg:col-span-3' : ''}>
+  <a href={item.path} class="flex h-full flex-col gap-3 rounded-2xl bg-surface p-4 shadow-soft ring-1 ring-line hover:ring-primary" data-collection={item.slug} data-collection-state={item.state}>
+    <span class="flex gap-1.5" aria-hidden="true">
+      {item.images.length ? (
+        item.images.map((src) => <img src={src} alt="" loading="lazy" width="56" height="84" class={`${large ? 'h-28 w-[4.7rem]' : 'h-20 w-[3.35rem]'} rounded-lg bg-ink/10 object-cover`} />)
+      ) : (
+        <span class={`${large ? 'h-28' : 'h-20'} w-full rounded-lg bg-primary-soft`}></span>
+      )}
+    </span>
+    <span class="min-w-0">
+      <span class="flex flex-wrap items-center gap-2 text-xs font-semibold uppercase tracking-widest text-primary">
+        {item.featured && !past ? 'Featured' : past ? 'From the archive' : 'Collection'}
+        {past && item.endsAt && <span class="font-normal normal-case tracking-normal text-muted">ended {formatDate(item.endsAt.slice(0, 10))}</span>}
+      </span>
+      <span class={`mt-0.5 line-clamp-2 font-display leading-snug wrap-anywhere ${large ? 'text-2xl' : 'text-lg'}`} title={item.name} data-card-title>{clip(item.name, site.cardText.title.chars)}</span>
+      {item.description && <span class="mt-1 line-clamp-2 text-sm text-muted" title={item.description}>{clip(item.description, site.cardText.overview.chars)}</span>}
+      {parts.length > 0 && <span class="mt-1 block text-xs text-muted">{parts.join(' · ')}</span>}
+    </span>
+  </a>
+</li>

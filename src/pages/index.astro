@@ -3,16 +3,21 @@ import Layout from '../layouts/Layout.astro';
 import SearchBox from '../components/SearchBox.astro';
 import TitleTile from '../components/TitleTile.astro';
 import DeathRow from '../components/DeathRow.astro';
+import CollectionCard from '../components/CollectionCard.astro';
+import { featuredCollections, type CollectionSummary } from '../lib/collections';
 import { site } from '../config/site';
 import { LISTS, recentDeaths, recentLosses, type ListDeath, type ListTitle } from '../lib/lists';
 
 let losses: ListTitle[] = [];
 let deaths: ListDeath[] = [];
+// Featured special collections (src/lib/collections.ts) are pinned above the lists while live.
+const featuredPromise: Promise<CollectionSummary[]> = featuredCollections();
 try {
   [losses, deaths] = await Promise.all([recentLosses({ limit: 6 }).then((r) => r.items), recentDeaths({ limit: 6 }).then((r) => r.items)]);
 } catch (err) {
   console.error('home lists failed', err);
 }
+const featured = await featuredPromise;
 ---
 
 <Layout hideSearch>
@@ -35,6 +40,16 @@ try {
       <span class="flex items-center gap-2"><span class="h-3 w-3 rounded-full bg-ink/25"></span>Unknown</span>
     </div>
   </section>
+
+  {featured.length > 0 && (
+    <section class="mt-16" aria-labelledby="featured-heading" data-home-featured>
+      <div class="flex items-end justify-between gap-3">
+        <h2 id="featured-heading" class="font-display text-xl">{featured.length === 1 ? 'Featured collection' : 'Featured collections'}</h2>
+        <a class="text-sm font-semibold text-primary hover:underline" href="/collections">All collections</a>
+      </div>
+      <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{featured.map((c) => <CollectionCard item={c} large={featured.length === 1} />)}</ul>
+    </section>
+  )}
 
   {losses.length > 0 && (
     <section class="mt-16" aria-labelledby="losses-heading" data-home-losses>

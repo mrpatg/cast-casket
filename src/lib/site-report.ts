@@ -16,6 +16,7 @@ import { siteStatus, type SiteStatus } from './status';
 import { usageReport, type UsageReport } from './usage';
 import { userReport, type UserReport } from './user-metrics';
 import { listJobs, type JobAction, type JobView } from './jobs';
+import { collectionCounts } from './collections';
 
 export type CheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -137,7 +138,9 @@ async function jobsSection(): Promise<NonNullable<SiteReport['jobs']>> {
   };
 }
 
-function metricsOf(users: UserReport | null, usage: UsageReport | null, status: SiteStatus | null): SiteReport['metrics'] {
+type CollectionCounts = Awaited<ReturnType<typeof collectionCounts>>;
+
+function metricsOf(users: UserReport | null, usage: UsageReport | null, status: SiteStatus | null, collections: CollectionCounts | null): SiteReport['metrics'] {
   const m: SiteReport['metrics'] = [];
   const add = (id: string, label: string, value: number | null | undefined, group: string, window: SiteReport['metrics'][number]['window'] = 'total', unit = 'count') =>
     m.push({ id, label, value: value ?? null, unit, window, group });
@@ -149,6 +152,11 @@ function metricsOf(users: UserReport | null, usage: UsageReport | null, status: 
   add('users.alerts', 'Death alert sign-ups', users?.alerts.optedIn, 'Users');
   add('content.titles', 'Saved titles', status?.counts?.titles, 'Content');
   add('content.deaths', 'Deaths on record', status?.counts?.deaths, 'Content');
+  add('collections.live', 'Live collections', collections?.live, 'Collections');
+  add('collections.featured', 'Collections on the home page', collections?.featuredLive, 'Collections');
+  add('collections.scheduled', 'Scheduled collections', collections?.scheduled, 'Collections');
+  add('collections.drafts', 'Draft collections', collections?.draft, 'Collections');
+  add('collections.public', 'Public collections (live and archive)', collections?.public, 'Collections');
   const views = usage?.traffic.site?.pageViews;
   add('traffic.page-views.month', 'Page views this month', views ? Object.values(views).reduce((a, b) => a + b, 0) : null, 'Traffic', 'month');
   add('traffic.visitors.month', 'Visitors this month (daily uniques, summed)', usage?.traffic.edge?.uniqueVisitors, 'Traffic', 'month');
@@ -180,11 +188,12 @@ async function settle<T>(what: string, load: () => Promise<T>, warnings: string[
 
 export async function siteReport(): Promise<SiteReport> {
   const warnings: string[] = [];
-  const [status, usage, users, jobs] = await Promise.all([
+  const [status, usage, users, jobs, collections] = await Promise.all([
     settle('status', siteStatus, warnings),
     settle('usage and costs', () => usageReport(), warnings),
     settle('user metrics', userReport, warnings),
     settle('background jobs', jobsSection, warnings),
+    settle('collections', collectionCounts, warnings),
   ]);
   const account = await accountKey((env as unknown as { CF_ACCOUNT_ID?: string }).CF_ACCOUNT_ID);
   const onAccount = (provider: string) => (provider === 'cloudflare' && account ? { account } : {});
@@ -221,13 +230,14 @@ export async function siteReport(): Promise<SiteReport> {
       : null,
     limits: (usage?.limits ?? []).map(({ key, ...rest }) => ({ id: key, ...rest })),
     limitStatus: usage?.limitStatus ?? 'ok',
-    metrics: metricsOf(users, usage, status),
+    metrics: metricsOf(users, usage, status, collections),
     series: seriesOf(users, usage),
     jobs,
     links: [
       { rel: 'home', label: site.name, url: site.url },
       { rel: 'status', label: 'Status page', url: `${site.url}/status` },
       { rel: 'admin', label: 'Background jobs', url: `${site.url}/admin/jobs` },
+      { rel: 'admin', label: 'Special collections', url: `${site.url}/admin/collections` },
       { rel: 'docs', label: 'API docs', url: `${site.url}/api` },
       { rel: 'repository', label: 'GitHub', url: REPOSITORY },
     ],
