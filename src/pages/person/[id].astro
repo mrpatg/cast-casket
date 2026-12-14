@@ -14,6 +14,9 @@ import { site } from '../../config/site';
 import InterestChart from '../../components/InterestChart.astro';
 import { accentStyle } from '../../lib/accent';
 import { recordView } from '../../lib/community';
+import FollowPrompt from '../../components/FollowPrompt.astro';
+import ReportMistake from '../../components/ReportMistake.astro';
+import { authConfigured, looksSignedIn } from '../../lib/auth';
 
 const id = parseId(Astro.params.id);
 const result: Loaded<PersonPage> = id ? await load(() => personPage(id)) : { ok: false, status: 404, title: 'Nothing here', message: "That isn't a person we know." };
@@ -21,6 +24,8 @@ if (result.ok && decodeURI(Astro.url.pathname) !== result.data.path) return Astr
 if (!result.ok) Astro.response.status = result.status;
 const p = result.ok ? result.data : null;
 if (p) recordView('person', p.id, Astro.request);
+// Signed-out visitors on a living person's page get the follow prompt (death alerts are the reason to sign up).
+const showFollowPrompt = Boolean(p && p.status === 'alive' && authConfigured() && !looksSignedIn(Astro.request));
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 const markers = p
   ? [
@@ -108,7 +113,7 @@ const ld = p && {
               <div><dt class="sr-only">Views</dt><dd><strong>{p.community.views30d.toLocaleString('en-US')}</strong> views in 30 days</dd></div>
             </dl>
             <p class="mt-4 flex flex-wrap gap-2">
-              <FavButton kind="person" id={p.id} name={p.name} label count={p.community.followers} />
+              <FavButton kind="person" id={p.id} name={p.name} label count={p.community.followers} main />
               <PickButton personId={p.id} name={p.name} label />
               <button type="button" data-share class="rounded-lg bg-primary px-2.5 py-1 text-sm font-semibold text-primary-foreground hover:opacity-90">Share</button>
               {[
@@ -120,6 +125,8 @@ const ld = p && {
                 .map((l) => <a href={l.href} target="_blank" rel="noopener" class="rounded-lg bg-surface px-2.5 py-1 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft">{l.label}</a>)}
             </p>
             {p.biography && <p class="mt-4 line-clamp-3 max-w-prose text-sm leading-relaxed text-muted wrap-anywhere">{p.biography}</p>}
+            {showFollowPrompt && <FollowPrompt name={p.name} path={p.path} />}
+            <ReportMistake kind="person" id={p.id} name={p.name} />
           </div>
         </div>
       </section>

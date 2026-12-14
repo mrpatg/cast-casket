@@ -11,6 +11,7 @@ import { bearer } from 'better-auth/plugins';
 import { drizzleAdapter } from '@better-auth/drizzle-adapter';
 import { site } from '../config/site';
 import { getDb, schema } from '../db';
+import { recordSignupSource } from './attribution';
 import { RESET_LINK_HOURS, resetEmail, sendEmail, verifyEmail } from './email';
 
 /** Hosts Better Auth accepts: local dev, workers.dev previews and the custom domains in SITE_HOSTS. */
@@ -72,6 +73,16 @@ function createAuth(secret: string) {
     session: {
       expiresIn: 60 * 60 * 24 * 60, // 60 days
       updateAge: 60 * 60 * 24,
+    },
+    // Where the account came from (the visitor's source cookie), for the owner's growth report.
+    databaseHooks: {
+      user: {
+        create: {
+          after: async (user, ctx) => {
+            await recordSignupSource(user.id, ctx?.headers ?? ctx?.request?.headers);
+          },
+        },
+      },
     },
     plugins: [bearer()],
   });

@@ -353,3 +353,19 @@ test('Google sign-in: button on sign-in and sign-up, redirect to Google with our
   await page.goto('/signin?error=access_denied');
   await expect(page.getByRole('alert')).toContainText('Google sign-in didn’t work');
 });
+
+test('"+ Pick" clicked before your lists have loaded waits for them', async ({ page, request }) => {
+  const res = await request.post('/api/auth/sign-up/email', { data: { name: 'Quick', email: `quick-${unique()}@example.com`, password: 'correct-horse-9' }, headers: { origin: 'http://localhost:8788' } });
+  expect(res.ok()).toBe(true);
+  await request.post('/api/v1/me/picks', { headers: { authorization: `Bearer ${res.headers()['set-auth-token']}` }, data: { name: 'Quick list' } });
+  const [name, ...value] = (res.headers()['set-cookie'] ?? '').split(';')[0].split('=');
+  await page.context().addCookies([{ name, value: value.join('='), url: 'http://localhost:8788' }]);
+  // A slow /api/v1/me: the click lands first.
+  await page.route('**/api/v1/me', async (route) => {
+    await new Promise((r) => setTimeout(r, 1500));
+    await route.continue();
+  });
+  await page.goto('/search?q=ada');
+  await page.locator('[data-person-result="1"] [data-pick-person]').click();
+  await expect(page.locator('#pick-dialog').getByRole('button', { name: /Quick list/ })).toBeVisible({ timeout: 5000 });
+});

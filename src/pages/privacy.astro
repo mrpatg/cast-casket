@@ -4,7 +4,7 @@ import { site } from '../config/site';
 
 /** Privacy policy. Keep it in step with what accounts, email and cookies actually do. */
 const contact = 'hello@castcasket.com';
-const updated = 'December 9, 2026';
+const updated = 'December 14, 2026';
 ---
 
 <Layout title="Privacy policy" description={`What ${site.name} collects, why, and how to have it deleted.`}>
@@ -21,6 +21,7 @@ const updated = 'December 9, 2026';
       <li>Your name, email address and, if you sign up with a password, a hashed copy of it (never the password itself).</li>
       <li>The movies, shows and people you follow, your picks, the pick lists you follow, and whether you want death alert emails.</li>
       <li>Your profile settings: whether your profile is public, its link name and the optional line about you.</li>
+      <li>Where you came from when you signed up (the source in the cookie below, such as "google" or "share").</li>
       <li>Sign-in sessions, with the IP address and browser they came from, so you stay signed in and can be kept safe.</li>
     </ul>
 
@@ -41,9 +42,11 @@ const updated = 'December 9, 2026';
     <ul>
       <li>A session cookie keeps you signed in. It's only set when you sign in.</li>
       <li>A theme cookie remembers light or dark mode if you pick one.</li>
+      <li>A "where you came from" cookie, set on your first visit for 30 days, holds only the kind of site that sent you (for example "google", "reddit" or "share") and the kind of page you landed on. If you create an account, that is saved with it, so we can see which places bring people who sign up. It holds nothing about you, and visits are only counted per day.</li>
       <li>While you're signed in, your browser keeps your name and alive/dead tally for a few minutes (session storage, cleared when you close the tab) so the header doesn't ask for them on every page.</li>
     </ul>
-    <p>There are no advertising or tracking cookies. Page views are counted per title per day, not per person.</p>
+    <p>There are no advertising cookies and nothing follows you to other sites. Page views are counted per title per day, not per person.</p>
+    <p>If you use "Report a mistake", we keep only what you write and which page it's about: no account, email or IP address.</p>
 
     <h2>What other people can see</h2>
     <p>Picks you share show their name, the people in them, your name as the owner, and how many people follow them (never who).</p>

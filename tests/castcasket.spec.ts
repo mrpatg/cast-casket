@@ -307,10 +307,14 @@ test('looked-up titles fill the lists, home page and sitemap', async ({ page, re
   await expect(page.locator('[data-home-losses]')).toContainText('Harbor Lights');
   await expect(page.locator('[data-home-deaths]')).toContainText('Elsie Marchetti');
 
-  const sitemap = await (await request.get('/sitemap.xml')).text();
-  expect(sitemap).toContain('/movie/9001-midnight-ferry</loc><lastmod>');
-  expect(sitemap).toContain('/tv/9100-harbor-lights</loc>');
-  expect(sitemap).toContain('/lists/most-gone</loc>');
+  // /sitemap.xml is an index: pages, titles and people in their own files.
+  const index = await (await request.get('/sitemap.xml')).text();
+  expect(index).toContain('<sitemapindex');
+  expect(index).toContain('/sitemaps/titles-1.xml</loc>');
+  const titles = await (await request.get('/sitemaps/titles-1.xml')).text();
+  expect(titles).toContain('/movie/9001-midnight-ferry</loc><lastmod>');
+  expect(titles).toContain('/tv/9100-harbor-lights</loc>');
+  expect(await (await request.get('/sitemaps/pages.xml')).text()).toContain('/lists/most-gone</loc>');
   expect(await (await request.get('/robots.txt')).text()).toContain('Sitemap: https://castcasket.com/sitemap.xml');
 });
 

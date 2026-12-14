@@ -379,6 +379,88 @@ export const jobItem = sqliteTable(
 );
 
 /**
+ * Where visitors come from (src/lib/attribution.ts): one row per UTC day,
+ * source and landing page kind, counting arrivals (a first page view
+ * without the `cc_src` cookie, or one carrying ?ref= or ?utm_source=).
+ * Bots are left out. No per-visitor rows.
+ */
+export const visitDay = sqliteTable(
+  'visit_day',
+  {
+    /** YYYY-MM-DD (UTC). */
+    day: text('day').notNull(),
+    /** "google", "reddit", "share", "direct", a referring host, … */
+    source: text('source').notNull(),
+    /** Landing page kind: person, movie, tv, list, picks, profile, home, search, other. */
+    landing: text('landing').notNull(),
+    visits: integer('visits').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.source, t.landing] })],
+);
+
+/** Where each account came from: the visitor's first-touch source at sign-up. */
+export const signupSource = sqliteTable(
+  'signup_source',
+  {
+    userId: text('user_id')
+      .primaryKey()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    /** As in visit_day; "unknown" when the browser had no source cookie (e.g. the app). */
+    source: text('source').notNull(),
+    landing: text('landing').notNull(),
+    /** Unix ms. */
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('signup_source_created_idx').on(t.createdAt)],
+);
+
+/**
+ * "Report a mistake" (src/lib/reports.ts): a visitor says a status, date or
+ * photo is wrong. Repeats of the same open problem add to `count`. The
+ * owner reviews them through /api/v1/admin/reports.
+ */
+export const mistakeReport = sqliteTable(
+  'mistake_report',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** "person", "movie" or "tv". */
+    kind: text('kind').notNull(),
+    tmdbId: integer('tmdb_id').notNull(),
+    /** From our own cache when known; never from the client. */
+    name: text('name'),
+    /** status, dates, photo, links or other (REPORT_PROBLEMS). */
+    problem: text('problem').notNull(),
+    /** Latest note, up to 500 characters. */
+    note: text('note'),
+    count: integer('count').notNull().default(1),
+    /** open, fixed or dismissed. */
+    status: text('status').notNull().default('open'),
+    /** Unix ms. */
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [index('mistake_report_status_idx').on(t.status, t.updatedAt), index('mistake_report_thing_idx').on(t.kind, t.tmdbId, t.problem, t.status)],
+);
+
+/**
+ * People with a page worth listing in the sitemap: the credited cast of
+ * saved titles whose status is known (filled by saveTitle(), capped per
+ * title by site.sitemap.peoplePerTitle). Names come from TMDB via the title.
+ */
+export const personIndex = sqliteTable(
+  'person_index',
+  {
+    personId: integer('person_id').primaryKey(),
+    name: text('name').notNull(),
+    /** alive or dead. */
+    status: text('status').notNull(),
+    /** Unix seconds, when a saved title last listed them. */
+    checkedAt: integer('checked_at').notNull(),
+  },
+  (t) => [index('person_index_checked_idx').on(t.checkedAt)],
+);
+
+/**
  * Special collections (src/lib/collections.ts): owner-curated lineups of
  * people, movies and shows, e.g. "Holiday classics" or "Cheers: who's still
  * here". Made and changed through /api/v1/admin/collections (or

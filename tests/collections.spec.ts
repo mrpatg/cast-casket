@@ -100,7 +100,7 @@ test('a collection goes from draft to scheduled to live to ended to archived', a
   expect((await request.get(`/api/v1/collections/${slug}`)).status()).toBe(404);
   expect((await request.get(`/collections/${slug}`)).status()).toBe(404);
   expect((await publicList(request)).some((x) => x.slug === slug)).toBe(false);
-  expect(await (await request.get('/sitemap.xml')).text()).not.toContain(`/collections/${slug}`);
+  expect(await (await request.get('/sitemaps/pages.xml')).text()).not.toContain(`/collections/${slug}`);
 
   // Taken slug.
   expect((await create(request, { name: 'Again', slug })).status()).toBe(409);
@@ -127,8 +127,8 @@ test('a collection goes from draft to scheduled to live to ended to archived', a
   expect(pub.titleStats.checked).toBeGreaterThanOrEqual(1);
   await matches(request, '/api/v1/collections', 'get', await request.get('/api/v1/collections'));
   expect((await publicList(request)).find((x) => x.slug === slug)?.state).toBe('live');
-  expect(await (await request.get('/sitemap.xml')).text()).toContain(`/collections/${slug}</loc>`);
-  expect(await (await request.get('/sitemap.xml')).text()).toContain('/collections</loc>');
+  expect(await (await request.get('/sitemaps/pages.xml')).text()).toContain(`/collections/${slug}</loc>`);
+  expect(await (await request.get('/sitemaps/pages.xml')).text()).toContain('/collections</loc>');
 
   // Ended: off the live list and home page, in the archive, page still up.
   up = await (await patch(request, c.id, { startsAt: day(-10), endsAt: day(-1) })).json();

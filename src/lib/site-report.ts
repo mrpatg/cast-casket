@@ -16,6 +16,7 @@ import { siteStatus, type SiteStatus } from './status';
 import { usageReport, type UsageReport } from './usage';
 import { userReport, type UserReport } from './user-metrics';
 import { listJobs, type JobAction, type JobView } from './jobs';
+import { growthReport, type GrowthReport } from './growth';
 import { collectionCounts } from './collections';
 
 export type CheckStatus = 'ok' | 'warn' | 'fail';
@@ -37,7 +38,7 @@ export interface SiteReport {
   } | null;
   limits: (Omit<UsageReport['limits'][number], 'key'> & { id: string })[];
   limitStatus: 'ok' | 'warn' | 'over';
-  metrics: { id: string; label: string; value: number | null; unit: string; window: 'total' | 'day' | '7d' | '30d' | 'month'; group: string }[];
+  metrics: { id: string; label: string; value: number | null; unit: string; window: 'total' | 'day' | '7d' | '30d' | 'month'; group: string; previous?: number | null }[];
   series: { id: string; label: string; unit: string; points: { date: string; value: number | null }[] }[];
   jobs: {
     summary: { active: number; paused: number; failed: number; finished24h: number };
@@ -140,7 +141,7 @@ async function jobsSection(): Promise<NonNullable<SiteReport['jobs']>> {
 
 type CollectionCounts = Awaited<ReturnType<typeof collectionCounts>>;
 
-function metricsOf(users: UserReport | null, usage: UsageReport | null, status: SiteStatus | null, collections: CollectionCounts | null): SiteReport['metrics'] {
+function metricsOf(users: UserReport | null, usage: UsageReport | null, status: SiteStatus | null, collections: CollectionCounts | null, growth: GrowthReport | null): SiteReport['metrics'] {
   const m: SiteReport['metrics'] = [];
   const add = (id: string, label: string, value: number | null | undefined, group: string, window: SiteReport['metrics'][number]['window'] = 'total', unit = 'count') =>
     m.push({ id, label, value: value ?? null, unit, window, group });
@@ -163,16 +164,24 @@ function metricsOf(users: UserReport | null, usage: UsageReport | null, status: 
   add('traffic.requests.month', 'Worker requests this month', usage ? usage.traffic.daily.reduce((a, d) => a + d.requests, 0) : null, 'Traffic', 'month');
   add('traffic.errors.month', 'Worker errors this month', usage ? usage.traffic.daily.reduce((a, d) => a + d.errors, 0) : null, 'Traffic', 'month');
   add('storage.database', 'Database size', usage?.storage?.databaseBytes, 'Storage', 'total', 'bytes');
+  // Growth (lib/growth.ts): arrivals, conversion, activation, sharing, sitemap, mistake reports.
+  m.push({ id: 'growth.visits.7d', label: 'Arrivals, last 7 days', value: growth?.visits.last7d ?? null, unit: 'count', window: '7d', group: 'Growth', previous: growth?.visits.previous7d ?? null });
+  add('growth.signup-rate.30d', 'Arrivals who signed up, last 30 days', growth?.funnel.signupRate, 'Growth', '30d', 'percent');
+  add('growth.activation-rate.30d', `New accounts following ${growth?.activation.follows ?? 3}+ within a day`, growth?.activation.last30d.rate, 'Growth', '30d', 'percent');
+  add('growth.share-visits.30d', 'Arrivals from shared links, last 30 days', growth?.shares.visits30d, 'Growth', '30d');
+  add('growth.sitemap.urls', 'URLs in the sitemap', growth?.sitemap.urls.total, 'Growth');
+  add('growth.reports.open', 'Open mistake reports', growth?.reports.open, 'Growth');
   return m;
 }
 
-function seriesOf(users: UserReport | null, usage: UsageReport | null): SiteReport['series'] {
+function seriesOf(users: UserReport | null, usage: UsageReport | null, growth: GrowthReport | null): SiteReport['series'] {
   const out: SiteReport['series'] = [];
   if (usage) {
     out.push({ id: 'traffic.requests', label: 'Worker requests', unit: 'count', points: usage.traffic.daily.map((d) => ({ date: d.date, value: d.requests })) });
     if (usage.traffic.edge) out.push({ id: 'traffic.page-views', label: 'Page views (edge)', unit: 'count', points: usage.traffic.daily.map((d) => ({ date: d.date, value: d.pageViews ?? null })) });
   }
   if (users) out.push({ id: 'users.signups', label: 'New accounts', unit: 'count', points: users.signups.daily.map((d) => ({ date: d.date, value: d.signups })) });
+  if (growth) out.push({ id: 'growth.visits', label: 'Arrivals', unit: 'count', points: growth.visits.daily.map((d) => ({ date: d.date, value: d.visits })) });
   return out;
 }
 
@@ -188,17 +197,29 @@ async function settle<T>(what: string, load: () => Promise<T>, warnings: string[
 
 export async function siteReport(): Promise<SiteReport> {
   const warnings: string[] = [];
-  const [status, usage, users, jobs, collections] = await Promise.all([
+  const [status, usage, users, jobs, collections, growth] = await Promise.all([
     settle('status', siteStatus, warnings),
     settle('usage and costs', () => usageReport(), warnings),
     settle('user metrics', userReport, warnings),
     settle('background jobs', jobsSection, warnings),
     settle('collections', collectionCounts, warnings),
+    settle('growth', () => growthReport(), warnings),
   ]);
   const account = await accountKey((env as unknown as { CF_ACCOUNT_ID?: string }).CF_ACCOUNT_ID);
   const onAccount = (provider: string) => (provider === 'cloudflare' && account ? { account } : {});
 
   const checks = status ? statusChecks(status) : [{ id: 'status', label: 'Status', status: 'fail' as const, critical: false, detail: "Couldn't be read" }];
+  if (growth) {
+    const sm = growth.sitemap;
+    checks.push({
+      id: 'sitemap',
+      label: 'Sitemap',
+      status: sm.urls.titles + sm.urls.people > 0 ? 'ok' : 'warn',
+      critical: false,
+      detail: `${sm.urls.total.toLocaleString('en-US')} URLs in ${sm.files.length} files (${sm.urls.titles.toLocaleString('en-US')} titles, ${sm.urls.people.toLocaleString('en-US')} people)`,
+      ...(sm.lastUpdated ? { observedAt: `${sm.lastUpdated}T00:00:00.000Z` } : {}),
+    });
+  }
   if (jobs && jobs.summary.failed > 0) checks.push({ id: 'jobs', label: 'Background jobs', status: 'warn', critical: false, detail: `${jobs.summary.failed} failed` });
   const overall: SiteReport['status'] = checks.some((c) => c.critical && c.status === 'fail') ? 'down' : checks.every((c) => c.status === 'ok') ? 'ok' : 'degraded';
 
@@ -230,14 +251,15 @@ export async function siteReport(): Promise<SiteReport> {
       : null,
     limits: (usage?.limits ?? []).map(({ key, ...rest }) => ({ id: key, ...rest })),
     limitStatus: usage?.limitStatus ?? 'ok',
-    metrics: metricsOf(users, usage, status, collections),
-    series: seriesOf(users, usage),
+    metrics: metricsOf(users, usage, status, collections, growth),
+    series: seriesOf(users, usage, growth),
     jobs,
     links: [
       { rel: 'home', label: site.name, url: site.url },
       { rel: 'status', label: 'Status page', url: `${site.url}/status` },
       { rel: 'admin', label: 'Background jobs', url: `${site.url}/admin/jobs` },
       { rel: 'admin', label: 'Special collections', url: `${site.url}/admin/collections` },
+      { rel: 'sitemap', label: 'Sitemap', url: `${site.url}/sitemap.xml` },
       { rel: 'docs', label: 'API docs', url: `${site.url}/api` },
       { rel: 'repository', label: 'GitHub', url: REPOSITORY },
     ],
