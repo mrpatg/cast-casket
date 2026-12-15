@@ -48,6 +48,8 @@ test('site report: one call with checks, costs, limits, metrics, series, jobs an
   expect(['ok', 'degraded', 'down']).toContain(r.status);
   expect(r.checks.map((c: { id: string }) => c.id)).toEqual(expect.arrayContaining(['database', 'tmdb', 'scheduler']));
   expect(r.checks.find((c: { id: string }) => c.id === 'database')).toMatchObject({ status: 'ok', critical: true });
+  // Lists keep their own check: ok unless a list query failed in the last day (the error shows in detail).
+  expect(r.checks.find((c: { id: string }) => c.id === 'lists')).toMatchObject({ status: 'ok', critical: false });
 
   // Costs and limits come from the usage report, in the spec's names.
   const usage = await (await request.get('/api/v1/admin/usage', { headers: ADMIN })).json();

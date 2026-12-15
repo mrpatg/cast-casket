@@ -14,6 +14,7 @@ import { NO_FILTERS, type Filters } from './filters';
 import type { TitlePage } from './titles';
 import { slugify } from './http';
 import { site } from '../config/site';
+import { setMany } from './cache';
 
 const { title, death, deathCredit, personIndex } = schema;
 
@@ -240,39 +241,87 @@ function titleConditions(f: Filters): SQL[] {
   return c;
 }
 
+/** The last list query failure, for the owner (site report check "lists"); kept a week. */
+export const LIST_ERROR_KEY = 'diag:list-error';
+export interface ListError {
+  at: string;
+  list: string;
+  /** Which query failed: "batch" (all three at once), "items", "count" or "genres". */
+  step: string;
+  message: string;
+}
+
+const errorText = (err: unknown): string => {
+  const e = err as { message?: string; cause?: { message?: string } } | null;
+  const cause = e?.cause?.message ?? (e?.cause ? String(e.cause) : '');
+  return [e?.message ?? String(err), cause].filter(Boolean).join(' / ').slice(0, 500);
+};
+
+async function noteListError(list: string, step: string, err: unknown): Promise<void> {
+  const message = errorText(err);
+  console.error('list query failed', list, step, message);
+  await setMany([{ key: LIST_ERROR_KEY, value: { at: new Date().toISOString(), list, step, message } satisfies ListError, ttl: 7 * 86400 }]);
+}
+
+/**
+ * A list's three queries (the page of items, the total, the genre counts) in
+ * one D1 batch. If the batch fails, each runs on its own, so one bad query
+ * can't empty the list: only the items are required (the total falls back to
+ * what's shown, genres to none). Every failure is logged and kept for the
+ * owner's site report.
+ */
+async function listQueries<A, B, C>(
+  list: string,
+  batch: () => Promise<[A, B, C]>,
+  items: () => Promise<A>,
+  count: () => Promise<B>,
+  genres: () => Promise<C>,
+): Promise<[A, B | null, C | null]> {
+  try {
+    return await batch();
+  } catch (err) {
+    await noteListError(list, 'batch', err);
+  }
+  const [a, b, c] = await Promise.allSettled([items(), count(), genres()]);
+  const steps = [['items', a], ['count', b], ['genres', c]] as const;
+  for (const [step, r] of steps) if (r.status === 'rejected') await noteListError(list, step, r.reason);
+  if (a.status === 'rejected') throw a.reason;
+  return [a.value, b.status === 'fulfilled' ? b.value : null, c.status === 'fulfilled' ? c.value : null];
+}
+
 /** One page of saved titles plus the total count, in one round trip. */
-async function pagedTitles(base: SQL[], order: SQL[], q: ListQuery, defaultLimit: number): Promise<ListResult<ListTitle>> {
+async function pagedTitles(list: string, base: SQL[], order: SQL[], q: ListQuery, defaultLimit: number): Promise<ListResult<ListTitle>> {
   const db = getDb();
   const f = q.filters ?? NO_FILTERS;
   const where = and(...base, ...titleConditions(f));
-  const [rows, counted, genreCounts] = await db.batch([
-    db.select().from(title).where(where).orderBy(...order).limit(q.limit ?? defaultLimit).offset(q.offset ?? 0),
-    db.select({ n: sql<number>`count(*)` }).from(title).where(where),
-    // Genres among everything the other filters match, so a picker only offers genres that have results.
-    db.select(genreColumns(hasGenre)).from(title).where(and(...base, ...titleConditions({ ...f, genre: null }))),
-  ]);
-  return { items: rows.map(toListTitle), total: Number(counted[0]?.n ?? 0), genres: genreRow(genreCounts[0], f.genre) };
+  const itemsQ = () => db.select().from(title).where(where).orderBy(...order).limit(q.limit ?? defaultLimit).offset(q.offset ?? 0);
+  const countQ = () => db.select({ n: sql<number>`count(*)` }).from(title).where(where);
+  // Genres among everything the other filters match, so a picker only offers genres that have results.
+  const genresQ = () => db.select(genreColumns(hasGenre)).from(title).where(and(...base, ...titleConditions({ ...f, genre: null })));
+  const [rows, counted, genreCounts] = await listQueries(list, () => db.batch([itemsQ(), countQ(), genresQ()]), () => itemsQ().all(), () => countQ().all(), () => genresQ().all());
+  const shown = (q.offset ?? 0) + rows.length;
+  return { items: rows.map(toListTitle), total: counted ? Number(counted[0]?.n ?? 0) : shown, genres: genreRow(genreCounts?.[0], f.genre) };
 }
 
 /** Titles whose latest cast death is most recent. */
 export function recentLosses(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
-  return pagedTitles([isNotNull(title.latestDeathDate)], [desc(title.latestDeathDate), desc(title.castTotal), asc(title.key)], q, 30);
+  return pagedTitles('recent-losses', [isNotNull(title.latestDeathDate)], [desc(title.latestDeathDate), desc(title.castTotal), asc(title.key)], q, 30);
 }
 
 /** Highest share of the cast dead, among titles with at least 8 cast members whose status is known. */
 export function mostGone(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
-  return pagedTitles([isNotNull(title.percentDead), gte(sql`${title.alive} + ${title.dead}`, 8)], [desc(title.percentDead), desc(title.dead), asc(title.key)], q, 30);
+  return pagedTitles('most-gone', [isNotNull(title.percentDead), gte(sql`${title.alive} + ${title.dead}`, 8)], [desc(title.percentDead), desc(title.dead), asc(title.key)], q, 30);
 }
 
 /** Titles with exactly one cast member left alive, most of the cast gone first. */
 export function lastOneStanding(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
-  return pagedTitles([isNotNull(title.lastSurvivorId)], [desc(title.dead), asc(title.startYear), asc(title.key)], q, 30);
+  return pagedTitles('last-one-standing', [isNotNull(title.lastSurvivorId)], [desc(title.dead), asc(title.startYear), asc(title.key)], q, 30);
 }
 
 /** Titles at least 20 years old with nobody on record as dead (at least 5 known alive). */
 export function stillHere(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
   const cutoff = new Date().getUTCFullYear() - 20;
-  return pagedTitles([eq(title.dead, 0), gte(title.alive, 5), lte(title.startYear, cutoff)], [asc(title.startYear), desc(title.alive), asc(title.key)], q, 30);
+  return pagedTitles('still-here', [eq(title.dead, 0), gte(title.alive, 5), lte(title.startYear, cutoff)], [asc(title.startYear), desc(title.alive), asc(title.key)], q, 30);
 }
 
 /**
@@ -290,13 +339,12 @@ export async function recentDeaths(q: ListQuery = {}): Promise<ListResult<ListDe
   const titleConds = titleConditions({ ...NO_FILTERS, genre: f.genre, kind: f.kind });
   const where = and(gte(death.died, since), ...(titleConds.length ? [inTitle(titleConds)] : []));
   const kindConds = titleConditions({ ...NO_FILTERS, kind: f.kind });
-  const [people, counted, genreCounts] = await db.batch([
-    db.select().from(death).where(where).orderBy(desc(death.died), asc(death.name)).limit(q.limit ?? 40).offset(q.offset ?? 0),
-    db.select({ n: sql<number>`count(*)` }).from(death).where(where),
-    db.select(genreColumns((g) => inTitle([...kindConds, hasGenre(g)]))).from(death).where(gte(death.died, since)),
-  ]);
-  const total = Number(counted[0]?.n ?? 0);
-  const genres = genreRow(genreCounts[0], f.genre);
+  const peopleQ = () => db.select().from(death).where(where).orderBy(desc(death.died), asc(death.name)).limit(q.limit ?? 40).offset(q.offset ?? 0);
+  const countQ = () => db.select({ n: sql<number>`count(*)` }).from(death).where(where);
+  const genresQ = () => db.select(genreColumns((g) => inTitle([...kindConds, hasGenre(g)]))).from(death).where(gte(death.died, since));
+  const [people, counted, genreCounts] = await listQueries('recent-deaths', () => db.batch([peopleQ(), countQ(), genresQ()]), () => peopleQ().all(), () => countQ().all(), () => genresQ().all());
+  const total = counted ? Number(counted[0]?.n ?? 0) : (q.offset ?? 0) + people.length;
+  const genres = genreRow(genreCounts?.[0], f.genre);
   if (!people.length) return { items: [], total, genres };
   const credits = await db
     .select({
