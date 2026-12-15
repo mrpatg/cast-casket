@@ -4,6 +4,7 @@
  * TMDB or Wikidata, so a busy status page costs nothing upstream.
  */
 import { env } from 'cloudflare:workers';
+import { pendingMigrations } from './migrations';
 import { getOne, setMany } from './cache';
 import { emailEnabled } from './email';
 import { authConfigured } from './auth';
@@ -67,6 +68,12 @@ export async function siteStatus(): Promise<SiteStatus> {
     console.error('status: database check failed', err);
     services.push({ name: 'Database', ok: false, detail: "Can't be reached" });
   }
+  const pending = await pendingMigrations();
+  services.push({
+    name: 'Database migrations',
+    ok: pending !== null && pending.length === 0,
+    detail: pending === null ? "Can't be checked" : pending.length ? `${pending.length} not applied yet` : 'All applied',
+  });
   const tmdb = tmdbConfigured();
   services.push({ name: 'Movie and TV data (TMDB)', ok: tmdb, detail: tmdb ? 'Configured' : 'API key missing' });
   // Job details and step errors are for the owner (/api/v1/admin/jobs), not the public page.

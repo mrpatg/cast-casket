@@ -259,8 +259,11 @@ src/
   (applies D1 migrations, then deploys). `scripts/deploy-guard.mjs` refuses
   other branches, and local deploys from anything but a clean, up-to-date
   `master`.
-- `/health` returns `version` (the commit), D1 status and whether
-  `TMDB_API_KEY` is set.
+- `/health` returns `version` (the commit), D1 status, whether every bundled
+  migration is applied (`migrated`, `pending`; `lib/migrations.ts` reads
+  `d1_migrations`) and whether `TMDB_API_KEY` is set. The deploy command must be
+  `npm run deploy:ci`: a plain `wrangler deploy` skips migrations, and the site
+  then runs new code on an old schema (/health 503, "Database migrations" on /status).
 - Custom domains: `SITE_HOSTS` and `PRIMARY_HOST` in `wrangler.jsonc`.
 
 ## Ideas

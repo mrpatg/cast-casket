@@ -78,6 +78,7 @@ const statusChecks = (s: SiteStatus): SiteReport['checks'] => {
   const ids: Record<string, { id: string; critical: boolean }> = {
     Database: { id: 'database', critical: true },
     'Movie and TV data (TMDB)': { id: 'tmdb', critical: true },
+    'Database migrations': { id: 'migrations', critical: true },
     'Background refresh': { id: 'scheduler', critical: false },
     Accounts: { id: 'accounts', critical: false },
     Email: { id: 'email', critical: false },

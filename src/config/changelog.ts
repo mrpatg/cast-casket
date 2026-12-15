@@ -21,8 +21,8 @@ export const changelog: ChangelogEntry[] = [
     pr: 34,
     title: 'Lists are back',
     changes: [
-      'The lists (and the home page sections built from them) were showing nothing. A failing lookup can no longer empty a list.',
-      'Behind the scenes: if a list lookup fails, the owner now sees the error in the site report.',
+      'The lists, the home page sections and genre filters were empty since Dec 12: database updates had stopped reaching the live site. They apply again, and a failing lookup can no longer empty a list.',
+      'The status page now says when the database is missing an update, so this can\'t go unnoticed again.',
     ],
   },
   {
