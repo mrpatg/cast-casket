@@ -105,6 +105,7 @@ test('status page and API', async ({ page, request }) => {
   expect(s).toMatchObject({ status: 'ok', counts: { titles: expect.any(Number), deaths: expect.any(Number) } });
   expect(s.services.map((x: { name: string; ok: boolean }) => [x.name, x.ok])).toEqual([
     ['Database', true],
+    ['Database migrations', true],
     ['Movie and TV data (TMDB)', true],
     ['Background refresh', true],
     ['Accounts', true],

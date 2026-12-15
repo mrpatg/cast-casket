@@ -378,12 +378,13 @@ const schemas: Record<string, Schema> = {
   Health: obj({
     status: oneOf(['ok', 'error']),
     db: oneOf(['ok', 'unreachable']),
-    migrated: bool(),
+    migrated: bool('Every migration this build ships with is applied.'),
+    pending: arr(str(), 'Migration files not applied yet (only when migrated is false).'),
     tmdb: str('"configured" or "missing TMDB_API_KEY".'),
     version: str(),
     branch: str(),
     built: str(),
-  }),
+  }, { optional: ['pending'] }),
 
   /* Accounts */
   AuthUser: obj(

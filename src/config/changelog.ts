@@ -17,6 +17,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: '2026-12-15',
+    pr: 34,
+    title: 'Lists are back',
+    changes: [
+      'The lists, the home page sections and genre filters were empty since Dec 12: database updates had stopped reaching the live site. They apply again, and a failing lookup can no longer empty a list.',
+      'The status page now says when the database is missing an update, so this can\'t go unnoticed again.',
+    ],
+  },
+  {
     date: '2026-12-14',
     pr: 33,
     title: 'Easier to find, easier to fix',

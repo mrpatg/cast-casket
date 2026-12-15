@@ -18,6 +18,8 @@ import { userReport, type UserReport } from './user-metrics';
 import { listJobs, type JobAction, type JobView } from './jobs';
 import { growthReport, type GrowthReport } from './growth';
 import { collectionCounts } from './collections';
+import { getOne } from './cache';
+import { LIST_ERROR_KEY, type ListError } from './lists';
 
 export type CheckStatus = 'ok' | 'warn' | 'fail';
 
@@ -76,6 +78,7 @@ const statusChecks = (s: SiteStatus): SiteReport['checks'] => {
   const ids: Record<string, { id: string; critical: boolean }> = {
     Database: { id: 'database', critical: true },
     'Movie and TV data (TMDB)': { id: 'tmdb', critical: true },
+    'Database migrations': { id: 'migrations', critical: true },
     'Background refresh': { id: 'scheduler', critical: false },
     Accounts: { id: 'accounts', critical: false },
     Email: { id: 'email', critical: false },
@@ -220,6 +223,16 @@ export async function siteReport(): Promise<SiteReport> {
       ...(sm.lastUpdated ? { observedAt: `${sm.lastUpdated}T00:00:00.000Z` } : {}),
     });
   }
+  const listError = await getOne<ListError>(LIST_ERROR_KEY);
+  const listFailing = !!listError && Date.now() - Date.parse(listError.at) < 24 * 3600 * 1000;
+  checks.push({
+    id: 'lists',
+    label: 'Lists',
+    status: listFailing ? 'warn' : 'ok',
+    critical: false,
+    detail: listFailing ? `${listError.list} (${listError.step}): ${listError.message}` : 'No list query failures in the last day',
+    ...(listError ? { observedAt: listError.at } : {}),
+  });
   if (jobs && jobs.summary.failed > 0) checks.push({ id: 'jobs', label: 'Background jobs', status: 'warn', critical: false, detail: `${jobs.summary.failed} failed` });
   const overall: SiteReport['status'] = checks.some((c) => c.critical && c.status === 'fail') ? 'down' : checks.every((c) => c.status === 'ok') ? 'ok' : 'degraded';
 

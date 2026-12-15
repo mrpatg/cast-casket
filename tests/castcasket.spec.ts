@@ -3,6 +3,7 @@
  * (tests/fixtures/data.mjs): search, movie, show, season and episode pages,
  * the alive/dead verdicts, the cast filter, the JSON API and the cache.
  */
+import { execSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { clip, moreCredits, shortRole } from '../src/lib/format';
 
@@ -12,6 +13,23 @@ test('health reports the database and TMDB key', async ({ request }) => {
   const res = await request.get('/health');
   expect(res.status()).toBe(200);
   expect(await res.json()).toMatchObject({ status: 'ok', db: 'ok', migrated: true, tmdb: 'configured' });
+});
+
+test('a migration that was never applied shows on /health, /status and the site report', async ({ request }) => {
+  // Deploying with a plain `wrangler deploy` skips migrations; the site must say so, not quietly break.
+  const exec = (sql: string) => execSync(`npx wrangler d1 execute DB --local --persist-to .wrangler/test-state --command "${sql}"`, { stdio: 'ignore' });
+  exec("DELETE FROM d1_migrations WHERE name = '0008_title_genres.sql'");
+  try {
+    const res = await request.get('/health');
+    expect(res.status()).toBe(503);
+    expect(await res.json()).toMatchObject({ status: 'error', db: 'ok', migrated: false, pending: ['0008_title_genres.sql'] });
+    const s = await (await request.get('/api/v1/status')).json();
+    expect(s.status).toBe('degraded');
+    expect(s.services.find((x: { name: string }) => x.name === 'Database migrations')).toMatchObject({ ok: false, detail: '1 not applied yet' });
+  } finally {
+    exec("INSERT INTO d1_migrations (name) VALUES ('0008_title_genres.sql')");
+  }
+  expect((await request.get('/health')).status()).toBe(200);
 });
 
 test('search from the home page lists movies, shows and people', async ({ page }) => {

@@ -94,7 +94,7 @@ A minimal valid report:
 
 `GET /api/v1/admin/report` with `Authorization: Bearer <ADMIN_READ_TOKEN>`:
 
-- checks `database` and `tmdb` (critical), `scheduler` (the 10-minute cron), `accounts`, `email`, plus `jobs` when a job has failed
+- checks `database` and `tmdb` (critical), `scheduler` (the 10-minute cron), `accounts`, `email`, `lists` (warns with the error when a list query failed in the last day), plus `jobs` when a job has failed
 - costs, limits and per-day series from its usage report (Cloudflare GraphQL, own counters; cached 10 minutes)
 - metrics: accounts, new and active accounts (7 days), follows, pick lists, alert sign-ups, saved titles, deaths on record, special collections (live, on the home page, scheduled, drafts, public), page views, visitors, requests, errors, database size
 - jobs: the 20 most relevant, with `control` pointing at `PATCH /api/v1/admin/jobs/{id}` (needs `ADMIN_TOKEN`)
