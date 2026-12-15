@@ -17,6 +17,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: '2026-12-15',
+    pr: 34,
+    title: 'Lists are back',
+    changes: [
+      'The lists (and the home page sections built from them) were showing nothing. A failing lookup can no longer empty a list.',
+      'Behind the scenes: if a list lookup fails, the owner now sees the error in the site report.',
+    ],
+  },
+  {
     date: '2026-12-14',
     pr: 33,
     title: 'Easier to find, easier to fix',
