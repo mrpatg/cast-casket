@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-16',
+    pr: 37,
+    title: 'Android app check covers new features',
+    changes: [
+      'The automatic check that protects the Android app now also covers collections, filters and paging.',
+    ],
+  },
+  {
+    date: '2026-12-16',
     pr: 36,
     title: 'Safer updates for the Android app',
     changes: [
