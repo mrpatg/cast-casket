@@ -264,6 +264,10 @@ src/
   `d1_migrations`) and whether `TMDB_API_KEY` is set. The deploy command must be
   `npm run deploy:ci`: a plain `wrangler deploy` skips migrations, and the site
   then runs new code on an old schema (/health 503, "Database migrations" on /status).
+- `deploy:ci` doesn't build (Workers Builds runs `npm run build` first), and
+  wrangler deploys whatever is in `dist/`, so the guard refuses it outside
+  Workers Builds: run locally it put a stale Dec 10 build back live on Dec 15.
+  Locally use `npm run deploy` (builds first) or `npm run db:migrate:remote`.
 - Custom domains: `SITE_HOSTS` and `PRIMARY_HOST` in `wrangler.jsonc`.
 
 ## Ideas
