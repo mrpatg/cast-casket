@@ -1,0 +1,32 @@
+# Mobile app contract: fails a pull request whose API changes would break the
+# Android app. Writes this PR's OpenAPI spec (src/lib/openapi.ts) to a file
+# and checks it against what the app needs, as listed in
+# mrpatg/castcasket-mobile (contract/api-contract.json, docs/API_CONTRACT.md).
+name: Mobile app contract
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: mobile-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile-contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Write this PR's OpenAPI spec
+        run: node scripts/dump-openapi.mjs > openapi.json
+      - name: Check it against the mobile app
+        uses: mrpatg/castcasket-mobile/.github/actions/api-contract@main
+        with:
+          spec: openapi.json
