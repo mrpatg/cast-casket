@@ -11,7 +11,13 @@
       "probe": "/api/v1/search?q=godfather",
       "query": [
         "q",
-        "page"
+        "page",
+        "genre",
+        "kind",
+        "yearMin",
+        "yearMax",
+        "deadMin",
+        "deadMax"
       ],
       "response": {
         "query": "string?",
@@ -31,7 +37,28 @@
         "people[].name": "string",
         "people[].photo": "string?",
         "people[].knownFor": "array?",
-        "people[].path": "string"
+        "people[].path": "string",
+        "nextPage": "integer?",
+        "hasMore": "boolean?",
+        "hidden": "integer?",
+        "filters": "object?",
+        "filters.genre": "string?",
+        "filters.kind": "string?",
+        "filters.yearMin": "integer?",
+        "filters.yearMax": "integer?",
+        "filters.deadMin": "integer?",
+        "filters.deadMax": "integer?",
+        "genres": "array?",
+        "genres[].slug": "string",
+        "genres[].name": "string",
+        "genres[].count": "integer?",
+        "results[].genres": "array?",
+        "results[].tally": "object?",
+        "results[].tally.castTotal": "integer?",
+        "results[].tally.alive": "integer?",
+        "results[].tally.dead": "integer?",
+        "results[].tally.unknown": "integer?",
+        "results[].tally.percentDead": "integer?"
       },
       "enums": {
         "results[].kind": [
@@ -109,7 +136,14 @@
         "recentCredits[].year": "integer?",
         "recentCredits[].character": "string?",
         "recentCredits[].poster": "string?",
-        "recentCredits[].path": "string"
+        "recentCredits[].path": "string",
+        "creditCount": "integer?",
+        "genres": "array?",
+        "genres[].slug": "string",
+        "genres[].name": "string",
+        "genres[].count": "integer?",
+        "knownFor[].genres": "array?",
+        "recentCredits[].genres": "array?"
       },
       "enums": {
         "status": [
@@ -141,7 +175,14 @@
       "path": "/api/v1/lists/{name}",
       "probe": "/api/v1/lists/most-gone?limit=5",
       "query": [
-        "limit"
+        "page",
+        "limit",
+        "genre",
+        "kind",
+        "yearMin",
+        "yearMax",
+        "deadMin",
+        "deadMax"
       ],
       "pathParams": {
         "name": [
@@ -176,7 +217,24 @@
         "items[].lastSurvivor": "object?",
         "items[].lastSurvivor.id": "integer",
         "items[].lastSurvivor.name": "string",
-        "items[].lastSurvivor.died": "string?"
+        "items[].lastSurvivor.died": "string?",
+        "filters": "object?",
+        "filters.genre": "string?",
+        "filters.kind": "string?",
+        "filters.yearMin": "integer?",
+        "filters.yearMax": "integer?",
+        "filters.deadMin": "integer?",
+        "filters.deadMax": "integer?",
+        "genres": "array?",
+        "genres[].slug": "string",
+        "genres[].name": "string",
+        "genres[].count": "integer?",
+        "page": "integer?",
+        "limit": "integer?",
+        "total": "integer?",
+        "totalPages": "integer?",
+        "hasMore": "boolean?",
+        "items[].genres": "array?"
       },
       "enums": {
         "items[].kind": [
@@ -196,7 +254,14 @@
       "path": "/api/v1/lists/{name}",
       "probe": "/api/v1/lists/recent-deaths?limit=5",
       "query": [
-        "limit"
+        "page",
+        "limit",
+        "genre",
+        "kind",
+        "yearMin",
+        "yearMax",
+        "deadMin",
+        "deadMax"
       ],
       "response": {
         "name": "string?",
@@ -217,7 +282,244 @@
         "items[].latest.year": "integer?",
         "items[].credits": "object?",
         "items[].credits.movies": "integer?",
-        "items[].credits.shows": "integer?"
+        "items[].credits.shows": "integer?",
+        "filters": "object?",
+        "filters.genre": "string?",
+        "filters.kind": "string?",
+        "filters.yearMin": "integer?",
+        "filters.yearMax": "integer?",
+        "filters.deadMin": "integer?",
+        "filters.deadMax": "integer?",
+        "genres": "array?",
+        "genres[].slug": "string",
+        "genres[].name": "string",
+        "genres[].count": "integer?",
+        "page": "integer?",
+        "limit": "integer?",
+        "total": "integer?",
+        "totalPages": "integer?",
+        "hasMore": "boolean?",
+        "items[].path": "string?"
+      }
+    },
+    {
+      "id": "person-credits",
+      "feature": "filmography",
+      "method": "GET",
+      "path": "/api/v1/person/{id}/credits",
+      "probe": "/api/v1/person/3084/credits?limit=5",
+      "query": [
+        "genre",
+        "kind",
+        "yearMin",
+        "yearMax",
+        "sort",
+        "page",
+        "limit"
+      ],
+      "response": {
+        "id": "integer",
+        "name": "string?",
+        "sort": "string?",
+        "filters": "object?",
+        "filters.genre": "string?",
+        "filters.kind": "string?",
+        "filters.yearMin": "integer?",
+        "filters.yearMax": "integer?",
+        "filters.deadMin": "integer?",
+        "filters.deadMax": "integer?",
+        "genres": "array?",
+        "genres[].slug": "string",
+        "genres[].name": "string",
+        "genres[].count": "integer?",
+        "items": "array",
+        "items[].kind": "string",
+        "items[].id": "integer",
+        "items[].title": "string",
+        "items[].year": "integer?",
+        "items[].character": "string?",
+        "items[].poster": "string?",
+        "items[].path": "string",
+        "items[].genres": "array?",
+        "page": "integer?",
+        "limit": "integer?",
+        "total": "integer?",
+        "totalPages": "integer?",
+        "hasMore": "boolean?"
+      },
+      "enums": {
+        "items[].kind": [
+          "movie",
+          "tv",
+          "season",
+          "episode",
+          "person"
+        ],
+        "sort": [
+          "popular",
+          "newest",
+          "oldest"
+        ]
+      }
+    },
+    {
+      "id": "genres",
+      "feature": "filters",
+      "method": "GET",
+      "path": "/api/v1/genres",
+      "probe": "/api/v1/genres",
+      "response": {
+        "items": "array",
+        "items[].slug": "string",
+        "items[].name": "string"
+      }
+    },
+    {
+      "id": "collections",
+      "feature": "collections",
+      "method": "GET",
+      "path": "/api/v1/collections",
+      "probe": "/api/v1/collections",
+      "query": [
+        "view",
+        "page",
+        "limit"
+      ],
+      "response": {
+        "view": "string?",
+        "items": "array",
+        "items[].slug": "string",
+        "items[].name": "string",
+        "items[].description": "string?",
+        "items[].path": "string",
+        "items[].state": "string?",
+        "items[].featured": "boolean?",
+        "items[].startsAt": "string?",
+        "items[].endsAt": "string?",
+        "items[].counts": "object?",
+        "items[].counts.people": "integer?",
+        "items[].counts.movies": "integer?",
+        "items[].counts.shows": "integer?",
+        "items[].counts.total": "integer?",
+        "items[].images": "array?",
+        "page": "integer?",
+        "limit": "integer?",
+        "total": "integer?",
+        "totalPages": "integer?",
+        "hasMore": "boolean?"
+      },
+      "enums": {
+        "items[].state": [
+          "draft",
+          "scheduled",
+          "live",
+          "ended",
+          "archived"
+        ]
+      }
+    },
+    {
+      "id": "collection",
+      "feature": "collections",
+      "$comment": "No probe: the live site may have no public collection to fetch.",
+      "method": "GET",
+      "path": "/api/v1/collections/{slug}",
+      "response": {
+        "slug": "string",
+        "name": "string",
+        "description": "string?",
+        "path": "string",
+        "state": "string?",
+        "featured": "boolean?",
+        "startsAt": "string?",
+        "endsAt": "string?",
+        "counts": "object?",
+        "counts.people": "integer?",
+        "counts.movies": "integer?",
+        "counts.shows": "integer?",
+        "counts.total": "integer?",
+        "images": "array?",
+        "people": "array?",
+        "people[].id": "integer",
+        "people[].name": "string",
+        "people[].note": "string?",
+        "people[].status": "string?",
+        "people[].age": "integer?",
+        "people[].died": "string?",
+        "people[].photo": "object|string?",
+        "people[].photo.small": "string?",
+        "people[].photo.large": "string?",
+        "titles": "array?",
+        "titles[].kind": "string",
+        "titles[].id": "integer",
+        "titles[].name": "string",
+        "titles[].path": "string",
+        "titles[].year": "integer?",
+        "titles[].poster": "string?",
+        "titles[].note": "string?",
+        "titles[].position": "integer?",
+        "titles[].tally": "object?",
+        "titles[].tally.kind": "string",
+        "titles[].tally.id": "integer",
+        "titles[].tally.title": "string",
+        "titles[].tally.path": "string",
+        "titles[].tally.year": "integer?",
+        "titles[].tally.endYear": "integer?",
+        "titles[].tally.poster": "string?",
+        "titles[].tally.castTotal": "integer?",
+        "titles[].tally.alive": "integer?",
+        "titles[].tally.dead": "integer?",
+        "titles[].tally.unknown": "integer?",
+        "titles[].tally.percentDead": "integer?",
+        "titles[].tally.latestDeath": "object?",
+        "titles[].tally.latestDeath.id": "integer",
+        "titles[].tally.latestDeath.name": "string",
+        "titles[].tally.latestDeath.died": "string?",
+        "titles[].tally.lastSurvivor": "object?",
+        "titles[].tally.lastSurvivor.id": "integer",
+        "titles[].tally.lastSurvivor.name": "string",
+        "titles[].tally.lastSurvivor.died": "string?",
+        "titles[].tally.genres": "array?",
+        "stats": "object?",
+        "stats.total": "integer?",
+        "stats.alive": "integer?",
+        "stats.dead": "integer?",
+        "stats.unknown": "integer?",
+        "stats.percentDead": "integer?",
+        "stats.verdict": "string?",
+        "stats.tone": "string?",
+        "headline": "string?"
+      },
+      "enums": {
+        "state": [
+          "draft",
+          "scheduled",
+          "live",
+          "ended",
+          "archived"
+        ],
+        "people[].status": [
+          "alive",
+          "dead",
+          "unknown"
+        ]
+      }
+    },
+    {
+      "id": "report",
+      "feature": "report-mistake",
+      "$comment": "No probe: a real request would file a report.",
+      "method": "POST",
+      "path": "/api/v1/reports",
+      "body": [
+        "kind",
+        "id",
+        "problem",
+        "note"
+      ],
+      "response": {
+        "id": "integer?",
+        "count": "integer?"
       }
     },
     {
