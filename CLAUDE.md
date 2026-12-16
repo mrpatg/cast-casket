@@ -217,6 +217,11 @@ src/
   Add fields freely; renaming or removing one needs `/api/v2`. Update
   `src/lib/openapi.ts` and `docs/api.md` with any change: `tests/openapi.spec.ts`
   fails on an undocumented route or a response field the spec doesn't list.
+  The "Mobile app contract" check (`.github/workflows/mobile-contract.yml`)
+  writes the PR's spec with `scripts/dump-openapi.mjs` and fails when it
+  drops or retypes anything the app uses (`scripts/mobile-contract/`, a copy
+  of mrpatg/castcasket-mobile's contract and checker; don't edit it here).
+  If an app change goes with it, update the app and sync the copy first.
 - **API docs.** `/api` renders `/openapi.json` (no Swagger UI, no
   dependency). Owner endpoints live only in `/openapi-admin.json` and the
   page's Admin section, shown to `isAdmin()`; the endpoints themselves still

@@ -1,0 +1,409 @@
+{
+  "$comment": "What the CastCasket mobile app needs from the website API. Checked against the website's openapi.json by tool/api-contract/check.mjs. Field types: string, integer, number, boolean, object, array; join alternatives with | (\"string|integer\"). A trailing ? means the app copes if the field is missing (removing it is a warning, not a failure). Keep in sync with packages/castcasket_api: contract_sync_test.dart fails if the models read a field this file does not list, or the other way round. \"probe\" is a real request tool/api-contract/probe.mjs sends to check live responses.",
+  "contractVersion": 1,
+  "api": "castcasket-v1",
+  "operations": [
+    {
+      "id": "search",
+      "feature": "search",
+      "method": "GET",
+      "path": "/api/v1/search",
+      "probe": "/api/v1/search?q=godfather",
+      "query": [
+        "q",
+        "page"
+      ],
+      "response": {
+        "query": "string?",
+        "page": "integer?",
+        "totalPages": "integer?",
+        "totalResults": "integer?",
+        "results": "array",
+        "results[].kind": "string",
+        "results[].id": "integer",
+        "results[].title": "string",
+        "results[].year": "integer?",
+        "results[].overview": "string?",
+        "results[].poster": "string?",
+        "results[].path": "string",
+        "people": "array?",
+        "people[].id": "integer",
+        "people[].name": "string",
+        "people[].photo": "string?",
+        "people[].knownFor": "array?",
+        "people[].path": "string"
+      },
+      "enums": {
+        "results[].kind": [
+          "movie",
+          "tv",
+          "season",
+          "episode",
+          "person"
+        ]
+      }
+    },
+    {
+      "id": "movie",
+      "feature": "title",
+      "method": "GET",
+      "path": "/api/v1/movie/{id}",
+      "probe": "/api/v1/movie/238",
+      "query": [
+        "region"
+      ],
+      "response": {
+        "$use": "TitlePage"
+      }
+    },
+    {
+      "id": "tv",
+      "feature": "title",
+      "method": "GET",
+      "path": "/api/v1/tv/{id}",
+      "probe": "/api/v1/tv/1399",
+      "response": {
+        "$use": "TitlePage"
+      }
+    },
+    {
+      "id": "season",
+      "feature": "title",
+      "method": "GET",
+      "path": "/api/v1/tv/{id}/season/{season}",
+      "probe": "/api/v1/tv/1399/season/1",
+      "response": {
+        "$use": "TitlePage"
+      }
+    },
+    {
+      "id": "person",
+      "feature": "person",
+      "method": "GET",
+      "path": "/api/v1/person/{id}",
+      "probe": "/api/v1/person/3084",
+      "response": {
+        "id": "integer",
+        "name": "string",
+        "path": "string",
+        "status": "string",
+        "born": "string?",
+        "died": "string?",
+        "age": "integer?",
+        "photo": "object?",
+        "photo.small": "string?",
+        "photo.large": "string?",
+        "biography": "string?",
+        "knownFor": "array?",
+        "knownFor[].kind": "string",
+        "knownFor[].id": "integer",
+        "knownFor[].title": "string",
+        "knownFor[].year": "integer?",
+        "knownFor[].character": "string?",
+        "knownFor[].poster": "string?",
+        "knownFor[].path": "string",
+        "recentCredits": "array?",
+        "recentCredits[].kind": "string",
+        "recentCredits[].id": "integer",
+        "recentCredits[].title": "string",
+        "recentCredits[].year": "integer?",
+        "recentCredits[].character": "string?",
+        "recentCredits[].poster": "string?",
+        "recentCredits[].path": "string"
+      },
+      "enums": {
+        "status": [
+          "alive",
+          "dead",
+          "unknown"
+        ],
+        "knownFor[].kind": [
+          "movie",
+          "tv",
+          "season",
+          "episode",
+          "person"
+        ],
+        "recentCredits[].kind": [
+          "movie",
+          "tv",
+          "season",
+          "episode",
+          "person"
+        ]
+      }
+    },
+    {
+      "id": "list-titles",
+      "feature": "lists",
+      "$comment": "Lists of titles (items carry kind). Same endpoint as list-deaths; the app tells them apart by whether items have kind.",
+      "method": "GET",
+      "path": "/api/v1/lists/{name}",
+      "probe": "/api/v1/lists/most-gone?limit=5",
+      "query": [
+        "limit"
+      ],
+      "pathParams": {
+        "name": [
+          "recent-losses",
+          "recent-deaths",
+          "most-gone",
+          "last-one-standing",
+          "still-here"
+        ]
+      },
+      "response": {
+        "name": "string?",
+        "heading": "string?",
+        "description": "string?",
+        "items": "array",
+        "items[].kind": "string",
+        "items[].id": "integer",
+        "items[].title": "string",
+        "items[].path": "string",
+        "items[].year": "integer?",
+        "items[].endYear": "integer?",
+        "items[].poster": "string?",
+        "items[].castTotal": "integer?",
+        "items[].alive": "integer?",
+        "items[].dead": "integer?",
+        "items[].unknown": "integer?",
+        "items[].percentDead": "integer?",
+        "items[].latestDeath": "object?",
+        "items[].latestDeath.id": "integer",
+        "items[].latestDeath.name": "string",
+        "items[].latestDeath.died": "string?",
+        "items[].lastSurvivor": "object?",
+        "items[].lastSurvivor.id": "integer",
+        "items[].lastSurvivor.name": "string",
+        "items[].lastSurvivor.died": "string?"
+      },
+      "enums": {
+        "items[].kind": [
+          "movie",
+          "tv",
+          "season",
+          "episode",
+          "person"
+        ]
+      }
+    },
+    {
+      "id": "list-deaths",
+      "feature": "lists",
+      "$comment": "Lists of people who died (items have no kind).",
+      "method": "GET",
+      "path": "/api/v1/lists/{name}",
+      "probe": "/api/v1/lists/recent-deaths?limit=5",
+      "query": [
+        "limit"
+      ],
+      "response": {
+        "name": "string?",
+        "heading": "string?",
+        "description": "string?",
+        "items": "array",
+        "items[].id": "integer",
+        "items[].name": "string",
+        "items[].died": "string",
+        "items[].diedPrecision": "string?",
+        "items[].age": "integer?",
+        "items[].photo": "string?",
+        "items[].latest": "object?",
+        "items[].latest.title": "string",
+        "items[].latest.path": "string",
+        "items[].latest.character": "string?",
+        "items[].latest.kind": "string?",
+        "items[].latest.year": "integer?",
+        "items[].credits": "object?",
+        "items[].credits.movies": "integer?",
+        "items[].credits.shows": "integer?"
+      }
+    },
+    {
+      "id": "me-picks",
+      "feature": "picks",
+      "method": "GET",
+      "path": "/api/v1/me/picks",
+      "auth": true,
+      "response": {
+        "items": "array",
+        "items[].id": "string|integer",
+        "items[].name": "string",
+        "items[].count": "integer?",
+        "items[].updatedAt": "string?"
+      }
+    },
+    {
+      "id": "pick-list",
+      "feature": "picks",
+      "method": "GET",
+      "path": "/api/v1/picks/{id}",
+      "response": {
+        "id": "string|integer",
+        "name": "string",
+        "note": "string?",
+        "mine": "boolean?",
+        "shareUrl": "string?",
+        "headline": "string?",
+        "people": "array",
+        "people[].id": "integer",
+        "people[].name": "string",
+        "people[].note": "string?",
+        "people[].status": "string?",
+        "people[].age": "integer?",
+        "people[].died": "string?",
+        "people[].photo": "object|string?",
+        "people[].photo.small": "string?",
+        "people[].photo.large": "string?",
+        "stats": "object?",
+        "stats.total": "integer?",
+        "stats.alive": "integer?",
+        "stats.dead": "integer?",
+        "stats.unknown": "integer?",
+        "stats.percentDead": "integer?",
+        "stats.verdict": "string?",
+        "stats.tone": "string?"
+      },
+      "enums": {
+        "people[].status": [
+          "alive",
+          "dead",
+          "unknown"
+        ],
+        "stats.tone": [
+          "alive",
+          "dead",
+          "mixed",
+          "unknown"
+        ]
+      }
+    },
+    {
+      "id": "sign-in",
+      "feature": "auth",
+      "method": "POST",
+      "path": "/api/auth/sign-in/email",
+      "external": "Better Auth; usually not in the v1 OpenAPI spec",
+      "body": [
+        "email",
+        "password"
+      ],
+      "response": {
+        "$use": "AuthResult"
+      }
+    },
+    {
+      "id": "sign-up",
+      "feature": "auth",
+      "method": "POST",
+      "path": "/api/auth/sign-up/email",
+      "external": "Better Auth; usually not in the v1 OpenAPI spec",
+      "body": [
+        "name",
+        "email",
+        "password"
+      ],
+      "response": {
+        "$use": "AuthResult"
+      }
+    },
+    {
+      "id": "sign-out",
+      "feature": "auth",
+      "method": "POST",
+      "path": "/api/auth/sign-out",
+      "external": "Better Auth; usually not in the v1 OpenAPI spec",
+      "response": {}
+    },
+    {
+      "id": "get-session",
+      "feature": "auth",
+      "method": "GET",
+      "path": "/api/auth/get-session",
+      "external": "Better Auth; usually not in the v1 OpenAPI spec",
+      "response": {
+        "user": "object?",
+        "user.id": "string",
+        "user.name": "string?",
+        "user.email": "string",
+        "user.emailVerified": "boolean?",
+        "user.image": "string?"
+      }
+    }
+  ],
+  "shapes": {
+    "TitlePage": {
+      "response": {
+        "kind": "string",
+        "id": "integer",
+        "title": "string",
+        "subtitle": "string?",
+        "path": "string",
+        "overview": "string?",
+        "poster": "string?",
+        "backdrop": "string?",
+        "genres": "array?",
+        "released": "string?",
+        "summary": "string?",
+        "stats": "object",
+        "stats.total": "integer",
+        "stats.alive": "integer",
+        "stats.dead": "integer",
+        "stats.unknown": "integer",
+        "stats.percentDead": "integer?",
+        "stats.verdict": "string?",
+        "stats.tone": "string?",
+        "cast": "array",
+        "cast[].id": "integer",
+        "cast[].name": "string",
+        "cast[].character": "string?",
+        "cast[].episodeCount": "integer?",
+        "cast[].order": "integer?",
+        "cast[].guest": "boolean?",
+        "cast[].status": "string",
+        "cast[].born": "string?",
+        "cast[].died": "string?",
+        "cast[].age": "integer?",
+        "cast[].ageApproximate": "boolean?",
+        "cast[].photo": "object?",
+        "cast[].photo.small": "string?",
+        "cast[].photo.large": "string?",
+        "castTotal": "integer?",
+        "checkedAt": "string?"
+      },
+      "enums": {
+        "kind": [
+          "movie",
+          "tv",
+          "season",
+          "episode",
+          "person"
+        ],
+        "stats.tone": [
+          "alive",
+          "dead",
+          "mixed",
+          "unknown"
+        ],
+        "cast[].status": [
+          "alive",
+          "dead",
+          "unknown"
+        ]
+      }
+    },
+    "AuthResult": {
+      "response": {
+        "token": "string",
+        "user": "object",
+        "user.id": "string",
+        "user.name": "string?",
+        "user.email": "string",
+        "user.emailVerified": "boolean?",
+        "user.image": "string?"
+      },
+      "enums": {}
+    }
+  }
+}
