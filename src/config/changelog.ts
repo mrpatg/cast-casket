@@ -18,6 +18,14 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-16',
+    pr: 36,
+    title: 'Safer updates for the Android app',
+    changes: [
+      'Every change to the site is now checked against what the Android app needs, so an update can no longer break the app by accident.',
+    ],
+  },
+  {
+    date: '2026-12-16',
     pr: 35,
     title: 'Site back on the latest version',
     changes: [
