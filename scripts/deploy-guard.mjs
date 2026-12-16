@@ -11,6 +11,11 @@
  *   `npm run deploy:ci`), which replaces production with that branch.
  * - On your computer: `npm run deploy` from a copy that's behind GitHub
  *   (not pulled), on another branch, or with uncommitted changes.
+ * - On your computer: `npm run deploy:ci`. It doesn't build: it deploys
+ *   whatever is already in dist/ (wrangler follows dist/server/wrangler.json),
+ *   so an old local build goes live even on an up-to-date master. That is what
+ *   put the Dec 10 build back on the live site on Dec 15. deploy:ci is for
+ *   Workers Builds only; locally, `npm run deploy` builds first.
  *
  * Set ALLOW_ANY_DEPLOY=1 to skip these checks for a deliberate one-off.
  */
@@ -52,6 +57,15 @@ if (process.env.CI) {
 }
 
 // A deploy from someone's computer.
+if (process.env.npm_lifecycle_event === 'deploy:ci') {
+  stop([
+    '"npm run deploy:ci" is for Cloudflare Workers Builds only. It does not build,',
+    'so it would deploy whatever old build is sitting in dist/.',
+    'To deploy from this computer use "npm run deploy" (it builds first).',
+    'To apply database migrations only: npm run db:migrate:remote',
+  ]);
+}
+
 let branch;
 try {
   branch = git('rev-parse --abbrev-ref HEAD');
