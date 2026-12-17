@@ -244,6 +244,27 @@ test('/api page: renders every endpoint from the spec, links it, Admin only for 
   await expect(page).toHaveURL(/#schema-TitlePage$/);
   await expect(page.locator('#schema-TitlePage')).toContainText('lastSurvivor');
 
+  // Table of contents: every endpoint is listed, and a link opens the endpoint it points at.
+  const sidebar = page.locator('[data-api-toc="sidebar"]');
+  await expect(sidebar.locator('[data-toc-op]')).toHaveCount(opsOf(doc).length);
+  await expect(sidebar.locator('a[href="#schema-TitlePage"]')).toHaveCount(1);
+  const listOp = page.locator('[data-op="GET /api/v1/lists/{name}"]');
+  await expect(listOp).not.toHaveAttribute('open', '');
+  await sidebar.locator(`a[href="#${await listOp.getAttribute('id')}"]`).click();
+  await expect(listOp).toHaveAttribute('open', '');
+  await expect(sidebar.locator('[aria-current="true"]')).toHaveCount(1);
+
+  // Phones get a folding Contents box instead of the sidebar.
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect(sidebar).toBeHidden();
+  const inline = page.locator('[data-api-toc="inline"]');
+  await inline.locator('summary').first().click();
+  const searchOp = page.locator('[data-op="GET /api/v1/search"]');
+  await inline.locator(`a[href="#${await searchOp.getAttribute('id')}"]`).click();
+  await expect(searchOp).toHaveAttribute('open', '');
+  await expect(inline).not.toHaveAttribute('open', '');
+  await page.setViewportSize({ width: 1280, height: 800 });
+
   // Signed in but not the owner: no Admin section.
   await page.setExtraHTTPHeaders((await signUp(request, 'Peek')).auth);
   await page.goto('/api');
