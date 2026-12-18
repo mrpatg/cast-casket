@@ -29,6 +29,7 @@ const publicSchemas = new Set(Object.keys(doc.components.schemas));
 const adminOps = full ? [...operations(full, (p) => !publicPaths.has(p))] : [];
 const adminSchemas = full ? schemaList(full, (n) => !publicSchemas.has(n)) : [];
 const count = groups.reduce((n, [, ops]) => n + ops.length, 0);
+const fileBase = site.name.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 const slug = (tag: string) => `tag-${tag.toLowerCase().replace(/\s+/g, '-')}`;
 ---
 
@@ -39,12 +40,19 @@ const slug = (tag: string) => `tag-${tag.toLowerCase().replace(/\s+/g, '-')}`;
     <div class="api-prose mt-3 leading-relaxed text-muted" set:html={md(doc.info.description as string)} />
 
     <div class="mt-5 grid gap-3 sm:grid-cols-2">
-      <a class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line hover:ring-primary" href="/openapi.json" data-openapi-link>
+      <div class="flex flex-col rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line">
         <p class="font-semibold text-ink">OpenAPI 3.1 spec</p>
-        <p class="mt-1 font-mono text-sm text-primary">/openapi.json</p>
-        <p class="mt-1 text-sm text-muted">The machine-readable version of this page. Load it in any OpenAPI tool, or generate a client from it.</p>
-      </a>
-      <div class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line">
+        <a class="mt-1 font-mono text-sm text-primary hover:underline" href="/openapi.json" data-openapi-link>/openapi.json</a>
+        <p class="mt-1 text-sm text-muted">The machine-readable version of this page. Postman, Insomnia, Bruno and Hoppscotch import it, and it can generate a client. Handy for AI assistants too: give them this link.</p>
+        <a class="mt-3 self-start rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:opacity-90" href="/openapi.json" download={`${fileBase}.openapi.json`} data-download="openapi">Download spec</a>
+      </div>
+      <div class="flex flex-col rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line">
+        <p class="font-semibold text-ink">Postman collection</p>
+        <a class="mt-1 font-mono text-sm text-primary hover:underline" href="/postman.json">/postman.json</a>
+        <p class="mt-1 text-sm text-muted">Every endpoint, ready to send. In Postman, choose Import and drop the file in. Sign in first: the token is saved for the signed-in requests.</p>
+        <a class="mt-3 self-start rounded-full bg-primary px-4 py-1.5 text-sm font-semibold text-primary-foreground hover:opacity-90" href="/postman.json" download={`${fileBase}.postman_collection.json`} data-download="postman">Download collection</a>
+      </div>
+      <div class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line sm:col-span-2">
         <p class="font-semibold text-ink">Base URL</p>
         <p class="mt-1 font-mono text-sm text-ink">{site.url}</p>
         <p class="mt-1 text-sm text-muted">{count} endpoints. Paths below are relative to it.</p>
