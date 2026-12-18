@@ -22,6 +22,12 @@ export const changelog: ChangelogEntry[] = [
     title: 'Table of contents on the API page',
     changes: [
       'The API page now lists every endpoint in a sidebar (a folding Contents box on phones), so you can jump straight to one.',
+    date: '2026-12-18',
+    pr: 39,
+    title: 'API in Postman with one download',
+    changes: [
+      'The API page now has a ready-made Postman collection and the OpenAPI spec as downloads, so developers can try every endpoint in Postman, Insomnia or Bruno right away.',
+      'Both always match the live API.',
     ],
   },
   {
