@@ -12,9 +12,10 @@
  *    queued (seeder, TMDB changes, genre backfill), watched at /admin/jobs.
  *    The first run of each hour queues the genre backfill when a saved
  *    title is missing genres.
- * 4. once a day (the run at 00:00 UTC), delete expired cache rows (that
- *    reads the whole cache table, so it must not run more often), queue the
- *    daily TMDB changes job and drop item lists of long-finished jobs.
+ * 4. every run, delete the expired cache rows in one slice of the table
+ *    (site.cache.purgeWindow rows; the sweep goes round the whole table).
+ * 5. once a day (the run at 00:00 UTC), queue the daily TMDB changes job and
+ *    drop item lists of long-finished jobs.
  *
  * Each step is timed and caught on its own, so one failing never stops the
  * rest. The run is recorded for the status page and the jobs page
@@ -30,7 +31,7 @@ import { recordCronRun, type CronStep } from './lib/status';
 
 const CRON_EVERY_MINUTES = 10;
 
-/** True for the one run a day that cleans the cache: the first one after midnight UTC. */
+/** True for the one run a day that does the daily chores: the first one after midnight UTC. */
 function cleanupDue(scheduledTime: number): boolean {
   const t = new Date(scheduledTime);
   return t.getUTCHours() === 0 && t.getUTCMinutes() < CRON_EVERY_MINUTES;
@@ -61,8 +62,8 @@ async function cron(scheduledTime: number) {
   if (hourly) await step('queue-genres', queueGenreBackfill, null);
   const jobs = await step('jobs', () => runJobs(), [] as JobRunSummary[]);
   if (jobs.length) console.log(`jobs: ${jobs.map((j) => `#${j.id} ${j.type} ${j.phase} ${j.items}`).join(', ')}`);
-  const purged = daily ? await step('cache-purge', purgeExpired, 0) : undefined;
-  if (purged !== undefined) console.log(`cache: purged ${purged} expired rows`);
+  const purged = await step('cache-purge', () => purgeExpired(), 0);
+  if (purged) console.log(`cache: purged ${purged} expired rows`);
   if (daily) await step('prune-job-items', pruneJobItems, 0);
   await recordCronRun({
     at: new Date().toISOString(),
@@ -72,7 +73,7 @@ async function cron(scheduledTime: number) {
     alerts,
     jobs: jobs.map(({ id, type, phase, items, done, skipped, failed, status, error }) => ({ id, type, phase, items, done, skipped, failed, status, ...(error && { error }) })),
     steps,
-    ...(purged !== undefined && { purged }),
+    purged,
   });
 }
 

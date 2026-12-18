@@ -9,6 +9,8 @@
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { personPath } from './person';
+import { forgetEdge } from './cache';
+import { tmdbKey } from './tmdb';
 
 export const REPORT_KINDS = ['person', 'movie', 'tv'] as const;
 export const REPORT_PROBLEMS = ['status', 'dates', 'photo', 'links', 'other'] as const;
@@ -148,14 +150,22 @@ export async function updateReport(id: number, body: Record<string, unknown>): P
   return getReport(id);
 }
 
-/** Drops cached lookups for a person (record + TMDB responses) or a title (TMDB responses). */
+/**
+ * Drops cached lookups for a person (record + TMDB responses) or a title (TMDB
+ * responses). The person record lives in D1 and is gone everywhere; TMDB
+ * responses are edge-cached, so this drops the ones the pages use in this data
+ * center, and other data centers re-read them within a day.
+ */
 async function forget(kind: ReportKind, id: number): Promise<void> {
-  const base = `tmdb:/${kind}/${id}`;
-  // "/person/5?…" and "/tv/5/season/1?…", but not "/person/51…".
-  const range = (prefix: string) => env.DB.prepare('DELETE FROM cache WHERE key >= ? AND key < ?').bind(prefix, `${prefix}\u{10FFFF}`);
-  const stmts = [range(`${base}?`), range(`${base}/`)];
-  if (kind === 'person') stmts.push(env.DB.prepare('DELETE FROM cache WHERE key = ?').bind(`person:${id}`));
-  await env.DB.batch(stmts);
+  const keys =
+    kind === 'person'
+      ? [tmdbKey(`/person/${id}`, { append_to_response: 'external_ids' }), tmdbKey(`/person/${id}`, { append_to_response: 'external_ids,combined_credits,images' })]
+      : [
+          tmdbKey(`/${kind}/${id}`, { append_to_response: kind === 'movie' ? 'credits,external_ids' : 'aggregate_credits,external_ids' }),
+          tmdbKey(`/${kind}/${id}/watch/providers`),
+        ];
+  await forgetEdge(keys);
+  if (kind === 'person') await env.DB.prepare('DELETE FROM cache WHERE key = ?').bind(`person:${id}`).run();
 }
 
 /** Summary for the growth and site reports. */

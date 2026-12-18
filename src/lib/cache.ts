@@ -5,6 +5,7 @@
  * miss and writes are skipped.
  */
 import { env } from 'cloudflare:workers';
+import { site } from '../config/site';
 
 const now = () => Math.floor(Date.now() / 1000);
 /** D1 allows 100 bound parameters per statement. */
@@ -47,19 +48,82 @@ export async function setMany(entries: { key: string; value: unknown; ttl: numbe
 }
 
 /**
- * Deletes expired rows so the table doesn't grow forever. There's no index on
- * expires_at (it would add a written row to every cache write), so this reads
- * the whole table: the cron job runs it once a day (src/worker.ts), never a
- * request. Returns the number of rows deleted; never throws.
+ * Deletes expired rows so the table doesn't grow forever, a slice at a time.
+ * There's no index on expires_at (it would add a written row to every cache
+ * write), so each call sweeps one window of `window` rowids (a range seek on
+ * the primary b-tree, so it reads at most `window` rows) and remembers where
+ * it stopped; after the last row it starts again from the top. The cron job
+ * runs it every run (src/worker.ts). A single DELETE over the whole table
+ * stopped finishing once the cache passed about two million rows, so expired
+ * rows piled up. Returns the number of rows deleted; never throws.
  */
-export async function purgeExpired(): Promise<number> {
+export async function purgeExpired(window: number = site.cache.purgeWindow): Promise<number> {
   try {
-    const res = await env.DB.prepare('DELETE FROM cache WHERE expires_at < ?').bind(now()).run();
-    return res.meta.changes ?? 0;
+    const from = (await getOne<number>(PURGE_CURSOR)) ?? 0;
+    const to = from + window;
+    const [del, top] = await env.DB.batch<{ hi: number | null }>([
+      env.DB.prepare('DELETE FROM cache WHERE rowid > ? AND rowid <= ? AND expires_at < ?').bind(from, to, now()),
+      env.DB.prepare('SELECT MAX(rowid) AS hi FROM cache'),
+    ]);
+    const hi = top.results[0]?.hi ?? 0;
+    await setMany([{ key: PURGE_CURSOR, value: to >= hi ? 0 : to, ttl: 365 * 86400 }]);
+    return del.meta.changes ?? 0;
   } catch (err) {
     console.error('cache purge failed', err);
     return 0;
   }
+}
+
+const PURGE_CURSOR = 'cache:purge-cursor';
+
+/* ---------- Edge cache (Workers Cache API) ---------- */
+
+/**
+ * Big, re-fetchable upstream responses (TMDB) live in Cloudflare's edge cache,
+ * not D1: it's free, entries expire by themselves and nothing is written to the
+ * database. Each data center keeps its own copy, so a page first viewed in a
+ * new place costs one more TMDB call. Keys are URLs on the site's own host
+ * under /__cache/, which no route serves. Without a usable cache (tests on
+ * workers.dev, an outage) it just loads.
+ */
+const edgeUrl = (key: string) => `${site.url}/__cache/${encodeURIComponent(key)}`;
+
+function edge(): Cache | null {
+  try {
+    return (globalThis as { caches?: { default?: Cache } }).caches?.default ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Returns the edge-cached value for `key`, or runs `load`, keeps its result for `ttl` seconds and returns it. Failures aren't kept. */
+export async function edgeCached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
+  const cache = edge();
+  const url = edgeUrl(key);
+  if (cache) {
+    try {
+      const hit = await cache.match(url);
+      if (hit) return (await hit.json()) as T;
+    } catch (err) {
+      console.error('edge cache read failed', err);
+    }
+  }
+  const value = await load();
+  if (cache) {
+    try {
+      await cache.put(url, new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ttl}` } }));
+    } catch (err) {
+      console.error('edge cache write failed', err);
+    }
+  }
+  return value;
+}
+
+/** Drops edge-cached keys in this data center (others expire on their own). Never throws. */
+export async function forgetEdge(keys: string[]): Promise<void> {
+  const cache = edge();
+  if (!cache) return;
+  await Promise.all(keys.map((k) => cache.delete(edgeUrl(k)).catch(() => false)));
 }
 
 /** Returns the cached value for `key`, or runs `load`, caches its result for `ttl` seconds and returns it. */

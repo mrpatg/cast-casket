@@ -4,6 +4,10 @@
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
+// Its own IP: person pages count toward the per-IP lookup limit (120 a minute),
+// and on a fast runner the earlier files already use up the shared one.
+test.use({ extraHTTPHeaders: { 'cf-connecting-ip': '198.51.100.20' } });
+
 async function signUp(request: APIRequestContext, name: string) {
   const res = await request.post('/api/auth/sign-up/email', {
     data: { name, email: `${name.toLowerCase()}-${Date.now()}${Math.floor(Math.random() * 1e6)}@example.com`, password: 'correct-horse-9' },
@@ -90,4 +94,12 @@ test('movie page: themed hero, main cast linked to people, follow with a live co
   await expect(follow).toHaveAttribute('aria-pressed', 'true');
   await expect(count).toHaveText(String(n + 1));
   await expect(follow).toContainText('Following');
+});
+
+test('person pages count toward the per-IP lookup limit', async ({ request }) => {
+  const headers = { 'cf-connecting-ip': '198.51.100.44' };
+  let status = 0;
+  // LOOKUP_LIMITER allows 120 a minute per IP.
+  for (let i = 0; i < 125 && status !== 429; i++) status = (await request.get('/person/1-ada-whitlock', { headers, maxRedirects: 0 })).status();
+  expect(status).toBe(429);
 });

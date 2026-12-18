@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-18',
+    pr: 40,
+    title: 'A lighter database',
+    changes: [
+      'Movie and show details from TMDB are now kept in a fast cache near you instead of the database, which keeps the site quick as it grows.',
+      'Old cached lookups are cleaned out a little at a time, all day long.',
+    ],
+  },
+  {
+    date: '2026-12-18',
     pr: 39,
     title: 'API in Postman with one download',
     changes: [

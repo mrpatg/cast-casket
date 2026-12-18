@@ -7,7 +7,7 @@
  * not endorsed or certified by TMDB"); the footer does that.
  */
 import { env } from 'cloudflare:workers';
-import { cached } from './cache';
+import { edgeCached } from './cache';
 import { count } from './usage';
 
 export const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
@@ -29,11 +29,23 @@ const apiKey = () => String((env as { TMDB_API_KEY?: string }).TMDB_API_KEY ?? '
 
 export const tmdbConfigured = () => apiKey() !== '';
 
-/** Fetches a TMDB path (e.g. "/movie/603", params without the key), cached for `ttl` seconds. */
-export async function tmdb<T>(path: string, params: Record<string, string | number> = {}, ttl = 60 * 60 * 24): Promise<T> {
+function tmdbQuery(params: Record<string, string | number>): URLSearchParams {
   const query = new URLSearchParams({ language: 'en-US', ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])) });
   query.sort();
-  return cached(`tmdb:${path}?${query}`, ttl, async () => {
+  return query;
+}
+
+/** The cache key of a TMDB request, as tmdb() stores it (for forgetEdge()). */
+export const tmdbKey = (path: string, params: Record<string, string | number> = {}) => `tmdb:${path}?${tmdbQuery(params)}`;
+
+/**
+ * Fetches a TMDB path (e.g. "/movie/603", params without the key), cached for
+ * `ttl` seconds in the edge cache (not D1: raw responses run to hundreds of KB
+ * and filled the database once crawlers found every page).
+ */
+export async function tmdb<T>(path: string, params: Record<string, string | number> = {}, ttl = 60 * 60 * 24): Promise<T> {
+  const query = tmdbQuery(params);
+  return edgeCached(`tmdb:${path}?${query}`, ttl, async () => {
     const key = apiKey();
     if (!key) throw new UpstreamError('TMDB_API_KEY is not set, so lookups are switched off.', 503);
     // v4 read tokens are JWTs ("eyJ…") and go in a header; v3 keys go in the query string.
