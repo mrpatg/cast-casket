@@ -26,6 +26,14 @@ export const changelog: ChangelogEntry[] = [
     ],
   },
   {
+    date: '2026-12-18',
+    pr: 38,
+    title: 'Table of contents on the API page',
+    changes: [
+      'The API page now lists every endpoint in a sidebar (a folding Contents box on phones), so you can jump straight to one.',
+    ],
+  },
+  {
     date: '2026-12-16',
     pr: 37,
     title: 'Android app check covers new features',

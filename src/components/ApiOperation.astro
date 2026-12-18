@@ -17,7 +17,7 @@ const methodClass: Record<string, string> = {
 const signInText = { required: 'Sign-in needed', optional: 'Sign-in optional', admin: 'Owner only' } as const;
 ---
 
-<details class="group min-w-0 rounded-3xl bg-surface shadow-soft ring-1 ring-line" id={op.id} data-op={`${op.method} ${op.path}`}>
+<details class="group min-w-0 scroll-mt-20 rounded-3xl bg-surface shadow-soft ring-1 ring-line" id={op.id} data-op={`${op.method} ${op.path}`}>
   <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 p-4 [&::-webkit-details-marker]:hidden">
     <span class={`rounded-lg px-2 py-0.5 font-mono text-xs font-bold ${methodClass[op.method] ?? 'bg-ink/10 text-ink'}`}>{op.method}</span>
     <code class="break-all font-mono text-sm text-ink">{op.path}</code>

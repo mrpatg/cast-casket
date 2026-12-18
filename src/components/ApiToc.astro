@@ -1,0 +1,61 @@
+---
+/**
+ * Table of contents for the API docs page (/api): every tag with its endpoints, the schemas and
+ * (for the owner) the Admin section. Drawn twice by the page: a sticky sidebar on wide screens
+ * and a folding "Contents" box on phones. Links to an endpoint open it (scripts/api-toc.ts).
+ */
+import type { Operation } from '../lib/openapi-view';
+import { schemaAnchor } from '../lib/openapi-view';
+
+interface Props {
+  groups: [string, Operation[]][];
+  schemas: string[];
+  adminOps: Operation[];
+  slug: (tag: string) => string;
+}
+const { groups, schemas, adminOps, slug } = Astro.props;
+const methodClass: Record<string, string> = {
+  GET: 'text-primary',
+  POST: 'text-alive',
+  DELETE: 'text-dead',
+};
+// Every path starts with /api/v1 or /api; the short form fits the sidebar, the title has it all.
+const short = (path: string) => path.replace(/^\/api(\/v1)?/, '') || '/';
+const sections: { id: string; label: string; ops: Operation[] }[] = [
+  ...groups.map(([tag, ops]) => ({ id: slug(tag), label: tag, ops })),
+  ...(adminOps.length ? [{ id: 'admin', label: 'Admin', ops: adminOps }] : []),
+];
+---
+
+<ol class="space-y-3 text-sm" data-api-toc-list>
+  {
+    sections.map((s) => (
+      <li>
+        <a class="font-semibold text-ink hover:text-primary aria-[current=true]:text-primary" href={`#${s.id}`} data-toc-section={s.id}>
+          {s.label} <span class="font-normal text-muted">{s.ops.length}</span>
+        </a>
+        <ul class="mt-1 space-y-0.5 border-l border-line pl-3">
+          {s.ops.map((op) => (
+            <li>
+              <a class="flex min-w-0 gap-2 rounded-md py-0.5 text-muted hover:text-ink" href={`#${op.id}`} title={`${op.method} ${op.path}: ${op.summary}`} data-toc-op>
+                <span class={`w-11 shrink-0 font-mono text-[0.7rem] font-bold leading-5 ${methodClass[op.method] ?? 'text-ink'}`}>{op.method}</span>
+                <span class="min-w-0 break-all font-mono text-xs leading-5">{short(op.path)}</span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </li>
+    ))
+  }
+  <li>
+    <details class="group">
+      <summary class="cursor-pointer list-none font-semibold text-ink hover:text-primary [&::-webkit-details-marker]:hidden">
+        <a class="aria-[current=true]:text-primary" href="#schemas" data-toc-section="schemas">Schemas</a> <span class="font-normal text-muted">{schemas.length}</span>
+        <span class="text-xs font-normal text-muted group-open:hidden">· show</span>
+      </summary>
+      <ul class="mt-1 space-y-0.5 border-l border-line pl-3">
+        {schemas.map((name) => <li><a class="block break-all py-0.5 font-mono text-xs text-muted hover:text-ink" href={`#${schemaAnchor(name)}`}>{name}</a></li>)}
+      </ul>
+    </details>
+  </li>
+</ol>
