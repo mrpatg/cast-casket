@@ -4,6 +4,10 @@
  */
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
+// Its own IP: person pages count toward the per-IP lookup limit (120 a minute),
+// and on a fast runner the earlier files already use up the shared one.
+test.use({ extraHTTPHeaders: { 'cf-connecting-ip': '198.51.100.20' } });
+
 async function signUp(request: APIRequestContext, name: string) {
   const res = await request.post('/api/auth/sign-up/email', {
     data: { name, email: `${name.toLowerCase()}-${Date.now()}${Math.floor(Math.random() * 1e6)}@example.com`, password: 'correct-horse-9' },
