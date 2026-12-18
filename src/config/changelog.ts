@@ -17,6 +17,15 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: '2026-12-18',
+    pr: 39,
+    title: 'API in Postman with one download',
+    changes: [
+      'The API page now has a ready-made Postman collection and the OpenAPI spec as downloads, so developers can try every endpoint in Postman, Insomnia or Bruno right away.',
+      'Both always match the live API.',
+    ],
+  },
+  {
     date: '2026-12-16',
     pr: 37,
     title: 'Android app check covers new features',

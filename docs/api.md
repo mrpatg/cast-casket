@@ -7,6 +7,11 @@ tool at it, e.g. to generate a Kotlin client. The owner endpoints are in `/opena
 `ADMIN_EMAILS` secret), and show in an Admin section of `/api` only for the owner. This file is the
 longer, human write-up; keep both in step.
 
+For Postman, [`/postman.json`](https://castcasket.com/postman.json) is the same API as a Postman v2.1
+collection (made from the spec on every request, `src/lib/postman.ts`): one folder per tag,
+`{{baseUrl}}` and `{{token}}` variables, and sign-up/sign-in save the token for the signed-in
+requests. Insomnia, Bruno and Hoppscotch import `/openapi.json` directly. `/api` offers both as downloads.
+
 Public, read-only JSON for the website and the Android app. Base URL:
 `https://castcasket.com/api/v1`. Every response allows any origin (CORS `*`)
 and is cacheable for 5 minutes. Errors are `{"error": "message"}` with a
