@@ -91,3 +91,11 @@ test('movie page: themed hero, main cast linked to people, follow with a live co
   await expect(count).toHaveText(String(n + 1));
   await expect(follow).toContainText('Following');
 });
+
+test('person pages count toward the per-IP lookup limit', async ({ request }) => {
+  const headers = { 'cf-connecting-ip': '198.51.100.44' };
+  let status = 0;
+  // LOOKUP_LIMITER allows 120 a minute per IP.
+  for (let i = 0; i < 125 && status !== 429; i++) status = (await request.get('/person/1-ada-whitlock', { headers, maxRedirects: 0 })).status();
+  expect(status).toBe(429);
+});

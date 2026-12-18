@@ -26,7 +26,7 @@ src/
   lib/wikidata.ts       # batched SPARQL lookup by TMDB person id (P4985): dates + precision, enwiki, IMDb, Commons photo
   lib/people.ts         # person records: D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
   lib/titles.ts         # search(), moviePage(), tvPage(), seasonPage(), episodePage(): THE API CONTRACT (TitlePage, CastMember, CastStats)
-  lib/cache.ts          # D1 key/value cache with expiry (table `cache`); never throws
+  lib/cache.ts          # D1 key/value cache with expiry (table `cache`), swept a slice per cron run; edgeCached() (Cache API) for TMDB; never throws
   lib/lists.ts          # saved titles + deaths (tables title, death, death_credit, person_index): saveTitle(), list queries (filtered, paged)
   lib/sitemap.ts        # /sitemap.xml index → /sitemaps/{pages,titles-N,people-N}.xml from D1; pageEntries() lists static pages; sitemapSummary()
   lib/attribution.ts    # where visitors come from: cc_src cookie (source|landing, 30 days), visit_day counts (middleware), signup_source (auth hook)
@@ -79,8 +79,13 @@ src/
   people, and at most `site.maxPersonFallbacks` TMDB person calls; whole
   series are capped at `site.maxSeriesCast`. Workers limit subrequests, so
   don't add per-person calls without a cap.
-- **Caching.** TMDB responses and person records live in D1 with TTLs from
-  `site.cache` (dead people 30 days, living 1 day). Never cache failures.
+- **Caching.** Raw TMDB responses live in the edge cache (`edgeCached()`,
+  Cache API, per data center), never D1: they run to hundreds of KB and once
+  filled the database toward D1's 10 GB cap. Person records and other small
+  values live in D1 with TTLs from `site.cache` (dead people 30 days, living
+  1 day). Each cron run deletes the expired rows in one slice of the `cache`
+  table (`site.cache.purgeWindow` rowids, cursor in `cache:purge-cursor`);
+  never one DELETE over the whole table. Never cache failures.
 - **Saved titles and lists.** `moviePage()`/`tvPage()` save the page with
   `waitUntil(saveTitle())` (at most hourly per title). The cron job
   (`*/10 * * * *`) adds one popular unsaved title and re-checks one stale

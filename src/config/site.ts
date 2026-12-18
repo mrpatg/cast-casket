@@ -38,6 +38,12 @@ export const site = {
     /** A living person is re-checked daily; a death date rarely changes. */
     personAlive: 60 * 60 * 24,
     personDead: 60 * 60 * 24 * 30,
+    /**
+     * Rowids of the cache table the cron's cleanup sweeps per run (every 10
+     * minutes, src/lib/cache.ts purgeExpired()): it reads at most this many
+     * rows and deletes the expired ones among them.
+     */
+    purgeWindow: 25_000,
   },
   /**
    * Filtered search (src/lib/titles.ts): TMDB can't filter search results by

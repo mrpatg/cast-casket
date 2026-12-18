@@ -367,7 +367,7 @@ const schemas: Record<string, Schema> = {
           added: arr(str()),
           refreshed: arr(str()),
           alerts: obj({ checked: int(), newlyDead: int(), emailed: int() }),
-          purged: int('Expired cache rows deleted; only on the daily 00:00 UTC run.'),
+          purged: int('Expired cache rows deleted by this run (each run sweeps one slice of the cache table).'),
         },
         { optional: ['purged'] },
       ),

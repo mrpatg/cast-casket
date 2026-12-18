@@ -5,7 +5,7 @@
  */
 import { env } from 'cloudflare:workers';
 
-export const LIMITED_PREFIXES = ['/api/v1/', '/movie/', '/tv/', '/search', '/og/'];
+export const LIMITED_PREFIXES = ['/api/v1/', '/movie/', '/tv/', '/person/', '/search', '/og/'];
 
 export function clientIp(request: Request): string {
   return request.headers.get('cf-connecting-ip') ?? request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? '';

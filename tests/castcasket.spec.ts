@@ -272,7 +272,7 @@ test('where to watch: thin strip under the header, by country, hidden when none'
   expect(calls['/movie/9001/watch/providers']).toBe(1);
 });
 
-test('lookups are cached in D1', async ({ request }) => {
+test('lookups are cached (edge cache), not looked up twice', async ({ request }) => {
   await request.get('/api/v1/movie/9001');
   await request.get('/movie/9001-midnight-ferry');
   const calls = await (await request.get(`${MOCK}/__calls`)).json();
@@ -343,17 +343,14 @@ test('the scheduled refresh adds popular titles nobody has looked up', async ({ 
     .toEqual(['Quiet Harbor']);
 });
 
-test('only the midnight cron run cleans out expired cache rows', async ({ request }) => {
+test('every cron run sweeps a slice of the cache for expired rows', async ({ request }) => {
   // Its own IP, so polling doesn't use up the shared per-IP lookup limit the later tests need.
   const lastRun = async () => (await (await request.get('/api/v1/status', { headers: { 'cf-connecting-ip': '203.0.113.7' } })).json()).lastCronRun;
   const before = (await lastRun())?.at;
-  // 2026-12-12 12:00 UTC: no cleanup.
+  // 2026-12-12 12:00 UTC: not the midnight run, and it still cleans.
   expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797076800000')).ok()).toBe(true);
   await expect.poll(async () => (await lastRun())?.at !== before, { timeout: 15_000 }).toBe(true);
-  expect((await lastRun()).purged).toBeUndefined();
-  // 2026-12-13 00:00 UTC: the daily cleanup.
-  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797120000000')).ok()).toBe(true);
-  await expect.poll(async () => typeof (await lastRun())?.purged, { timeout: 15_000 }).toBe('number');
+  expect(typeof (await lastRun()).purged).toBe('number');
 });
 
 test('works at 375px wide in dark mode', async ({ page }) => {

@@ -132,7 +132,7 @@ genre names in `genres` and the ids in `genreIds`.
 | `GET /people/search?q={query}` | `{ query, results: [{ id, name, photo, knownFor, path }] }` |
 | `GET /person/{id}` | `PersonPage`: status, dates, photo, `photos` (up to 4), links, `knownFor` (top 24 credits, each with `date` and `genres`), `creditCount`, `genres` (`[{ slug, name, count }]`, most credits first, for genre chips), `recentCredits` (last year and upcoming), `community`, `accent`. See `src/lib/person.ts` |
 | `GET /person/{id}/credits?genre=&kind=&yearMin=&yearMax=&sort=&page=&limit=` | `PersonCredits`: their whole filmography, filtered and paged (`items` are `PersonCredit`), with `genres` counted over everything. `sort` is `popular` (default), `newest` or `oldest`. Same TMDB data as `/person/{id}` |
-| `GET /status` | `{ status: "ok" \| "degraded" \| "down", version, services: [{ name, ok, detail }], lastCronRun, counts }` (same as `/status`). `lastCronRun.purged` (expired cache rows deleted) is there only after the daily cleanup run at 00:00 UTC |
+| `GET /status` | `{ status: "ok" \| "degraded" \| "down", version, services: [{ name, ok, detail }], lastCronRun, counts }` (same as `/status`). `lastCronRun.purged` is the number of expired cache rows that run deleted (each run sweeps one slice of the cache table) |
 
 **Followers, interest and colors.** Movie, show, season, episode and person responses include:
 
@@ -338,7 +338,7 @@ take either token or a signed-in owner. Code: `src/lib/reports.ts`.
 
 Finite background work the owner queues and watches: the popularity seeder, the TMDB changes job and the genre backfill. Also at `/admin/jobs` (signed-in owner). These endpoints take `Authorization: Bearer <ADMIN_TOKEN>` **or** a signed-in owner session (`ADMIN_EMAILS`, confirmed address); `ADMIN_READ_TOKEN` works for the GETs only (changes answer `403`). Changes must send JSON. Anyone else gets `404`. Never cached. Code: `src/lib/jobs.ts`.
 
-- `GET /api/v1/admin/jobs`: `jobs` (active first, then the 50 most recent), `types` (each job type, its default batch size and params), `limits` (`maxItemsPerRun`, `timeBudgetMs`, `cronEveryMinutes`, `dailyChanges`) and `runs`: the last six hours of cron runs, each with its steps timed (`refresh`, `alerts`, `jobs`, `queue-genres` in the first run of each hour, and on the 00:00 UTC run `queue-changes`, `cache-purge`, `prune-job-items`), a failed step's error, and what each job did.
+- `GET /api/v1/admin/jobs`: `jobs` (active first, then the 50 most recent), `types` (each job type, its default batch size and params), `limits` (`maxItemsPerRun`, `timeBudgetMs`, `cronEveryMinutes`, `dailyChanges`) and `runs`: the last six hours of cron runs, each with its steps timed (`refresh`, `alerts`, `jobs`, `cache-purge`, `queue-genres` in the first run of each hour, and on the 00:00 UTC run `queue-changes`, `prune-job-items`), a failed step's error, and what each job did.
 - `POST /api/v1/admin/jobs` queues one:
   - `{"type": "seed", "params": {"kind": "movie", "limit": 10000, "minPopularity": 0}}`: reads TMDB's daily export (`files.tmdb.org/p/exports/movie_ids_MM_DD_YYYY.json.gz`, or `tv_series_ids_…`), keeps the `limit` most popular (no adult or video entries), then looks each one up and saves it like a visit. Saved titles are skipped, and so are titles gone from TMDB.
   - `{"type": "changes", "params": {"days": 1}}`: reads TMDB's movie, TV and person change feeds. Saved titles that changed are looked up again; changed people's cached records are dropped. Queued by itself every day at 00:00 UTC (`site.jobs.dailyChanges`).
