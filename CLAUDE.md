@@ -61,6 +61,7 @@ src/
   worker.ts             # Worker entry: Astro fetch + cron `scheduled` (wrangler.jsonc "main" and "triggers")
   lib/api.ts            # JSON responses, CORS, error mapping
   lib/openapi.ts        # OpenAPI 3.1 spec (hand-written): /openapi.json, owner-only /openapi-admin.json, rendered at /api (lib/openapi-view.ts)
+  lib/postman.ts        # Postman v2.1 collection made from the public spec on each request: /postman.json (download on /api)
   lib/admin-token.ts    # tokenRole(): ADMIN_TOKEN (full) or ADMIN_READ_TOKEN (GETs only); valid tokens skip the per-IP limit
   lib/site-report.ts    # /api/v1/admin/report: the open "site report" shape (docs/site-report.md) for a central dashboard
   lib/admin.ts          # isAdmin(): ADMIN_TOKEN bearer, or signed in with a confirmed ADMIN_EMAILS address (owner docs only)
