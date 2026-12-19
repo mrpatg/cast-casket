@@ -1,11 +1,14 @@
 import { defineMiddleware } from 'astro:middleware';
 import { env } from 'cloudflare:workers';
 import { canonicalRedirect } from './lib/canonical';
+import { site } from './config/site';
 import { EMAIL_PATHS, LIMITED_PREFIXES, overLimit } from './lib/rate-limit';
 import { apiError } from './lib/api';
 import { recordView, type ThingKind } from './lib/community';
 import { isAdminPath, tokenRole } from './lib/admin-token';
 import { trackArrival } from './lib/attribution';
+import { pageText, textTarget, wantsText } from './lib/ai-text';
+import { UpstreamError } from './lib/tmdb';
 
 /** Movie, show (incl. seasons and episodes) and person pages and their API twins count as views. */
 const VIEWED = /^\/(?:api\/v1\/)?(movie|tv|person)\/(\d+)(?:[-/]|$)/;
@@ -48,10 +51,41 @@ export const onRequest = defineMiddleware(async (context, next) => {
       : new Response('Too many lookups. Please wait a minute and try again.', { status: 429, headers: { 'content-type': 'text/plain; charset=utf-8', 'retry-after': '60' } });
     return secure(response, url);
   }
+  // AI crawlers and agents get a couple of KB of Markdown instead of the full page (src/lib/ai-text.ts).
+  const text = request.method === 'GET' ? textTarget(url.pathname) : null;
+  if (text && (text.explicit || wantsText(request))) return secure(await textResponse(text.target, text.explicit), url);
+
   const response = await next();
+  // Title and person pages answer differently by user agent and Accept.
+  if (text) {
+    try {
+      response.headers.set('vary', 'Accept, User-Agent');
+    } catch {
+      // Read-only headers (some redirects) stay as they are.
+    }
+  }
   const viewed = response.status === 200 ? VIEWED.exec(url.pathname) : null;
   if (viewed) recordView(viewed[1] as ThingKind, Number(viewed[2]), request);
   // Where visitors come from (first page view or a tagged link), for the owner's growth report.
   if (!url.pathname.startsWith('/api/')) trackArrival(request, url, response);
   return secure(response, url);
 });
+
+async function textResponse(target: Parameters<typeof pageText>[0], explicit: boolean): Promise<Response> {
+  try {
+    const { text, path } = await pageText(target);
+    return new Response(text, {
+      headers: {
+        'content-type': 'text/markdown; charset=utf-8',
+        // The ".md" URL is the same for everyone; the page URL varies by agent, so shared caches mustn't keep it.
+        'cache-control': explicit ? 'public, max-age=3600' : 'private, max-age=3600',
+        vary: 'Accept, User-Agent',
+        link: `<${site.url}${path}>; rel="canonical"`,
+      },
+    });
+  } catch (err) {
+    const status = err instanceof UpstreamError ? err.status : 500;
+    if (status !== 404) console.error('Text page lookup failed', err);
+    return new Response(status === 404 ? 'Not found.\n' : 'Lookup failed. Please try again.\n', { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+  }
+}

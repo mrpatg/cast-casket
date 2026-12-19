@@ -26,6 +26,7 @@ const imageAlt = page ? [page.title, page.subtitle].filter(Boolean).join(': ') :
 ---
 
 <Layout fullTitle={page ? seoTitle(page) : undefined} title={result.ok ? undefined : result.title} description={page ? answer(page) : undefined} {...preview} imageAlt={imageAlt} ogType={ogType} noindex={!page}>
+  {page && <link rel="alternate" type="text/markdown" href={`${page.path}.md`} slot="head" />}
   {page && jsonLd(page).map((d) => <script type="application/ld+json" slot="head" set:html={ldScript(d)} />)}
   {page ? <TitleView page={page} /> : !result.ok && <ErrorState title={result.title} message={result.message} />}
 </Layout>

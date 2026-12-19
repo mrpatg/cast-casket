@@ -78,6 +78,7 @@ const ld = p && {
 
 <Layout fullTitle={p ? `${question} ${p.name} age and status · ${site.name}` : undefined} title={result.ok ? undefined : result.title} description={answerText || undefined} image={p ? `/og/person/${p.id}.png` : undefined} ogType={p ? 'profile' : undefined} noindex={!p || browsing}>
   {ld && <script type="application/ld+json" slot="head" set:html={ldScript(ld)} />}
+  {p && <link rel="alternate" type="text/markdown" href={`${p.path}.md`} slot="head" />}
   {p ? (
     <div class="accented" style={accentStyle(p.accent)}>
       <section class="relative -mx-4 overflow-hidden px-4 pb-6 pt-8">

@@ -38,6 +38,7 @@ src/
   lib/jobs.ts           # background job queue (tables job, job_item): seeder (TMDB daily export), TMDB changes, genre backfill; runJobs() each cron run
   lib/jobs-overview.ts  # what /api/v1/admin/jobs and /admin/jobs show: jobs, types, limits, recent cron runs
   lib/admin-api.ts      # withAdmin(): owner endpoints the /admin pages call (bearer or signed-in owner, JSON for changes)
+  lib/ai-text.ts        # Markdown versions of title/person pages for AI agents (UA, Accept: text/markdown, or URL + .md); /llms.txt
   lib/seo.ts            # <title>, answer sentence (meta description), schema.org JSON-LD
   lib/auth.ts           # Better Auth (email/password, Google when GOOGLE_CLIENT_ID/SECRET are set, bearer tokens for the app), currentUser(), looksSignedIn()
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
@@ -123,6 +124,14 @@ src/
   and people (`person_index`: the cast of saved titles with a known status,
   `site.sitemap.peoplePerTitle` each, written by `saveTitle()`) are listed
   automatically, in files of `site.sitemap.perFile`.
+- **AI crawlers** (`lib/ai-text.ts`, middleware). Known AI agents (`AI_AGENT`;
+  not Googlebot or Bingbot), clients preferring `Accept: text/markdown`, and
+  anyone at a movie/show/season/episode/person URL plus `.md` get a few KB of
+  Markdown (answer, facts, top 30 cast with status, links) instead of the page.
+  Same lookups as the page, minus where to watch and the filmography browser.
+  Negotiated answers are `private` with `Vary`; `.md` URLs are `public` with a
+  canonical `Link` header. `/llms.txt` explains it; robots.txt keeps AI agents
+  off `/og/` and `/_astro/` but never blocks them.
 - **Growth tracking** (`lib/attribution.ts`, `lib/growth.ts`). The middleware
   counts an arrival (one `visit_day` upsert) on a visitor's first HTML page
   view (no `cc_src` cookie) or a tagged one (`?ref=`, `?utm_source=`); bots
