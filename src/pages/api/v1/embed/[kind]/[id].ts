@@ -1,12 +1,12 @@
 import type { APIRoute } from 'astro';
 import { apiError, options } from '../../../../../lib/api';
-import { embedData, embedResponse, isEmbedKind } from '../../../../../lib/embed';
+import { browserCache, cachedEmbed, isEmbedKind } from '../../../../../lib/embed';
 import { parseId } from '../../../../../lib/http';
 import { UpstreamError } from '../../../../../lib/tmdb';
 
 /**
- * GET /api/v1/embed/{movie|tv|person}/{id} — what a badge or widget shows, its refresh tier
- * and the code to paste (src/lib/embed.ts). Edge-cached for the tier, like the badges.
+ * GET /api/v1/embed/{movie|tv|person}/{id} — what a widget or badge shows, its refresh tier
+ * and the code to paste (src/lib/embed.ts). Edge-cached for the tier; one copy serves every format.
  */
 export const GET: APIRoute = async ({ params, url }) => {
   const kind = params.kind;
@@ -14,11 +14,8 @@ export const GET: APIRoute = async ({ params, url }) => {
   if (!isEmbedKind(kind)) return apiError('Embeds are for movie, tv or person.', 404);
   if (id === null) return apiError('Unknown id.', 404);
   try {
-    const res = await embedResponse(`${url.origin}/api/v1/embed/${kind}/${id}`, async () => {
-      const e = await embedData(kind, id);
-      return { body: JSON.stringify(e), type: 'application/json; charset=utf-8', seconds: e.refresh.seconds, tier: e.refresh.tier };
-    });
-    return res;
+    const e = await cachedEmbed(url.origin, kind, id);
+    return new Response(JSON.stringify(e), { headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'x-refresh-tier': e.refresh.tier, 'cache-control': browserCache(e) } });
   } catch (err) {
     if (err instanceof UpstreamError) return apiError(err.message, err.status);
     console.error('embed API failed', kind, id, err);

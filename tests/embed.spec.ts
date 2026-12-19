@@ -66,6 +66,9 @@ test('embed: JSON with refresh tiers and code to paste', async ({ request }) => 
   expect(movie.refresh).toMatchObject({ tier: 'watch', seconds: 21600 });
   expect(Date.parse(movie.refresh.nextCheck)).toBeGreaterThan(Date.now());
   expect(movie.embed.iframe).toContain('src="https://castcasket.com/embed/movie/9001"');
+  expect(movie.embed.script).toBe(
+    '<div class="castcasket" data-kind="movie" data-id="9001"><a href="https://castcasket.com/movie/9001-midnight-ferry?ref=embed">Midnight Ferry on CastCasket</a></div>\n<script async src="https://castcasket.com/embed/v1.js"></script>',
+  );
   expect(movie.embed.markdown).toBe('[![Midnight Ferry on CastCasket](https://castcasket.com/badge/movie/9001.svg)](https://castcasket.com/movie/9001-midnight-ferry?ref=embed)');
 
   // Died ten days ago: the "news" tier, rechecked hourly.
@@ -95,6 +98,9 @@ test('embed: Embed buttons and the embed page with code', async ({ page, request
   await page.goto('/widgets/movie/9001');
   await expect(page.locator('h1')).toHaveText('Embed Midnight Ferry');
   await expect(page.locator('[data-refresh]')).toHaveText('6 hours');
+  await expect(page.locator('#code-script')).toHaveValue(/<script async src="https:\/\/castcasket\.com\/embed\/v1\.js"><\/script>/);
+  // The page's own preview is the script widget.
+  await expect(page.locator('[data-preview-script] .castcasket[data-cc-ready]')).toHaveCount(1);
   await expect(page.locator('#code-iframe')).toHaveValue(/<iframe src="https:\/\/castcasket\.com\/embed\/movie\/9001"/);
   await expect(page.locator('#code-md')).toHaveValue(/badge\/movie\/9001\.svg/);
   await expect(page.locator('#code-card')).toHaveValue(/9001\.svg\?style=card/);
@@ -106,4 +112,67 @@ test('embed: Embed buttons and the embed page with code', async ({ page, request
   await page.goto('/widgets');
   await expect(page.locator('[data-tiers] li')).toHaveCount(4);
   expect(await (await request.get('/sitemaps/pages.xml')).text()).toContain('/widgets</loc>');
+});
+
+test('embed: batch endpoint', async ({ request }) => {
+  const res = await request.get('/api/v1/embed?items=movie:9001,person:1,movie:9001,movie:123456');
+  expect(res.status()).toBe(200);
+  expect(res.headers()['access-control-allow-origin']).toBe('*');
+  const { items } = await res.json();
+  expect(items.map((i: { key: string }) => i.key)).toEqual(['movie:9001', 'person:1', 'movie:123456']);
+  expect(items[0].embed.name).toBe('Midnight Ferry');
+  expect(items[0].html).toContain('class="card"');
+  expect(items[0].html).toContain('50% of the cast has died');
+  expect(items[1].embed.refresh.tier).toBe('settled');
+  expect(items[2]).toEqual({ key: 'movie:123456', embed: null, html: null, pending: false });
+
+  // Only a few uncached ones are worked out per call; the rest wait for the next ask.
+  const fresh = await (await request.get('/api/v1/embed?items=person:9,person:10,person:11,person:12,person:20,person:21,person:22')).json();
+  expect(fresh.items.filter((i: { pending: boolean }) => i.pending).length).toBe(2);
+  expect(fresh.items.filter((i: { html: string | null }) => i.html).length).toBe(5);
+
+  for (const q of ['', '?items=', '?items=season:1', '?items=movie:abc', `?items=${Array.from({ length: 21 }, (_, i) => `movie:${i + 1}`).join(',')}`]) {
+    expect((await request.get(`/api/v1/embed${q}`)).status(), q).toBe(400);
+  }
+});
+
+test('embed: loader script draws every widget on a page from one request, in Shadow DOM', async ({ page, request, baseURL }) => {
+  const js = await request.get('/embed/v1.js');
+  expect(js.headers()['content-type']).toContain('javascript');
+  expect(js.headers()['cache-control']).toContain('max-age=86400');
+  expect(await js.text()).toContain('CastCasket');
+
+  const calls: string[] = [];
+  page.on('request', (r) => {
+    if (r.url().includes('/api/v1/embed')) calls.push(r.url());
+  });
+  // Someone else's page: two widgets and their own styles that mustn't leak in.
+  await page.goto('/widgets');
+  await page.setContent(`<!DOCTYPE html><style>p{color:rgb(255,0,0)!important;font-size:40px}</style>
+    <div class="castcasket" data-kind="movie" data-id="9001"><a href="${baseURL}/movie/9001">Midnight Ferry</a></div>
+    <div class="castcasket" data-kind="person" data-id="4" data-theme="dark"><a href="${baseURL}/person/4">Dex Halloran</a></div>
+    <div class="castcasket" data-kind="movie" data-id="9001"></div>
+    <script async src="${baseURL}/embed/v1.js"></script>`);
+  await expect(page.locator('.castcasket[data-cc-ready]')).toHaveCount(3);
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toContain('items=movie:9001,person:4');
+  const shadow = await page.locator('.castcasket').first().evaluate((el) => {
+    const head = el.shadowRoot!.querySelector('.head')!;
+    return { text: el.shadowRoot!.textContent, color: getComputedStyle(head).color, link: el.shadowRoot!.querySelector('a')!.getAttribute('href') };
+  });
+  expect(shadow.text).toContain('50% of the cast has died');
+  expect(shadow.color).not.toBe('rgb(255, 0, 0)');
+  expect(shadow.link).toBe('https://castcasket.com/movie/9001-midnight-ferry?ref=embed');
+  expect(await page.locator('.castcasket').nth(1).evaluate((el) => el.shadowRoot!.textContent)).toContain('Still alive');
+
+  // Widgets added later: CastCasket.load().
+  await page.evaluate(() => {
+    const d = document.createElement('div');
+    d.className = 'castcasket';
+    d.dataset.kind = 'person';
+    d.dataset.id = '1';
+    document.body.appendChild(d);
+    (window as unknown as { CastCasket: { load(): void } }).CastCasket.load();
+  });
+  await expect(page.locator('.castcasket[data-cc-ready]')).toHaveCount(4);
 });

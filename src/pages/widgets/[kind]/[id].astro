@@ -15,7 +15,8 @@ const e = result.ok ? result.data : null;
 const what = e ? (e.kind === 'person' ? 'person' : e.kind === 'tv' ? 'show' : 'movie') : '';
 const boxes = e
   ? [
-      { id: 'code-iframe', label: 'HTML (iframe)', value: e.embed.iframe },
+      { id: 'code-script', label: 'HTML (live widget, recommended)', value: e.embed.script },
+      { id: 'code-iframe', label: 'HTML (iframe, for sites that strip scripts)', value: e.embed.iframe },
       { id: 'code-html', label: 'HTML (image badge)', value: e.embed.html },
       { id: 'code-md', label: 'Markdown (image badge)', value: e.embed.markdown },
       { id: 'code-card', label: 'Markdown (card badge)', value: e.embed.markdown.replace(e.embed.badge, e.embed.card) },
@@ -32,8 +33,17 @@ const boxes = e
         Put this {what} on your site, blog or README. It keeps itself up to date: this one refreshes about every <strong data-refresh>{everyText(e.refresh.seconds)}</strong>, because {TIER_REASONS[e.refresh.tier]}.
       </p>
 
-      <h2 class="mt-8 font-display text-xl">Live card</h2>
-      <p class="mt-1 text-sm text-muted">For web pages. Follows the visitor's light or dark mode (add <code>?theme=light</code> or <code>?theme=dark</code> to the address to pick one).</p>
+      <h2 class="mt-8 font-display text-xl">Live widget</h2>
+      <p class="mt-1 text-sm text-muted">
+        For web pages: a link and one small script. The script draws the card right in your page, sized to fit, in its own Shadow DOM so your styles and ours never clash. Several on one page load in a single request. It follows the visitor's light or dark mode (add <code>data-theme="light"</code> or <code>"dark"</code> to pick one). If scripts are off, the link stays.
+      </p>
+      <div class="mt-3 max-w-[420px]" data-preview-script>
+        <div class="castcasket" data-kind={e.kind} data-id={e.id}><a class="text-primary underline" href={e.path}>{e.name} on CastCasket</a></div>
+      </div>
+      <script is:inline async src="/embed/v1.js"></script>
+
+      <h3 class="mt-6 font-semibold">No scripts allowed?</h3>
+      <p class="mt-1 text-sm text-muted">Some sites (WordPress.com, Medium, many forums) strip scripts but allow an iframe. Same card, fixed size (<code>?theme=light</code> or <code>?theme=dark</code> to pick colors).</p>
       <iframe src={`/embed/${e.kind}/${e.id}`} title={`${e.name} on CastCasket`} width={WIDGET_WIDTH} height={WIDGET_HEIGHT} class="mt-3 max-w-full border-0" loading="lazy" data-preview-widget></iframe>
 
       <h2 class="mt-8 font-display text-xl">Badges</h2>

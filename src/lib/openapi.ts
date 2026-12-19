@@ -520,10 +520,12 @@ const schemas: Record<string, Schema> = {
       nextCheck: dateTime(),
     }),
     embed: obj({
-      widget: url('Live card for an <iframe> (?theme=light|dark).'),
+      script: str('HTML to paste (recommended): a link inside a div.castcasket, plus the loader script.'),
+      loader: url('The loader script, /embed/v1.js.'),
+      widget: url('The card as an <iframe> page, for sites that strip scripts (?theme=light|dark).'),
       badge: url('SVG badge.'),
       card: url('Bigger SVG card badge (&theme=dark).'),
-      iframe: str('HTML to paste.'),
+      iframe: str('HTML to paste where scripts aren\'t allowed.'),
       html: str('HTML image badge linking to the page.'),
       markdown: str('Markdown image badge linking to the page.'),
     }),
@@ -636,6 +638,25 @@ const paths: Record<string, Record<string, Schema>> = {
       responses: { '200': ok(ref('Health')), '503': { description: 'Database unreachable or not migrated.', content: json(ref('Health')) } },
     },
   },
+  [`${V1}/embed`]: {
+    get: {
+      tags: ['Embeds'], summary: 'Several embeds at once, with their card markup', operationId: 'getEmbeds',
+      description: `What /embed/v1.js calls: one request for every widget on a page. Each item is read from the edge cache (kept for its refresh tier); at most ${site.embed.batchLookups} uncached ones are worked out per call and the rest come back \`pending: true\` to ask again shortly. Unknown ids come back with \`embed: null\` and \`pending: false\`. \`html\` is the card (draw it in a Shadow DOM with the script's styles).`,
+      parameters: [query('items', 'Up to 20 comma-separated `kind:id` pairs (`movie`, `tv` or `person`), e.g. `movie:603,person:6384`.', { type: 'string', example: 'movie:603,person:6384' }, true)],
+      responses: {
+        '200': ok(obj({ items: arr(obj({ key: str('"movie:603".'), embed: nullable(ref('Embed')), html: nullable(str('The card markup.')), pending: bool('Not worked out yet: ask again in a second or two.') })) })),
+        '400': err('No items, a bad item, or more than 20.'),
+        '429': lookupErrors['429'],
+      },
+    },
+  },
+  '/embed/v1.js': {
+    get: {
+      tags: ['Embeds'], summary: 'Loader script for live widgets', operationId: 'embedLoader',
+      description: 'Put `<div class="castcasket" data-kind="movie" data-id="603"><a href="…">fallback link</a></div>` on a page with `<script async src="https://castcasket.com/embed/v1.js"></script>`. It finds every such element, asks `/api/v1/embed` for all of them at once (20 per call) and draws each card in a Shadow DOM. `data-theme="light"` or `"dark"` overrides the device. Call `CastCasket.load()` after adding elements later. Cached a day; breaking changes get `/embed/v2.js`.',
+      responses: { '200': { description: 'JavaScript.', content: { 'text/javascript': { schema: { type: 'string' } } } } },
+    },
+  },
   [`${V1}/embed/{kind}/{id}`]: {
     get: {
       tags: ['Embeds'], summary: 'What a badge or embedded card shows, with the code to paste', operationId: 'getEmbed',
@@ -646,8 +667,8 @@ const paths: Record<string, Record<string, Schema>> = {
   },
   '/embed/{kind}/{id}': {
     get: {
-      tags: ['Embeds'], summary: 'Live card for an <iframe>', operationId: 'embedWidget',
-      description: 'A small HTML card (420×180 suggested) linking to the page: poster or photo, the verdict, the status bar. No scripts or cookies; any site may frame it. Light or dark by the device unless `theme` is set. Cached for its refresh tier.',
+      tags: ['Embeds'], summary: 'The card as an <iframe> page (no-script fallback)', operationId: 'embedWidget',
+      description: 'For sites that strip scripts. A small HTML card (420×180 suggested) linking to the page: poster or photo, the verdict, the status bar. No scripts or cookies; any site may frame it. Light or dark by the device unless `theme` is set. Cached for its refresh tier.',
       parameters: [pathParam('kind', 'What to embed.', oneOf(['movie', 'tv', 'person'])), pathParam('id', 'TMDB id.'), query('theme', 'Colors.', oneOf(['auto', 'light', 'dark']))],
       responses: { '200': { description: 'HTML page.', content: { 'text/html': { schema: { type: 'string' } } } }, '404': { description: 'No such thing.' } },
     },

@@ -1,14 +1,16 @@
 /**
  * Embeds: a movie, show or person on someone else's site, kept up to date.
  *
- * - /embed/{kind}/{id}: a small HTML card for an <iframe> (no scripts, no cookies)
+ * - /embed/v1.js + a <div class="castcasket">: the main embed, drawn in a Shadow DOM
+ *   from one batched request per page (/api/v1/embed?items=…)
+ * - /embed/{kind}/{id}: the same card as an <iframe> page, for sites that strip scripts
  * - /badge/{kind}/{id}.svg: an image badge for <img> or Markdown (`?style=card` for a bigger one)
  * - /api/v1/embed/{kind}/{id}: the same data as JSON, with the code to paste
  * - /widgets/{kind}/{id}: the page with previews and that code
  *
  * How often each refreshes is its refresh tier (site.embed): a cast that just
- * lost someone is re-checked hourly, an all-gone cast weekly. Responses are
- * kept in the edge cache for the tier's seconds (embedResponse()), so views
+ * lost someone is re-checked hourly, an all-gone cast weekly. The data is
+ * kept in the edge cache for the tier's seconds (cachedEmbed()), so views
  * never cost more than one lookup per tier per data center. Titles read the
  * saved tally (D1) and are only looked up again when it's older than the tier.
  */
@@ -19,6 +21,7 @@ import { formatDate } from './format';
 import { savedTallies, type ListTitle } from './lists';
 import { personPage, type PersonPage } from './person';
 import { moviePage, tvPage, type CastStats, type TitlePage } from './titles';
+import { UpstreamError } from './tmdb';
 
 export const EMBED_KINDS = ['movie', 'tv', 'person'] as const;
 export type EmbedKind = (typeof EMBED_KINDS)[number];
@@ -54,7 +57,7 @@ export interface Embed {
   /** When the numbers were last checked. */
   checkedAt: string;
   refresh: { tier: RefreshTier; seconds: number; nextCheck: string };
-  embed: { widget: string; badge: string; card: string; iframe: string; html: string; markdown: string };
+  embed: { script: string; loader: string; widget: string; badge: string; card: string; iframe: string; html: string; markdown: string };
 }
 
 const DAY_MS = 86400_000;
@@ -87,7 +90,10 @@ export function embedCode(kind: EmbedKind, id: number, name: string, path: strin
   const page = `${site.url}${path}?ref=embed`;
   const alt = `${name} on ${site.name}`;
   const height = WIDGET_HEIGHT;
+  const loader = `${site.url}/embed/v1.js`;
   return {
+    script: `<div class="castcasket" data-kind="${kind}" data-id="${id}"><a href="${page}">${esc(alt)}</a></div>\n<script async src="${loader}"></script>`,
+    loader,
     widget,
     badge,
     card,
@@ -225,28 +231,42 @@ export function embedData(kind: EmbedKind, id: number): Promise<Embed> {
 
 /* ---------- Edge cache ---------- */
 
+const edge = () => (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
+
+/** The edge-cache key for one embed: the single JSON endpoint's own address. */
+export const embedKey = (origin: string, kind: EmbedKind, id: number) => `${origin}/api/v1/embed/${kind}/${id}`;
+
+/** Seconds until an embed is due to be worked out again (at least 60). */
+export const secondsLeft = (e: Embed) => Math.max(60, Math.round((Date.parse(e.refresh.nextCheck) - Date.now()) / 1000));
+
+/** Browser cache header for something built from these embeds: until the soonest is due, at most site.embed.browserMaxAge. */
+export const browserCache = (...embeds: Embed[]) => `public, max-age=${Math.min(site.embed.browserMaxAge, ...embeds.map(secondsLeft))}`;
+
+/** The edge-cached embed, or null when it isn't cached in this data center. */
+export async function cachedEmbedOnly(origin: string, kind: EmbedKind, id: number): Promise<Embed | null> {
+  const hit = await edge()?.match(new Request(embedKey(origin, kind, id))).catch(() => undefined);
+  if (!hit) return null;
+  try {
+    return (await hit.json()) as Embed;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Answers from the edge cache, or builds the response and keeps it for the
- * embed's tier. `key` is the canonical URL (path plus the options that change
- * the output). `guard` runs only on a miss (the per-IP lookup limit) and can
- * answer instead.
+ * The embed from the edge cache, or worked out and kept there for its tier
+ * (so every format, the batch and the single JSON share one copy). `guard`
+ * runs only on a miss (the per-IP lookup limit): true stops with a 429.
  */
-export async function embedResponse(
-  key: string,
-  build: () => Promise<{ body: string; type: string; seconds: number; tier: RefreshTier }>,
-  guard?: () => Promise<Response | null>,
-): Promise<Response> {
-  const cache = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
-  const req = new Request(key);
-  const hit = await cache?.match(req).catch(() => undefined);
+export async function cachedEmbed(origin: string, kind: EmbedKind, id: number, guard?: () => Promise<boolean>): Promise<Embed> {
+  const hit = await cachedEmbedOnly(origin, kind, id);
   if (hit) return hit;
-  const blocked = await guard?.();
-  if (blocked) return blocked;
-  const { body, type, seconds, tier } = await build();
-  const headers = { 'content-type': type, 'access-control-allow-origin': '*', 'x-refresh-tier': tier };
-  // The edge keeps it for the whole tier; browsers (and image proxies like GitHub's) recheck within the hour.
-  await cache?.put(req, new Response(body, { headers: { ...headers, 'cache-control': `public, max-age=${seconds}` } })).catch(() => undefined);
-  return new Response(body, { headers: { ...headers, 'cache-control': `public, max-age=${Math.min(seconds, site.embed.browserMaxAge)}` } });
+  if (await guard?.()) throw new UpstreamError('Too many lookups. Please wait a minute and try again.', 429);
+  const e = await embedData(kind, id);
+  await edge()
+    ?.put(new Request(embedKey(origin, kind, id)), new Response(JSON.stringify(e), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${e.refresh.seconds}` } }))
+    .catch(() => undefined);
+  return e;
 }
 
 /* ---------- Drawing ---------- */
@@ -296,35 +316,71 @@ export function badgeSvg(e: Embed, style: BadgeStyle, theme: EmbedTheme): string
   return style === 'card' ? cardBadge(e, theme === 'dark') : flatBadge(e);
 }
 
-/** The iframe card: a whole-card link to the page, light/dark by the device unless `theme` says. No scripts. */
-export function widgetHtml(e: Embed, theme: EmbedTheme): string {
-  const vars = (dark: boolean) => {
-    const c = palette(dark);
-    return `--canvas:${c.canvas};--surface:${c.surface};--ink:${c.ink};--muted:${c.muted};--line:${c.line};--primary:${c.primary};--alive:${c.alive};--dead:${c.dead};--unknown:${c.unknown};--tone:${toneOf(c, e.tone)}`;
-  };
-  const colors =
-    theme === 'auto' ? `:root{${vars(false)}}@media (prefers-color-scheme:dark){:root{${vars(true)}}}` : `:root{${vars(theme === 'dark')}}`;
+const themeVars = (dark: boolean) => {
+  const c = palette(dark);
+  return `--canvas:${c.canvas};--surface:${c.surface};--ink:${c.ink};--muted:${c.muted};--line:${c.line};--primary:${c.primary};--alive:${c.alive};--dead:${c.dead};--unknown:${c.unknown}`;
+};
+
+const CARD_CSS = `*{box-sizing:border-box;margin:0}
+.card{display:flex;gap:14px;height:100%;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;color:var(--ink);text-decoration:none;overflow:hidden;font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;text-align:left}
+.card:hover{border-color:var(--primary)}.card:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+img,.noimg{flex:none;width:84px;height:126px;border-radius:8px;object-fit:cover;background:var(--line)}img.gone{filter:grayscale(.85) sepia(.15)}
+.body{min-width:0;flex:1;display:flex;flex-direction:column}.name{font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sub,.counts,.note,.brand{font-size:12px;color:var(--muted)}.sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head{margin-top:8px;font-size:15px;font-weight:700}.t-alive{color:var(--alive)}.t-dead,.dead{color:var(--dead)}.t-mixed{color:var(--primary)}.t-unknown{color:var(--muted)}
+.bar{display:flex;height:8px;margin-top:6px;border-radius:4px;overflow:hidden;background:var(--unknown)}.bar i{display:block;height:100%}.bar .a{background:var(--alive)}.bar .d{background:var(--dead)}
+.counts{margin-top:4px}.note{margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand{margin-top:auto;padding-top:4px;display:flex;justify-content:space-between;gap:8px}.brand b{color:var(--ink)}.brand b span{color:var(--primary)}`;
+
+/**
+ * Styles for the script widget's Shadow DOM (served inside /embed/v1.js):
+ * light, dark by the device, or what the element's data-theme says.
+ */
+export const shadowCss = () =>
+  `:host{display:block;max-width:420px;${themeVars(false)}}@media (prefers-color-scheme:dark){:host(:not([data-theme="light"])){${themeVars(true)}}}:host([data-theme="dark"]){${themeVars(true)}}\n${CARD_CSS}\n.card{height:auto}`; // In the host page the card sizes to its content (height:100% misbehaves in quirks-mode pages).
+
+/** The card itself: a whole-card link to the page. Same markup in the iframe and the script widget. */
+export function cardHtml(e: Embed): string {
   const s = e.stats;
   const total = s ? s.alive + s.dead + s.unknown || 1 : 1;
   const pct = (n: number) => `${((n / total) * 100).toFixed(1)}%`;
-  const bar = s ? `<div class="bar" aria-hidden="true"><i style="width:${pct(s.alive)};background:var(--alive)"></i><i style="width:${pct(s.dead)};background:var(--dead)"></i></div><p class="counts">${s.alive} alive · ${s.dead} dead${s.unknown ? ` · ${s.unknown} unknown` : ''}</p>` : '';
+  const bar = s ? `<div class="bar" aria-hidden="true"><i class="a" style="width:${pct(s.alive)}"></i><i class="d" style="width:${pct(s.dead)}"></i></div><p class="counts">${s.alive} alive · ${s.dead} dead${s.unknown ? ` · ${s.unknown} unknown` : ''}</p>` : '';
   const mark = e.person?.status === 'dead' ? '<span class="dead">† </span>' : '';
   const img = e.image
     ? `<img src="${esc(e.image)}" alt="" width="84" height="126" loading="lazy" class="${e.person?.status === 'dead' ? 'gone' : ''}">`
     : `<div class="noimg" aria-hidden="true"></div>`;
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(`${e.name}: ${e.headline}`)} · ${site.name}</title><link rel="canonical" href="${site.url}${e.path}"><style>${colors}
-*{box-sizing:border-box;margin:0}html,body{background:transparent;height:100%}body{font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;color:var(--ink);padding:2px}
-a.card{display:flex;gap:14px;height:100%;padding:14px;background:var(--surface);border:1px solid var(--line);border-radius:14px;color:inherit;text-decoration:none;overflow:hidden}
-a.card:hover{border-color:var(--primary)}a.card:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
-img,.noimg{flex:none;width:84px;height:126px;border-radius:8px;object-fit:cover;background:var(--line)}img.gone{filter:grayscale(.85) sepia(.15)}
-.body{min-width:0;flex:1;display:flex;flex-direction:column}.name{font-size:17px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.sub,.counts,.note,.brand{font-size:12px;color:var(--muted)}.sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.head{margin-top:8px;font-size:15px;font-weight:700;color:var(--tone)}.dead{color:var(--dead)}
-.bar{display:flex;height:8px;margin-top:6px;border-radius:4px;overflow:hidden;background:var(--unknown)}.bar i{display:block;height:100%}
-.counts{margin-top:4px}.note{margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.brand{margin-top:auto;padding-top:4px;display:flex;justify-content:space-between;gap:8px}.brand b{color:var(--ink)}.brand b span{color:var(--primary)}
-</style></head><body><a class="card" href="${esc(e.url)}" target="_blank" rel="noopener">${img}<div class="body"><p class="name">${mark}${esc(e.name)}</p><p class="sub">${esc(e.subtitle)}</p><p class="head">${esc(e.headline)}</p>${bar}${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}<p class="brand"><b>Cast<span>Casket</span></b><span>Checked ${esc(formatDate(e.checkedAt.slice(0, 10)))}</span></p></div></a></body></html>`;
+  return `<a class="card" href="${esc(e.url)}" target="_blank" rel="noopener">${img}<div class="body"><p class="name">${mark}${esc(e.name)}</p><p class="sub">${esc(e.subtitle)}</p><p class="head t-${e.tone}">${esc(e.headline)}</p>${bar}${e.note ? `<p class="note">${esc(e.note)}</p>` : ''}<p class="brand"><b>Cast<span>Casket</span></b><span>Checked ${esc(formatDate(e.checkedAt.slice(0, 10)))}</span></p></div></a>`;
 }
+
+/** The iframe page (the no-script fallback): the card, light/dark by the device unless `theme` says. No scripts. */
+export function widgetHtml(e: Embed, theme: EmbedTheme): string {
+  const colors = theme === 'auto' ? `:root{${themeVars(false)}}@media (prefers-color-scheme:dark){:root{${themeVars(true)}}}` : `:root{${themeVars(theme === 'dark')}}`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(`${e.name}: ${e.headline}`)} · ${site.name}</title><link rel="canonical" href="${site.url}${e.path}"><style>${colors}
+html,body{background:transparent;height:100%;margin:0}body{padding:2px;box-sizing:border-box}
+${CARD_CSS}</style></head><body>${cardHtml(e)}</body></html>`;
+}
+
+/**
+ * The loader script, /embed/v1.js: finds every `.castcasket[data-kind][data-id]`,
+ * asks for all of them in one request (/api/v1/embed?items=…, 20 per call),
+ * and draws each card in its own Shadow DOM so neither page's CSS leaks. The
+ * link inside the element stays as the fallback (and a plain backlink) if
+ * anything fails. Items the server hasn't worked out yet come back pending
+ * and are asked for again shortly. `CastCasket.load()` picks up elements
+ * added later. Breaking changes get /embed/v2.js.
+ */
+export function loaderScript(origin: string): string {
+  return `/* ${site.name} embeds v1: ${site.url}/widgets */
+(function(){var w=window,C=w.CastCasket=w.CastCasket||{};if(C.load)return;var O=${JSON.stringify(origin)},M=${MAX_BATCH},CSS=${JSON.stringify(shadowCss())};
+function draw(els,item){for(var i=0;i<els.length;i++){var el=els[i],r=el.shadowRoot||el.attachShadow({mode:"open"});r.innerHTML="<style>"+CSS+"</style>"+item.html;el.setAttribute("data-cc-ready","")}}
+function ask(map,keys,tries){for(var i=0;i<keys.length;i+=M)(function(chunk){fetch(O+"/api/v1/embed?items="+chunk.join(",")).then(function(r){return r.ok?r.json():null}).then(function(d){if(!d)return;var again=[];d.items.forEach(function(it){if(it.html)draw(map[it.key]||[],it);else if(it.pending)again.push(it.key)});if(again.length&&tries<3)setTimeout(function(){ask(map,again,tries+1)},1500*(tries+1))}).catch(function(){})})(keys.slice(i,i+M))}
+C.load=function(root){var els=(root||document).querySelectorAll(".castcasket[data-kind][data-id]:not([data-cc-seen])"),map={},keys=[];for(var i=0;i<els.length;i++){var el=els[i],k=el.getAttribute("data-kind")+":"+parseInt(el.getAttribute("data-id"),10);el.setAttribute("data-cc-seen","");if(!/^(movie|tv|person):[1-9]\\d*$/.test(k)||!el.attachShadow)continue;if(!map[k]){map[k]=[];keys.push(k)}map[k].push(el)}if(keys.length)ask(map,keys,0)};
+if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",function(){C.load()});else C.load()})();
+`;
+}
+
+/** Most items in one /api/v1/embed?items= call. */
+export const MAX_BATCH = 20;
 
 /** ?theme= and ?style= read safely. */
 export const parseTheme = (v: string | null): EmbedTheme => (v === 'light' || v === 'dark' ? v : 'auto');

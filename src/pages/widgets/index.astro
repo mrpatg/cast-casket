@@ -16,8 +16,9 @@ const t = site.embed.tiers;
     </p>
     <h2>How to get one</h2>
     <p>
-      Open any movie, show or person and press <strong>Embed</strong> next to Share. You'll get a preview and code to copy: a live card for web pages (an
-      <code>&lt;iframe&gt;</code>), and image badges that work anywhere a picture does, Markdown included.
+      Open any movie, show or person and press <strong>Embed</strong> next to Share. You'll get a preview and code to copy: a live widget for web pages (a link
+      plus one small script; several widgets on a page load in one request), an <code>&lt;iframe&gt;</code> for sites that strip scripts, and image badges that work
+      anywhere a picture does, Markdown included.
     </p>
     <h2>How often they update</h2>
     <p>Each embed refreshes on its own schedule, depending on how likely it is to change:</p>
@@ -30,7 +31,9 @@ const t = site.embed.tiers;
     <p>However many people see your page, the numbers are worked out at most that often, so embeds stay fast and cost nothing to show.</p>
     <h2>For developers</h2>
     <p>
-      The addresses are <code>/embed/&#123;movie|tv|person&#125;/&#123;id&#125;</code> (card, <code>?theme=light|dark</code>),
+      The widget is <code>&lt;div class="castcasket" data-kind="movie" data-id="603"&gt;</code> plus <code>/embed/v1.js</code>, which reads
+      <code>/api/v1/embed?items=movie:603,person:6384</code> (up to 20 at once; call <code>CastCasket.load()</code> after adding widgets later). The other addresses are
+      <code>/embed/&#123;movie|tv|person&#125;/&#123;id&#125;</code> (iframe card, <code>?theme=light|dark</code>),
       <code>/badge/&#123;kind&#125;/&#123;id&#125;.svg</code> (<code>?style=card</code>, <code>&amp;theme=dark</code>) and the JSON behind them at
       <code>/api/v1/embed/&#123;kind&#125;/&#123;id&#125;</code>, with the refresh tier and when it's next checked. Ids are TMDB ids. See the <a class="text-primary underline" href="/api">API docs</a>.
     </p>

@@ -152,7 +152,9 @@ export const site = {
    * - watch: a living person aged `watchAge`+, or a title from `watchYears`+ years ago with living cast
    * - active: anyone else still alive, or nothing known yet
    * - settled: everyone on record has died
-   * Browsers keep a copy at most `browserMaxAge` seconds.
+   * Browsers keep a copy at most `browserMaxAge` seconds. A batch call from the
+   * loader script (/api/v1/embed?items=…) works out at most `batchLookups`
+   * uncached items; the rest come back pending and the script asks again.
    */
   embed: {
     tiers: { news: 60 * 60, watch: 60 * 60 * 6, active: 60 * 60 * 24, settled: 60 * 60 * 24 * 7 },
@@ -160,6 +162,7 @@ export const site = {
     watchAge: 80,
     watchYears: 40,
     browserMaxAge: 60 * 60,
+    batchLookups: 5,
   },
   /** Who made it: shown in the footer and on /about. */
   creator: {

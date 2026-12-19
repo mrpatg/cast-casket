@@ -49,7 +49,7 @@ src/
   lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
   lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
-  lib/embed.ts          # embeds for other sites: /embed/{kind}/{id} (iframe card), /badge/{kind}/{id}.svg, /api/v1/embed/…, /widgets pages; refresh tiers (site.embed)
+  lib/embed.ts          # embeds for other sites: /embed/v1.js loader + /api/v1/embed?items= batch (main), /embed/{kind}/{id} iframe fallback, /badge/…svg, /widgets pages; refresh tiers (site.embed)
   lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
   lib/community.ts      # followers ("follow" = favorite), picks, daily interest log (table interest_day), personCommunity()/titleCommunity()
   lib/watch.ts          # where to watch (TMDB watch providers = JustWatch data): one cached call per title, country from CF-IPCountry (pages) or ?region= (API), default US
@@ -162,10 +162,14 @@ src/
   compiles wasm at runtime, which Workers forbid). Fonts are TTF in
   `src/assets/og` imported as `.bin`; wasm is imported with `?module`.
 - **Embeds** (`lib/embed.ts`, `/widgets`, Embed button on movie, show and person
-  pages). Iframe card (`/embed/…`, no scripts, framable anywhere: the middleware
-  skips `x-frame-options` there and doesn't count those loads as arrivals), SVG
-  badges (`/badge/…svg`, `flat` or `card`) and their JSON. Each answer sits in the
-  edge cache for its refresh tier (`site.embed.tiers`: news 1 h, watch 6 h, active
+  pages). The main embed is a `div.castcasket` plus `/embed/v1.js` (versioned:
+  breaking changes get v2), which batches every widget on a page into one
+  `/api/v1/embed?items=` call and draws cards in a Shadow DOM; the batch works out
+  at most `site.embed.batchLookups` uncached items (rest `pending`). Fallbacks: the
+  iframe card (`/embed/{kind}/{id}`, no scripts, framable anywhere: the middleware
+  skips `x-frame-options` there and doesn't count those loads as arrivals) and SVG
+  badges (`/badge/…svg`, `flat` or `card`). The Embed data (`cachedEmbed()`) sits in the
+  edge cache for its refresh tier, one copy for every format (`site.embed.tiers`: news 1 h, watch 6 h, active
   1 day, settled 7 days), so views cost nothing past one build per tier per data
   center. Titles read the saved tally and are looked up again only when it's
   older than the tier. The per-IP limit applies only on a cache miss. Clicks come

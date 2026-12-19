@@ -19,6 +19,7 @@ export const GET: APIRoute = () =>
       personCredits: '/api/v1/person/{tmdbId}/credits?genre={slug}&kind={movie|tv}&sort={popular|newest|oldest}&page={page}',
       genres: '/api/v1/genres',
       embed: '/api/v1/embed/{movie|tv|person}/{tmdbId}',
+      embeds: '/api/v1/embed?items={kind}:{tmdbId},{kind}:{tmdbId}',
       changelog: '/api/v1/changelog',
       collections: '/api/v1/collections?view={live|archive}&page={page}&limit={n}',
       collection: '/api/v1/collections/{slug}',
