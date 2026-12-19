@@ -135,6 +135,9 @@ test('openapi: public responses match the schemas', async ({ request }) => {
   await matches(doc, '/api/v1/person/{id}/credits', 'get', await request.get('/api/v1/person/20/credits?genre=drama&sort=newest&page=1&limit=5'));
   await matches(doc, '/api/v1/person/{id}/credits', 'get', await request.get('/api/v1/person/20/credits?sort=nope'));
   await matches(doc, '/api/v1/genres', 'get', await request.get('/api/v1/genres'));
+  await matches(doc, '/api/v1/embed/{kind}/{id}', 'get', await request.get('/api/v1/embed/movie/9001'));
+  await matches(doc, '/api/v1/embed/{kind}/{id}', 'get', await request.get('/api/v1/embed/person/1'));
+  await matches(doc, '/api/v1/embed/{kind}/{id}', 'get', await request.get('/api/v1/embed/movie/123456'));
   await matches(doc, '/api/v1/search', 'get', await request.get('/api/v1/search?q=all&genre=comedy&kind=tv&deadMin=10&deadMax=90&yearMin=1900&yearMax=2000'));
   await matches(doc, '/api/v1/search', 'get', await request.get('/api/v1/search?q=all&genre=nope'));
   await matches(doc, '/api/v1/lists/{name}', 'get', await request.get('/api/v1/lists/recent-losses?genre=drama&kind=movie&deadMin=10&deadMax=90&page=1&limit=5'));

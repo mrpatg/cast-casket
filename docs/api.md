@@ -32,6 +32,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /lists/{name}?page={n}&limit={n}` | `{ name, heading, short, description, filters, page, limit, total, totalPages, hasMore, items }`, paged and filtered ([below](#filters-and-pages)). `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `genres` and `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`: `path` (their person page), `titles` (up to 4, biggest cast first), `latest` (most recent saved title, with `kind` and `year`) and `credits` (`{ movies, shows }` counts)). See `src/lib/lists.ts` |
 | `GET /collections?view={live\|archive}&page={n}&limit={n}` | `{ view, items, page, limit, total, totalPages, hasMore }`: special collections (hand-picked by the site owner). `live` (default) is what's live now, featured first; `archive` is ended or archived ones, most recent first. Items are `CollectionSummary`: `{ slug, name, description, path, url, state, featured, startsAt, endsAt, counts: { people, movies, shows, total }, images, updatedAt }` |
 | `GET /collections/{slug}` | `Collection`: the summary plus `people` (same shape as pick list people: status, ages, photo, links, `note`, `position`), `titles` (`{ kind, id, name, path, year, poster, note, position, tally }`, `tally` being the saved `ListTitle` or null), `stats` (people), `titleStats` (across the titles' casts), `headline`. Drafts and scheduled ones are 404. See `src/lib/collections.ts` |
+| `GET /embed/{kind}/{id}` | `Embed`: what a [badge or embedded card](#embeds) shows (`name`, `subtitle`, `headline`, `short`, `tone`, `stats` for titles or `person` for people, `note`, `checkedAt`), its `refresh` (`tier`, `seconds`, `nextCheck`) and the code to paste (`embed`: `widget`, `badge`, `card`, `iframe`, `html`, `markdown`). `kind` is `movie`, `tv` or `person`. Edge-cached for its tier. See `src/lib/embed.ts` |
 | `GET /genres` | `{ items: [{ slug, name, movie, tv }] }`: every genre filter, with the TMDB movie and TV genre ids it covers |
 | `POST /reports` | "Report a mistake": `{ kind: "person"\|"movie"\|"tv", id, problem: "status"\|"dates"\|"photo"\|"links"\|"other", note? }` (note up to 500 characters). No account; 5 a minute per IP. `201 { ok, id, count }`; the same open problem reported again adds to `count`. Keeps no IP, email or account |
 | `GET /changelog` | `{ build: { version, built }, items }`: the running build (short commit, build time) and every change to the site, newest first. Items are `{ date, pr, title, changes, url }` (`pr` and `url` are null for changes from before pull requests). Same data as `/changelog`, from `src/config/changelog.ts` |
@@ -81,6 +82,27 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 ```
 
 (Numbers above are illustrative, not live data.)
+
+## Embeds
+
+Badges and small live cards for other sites (`src/lib/embed.ts`, `/widgets`, and an **Embed**
+button on every movie, show and person page that opens `/widgets/{kind}/{id}` with the code):
+
+| Address | What |
+| --- | --- |
+| `/embed/{movie\|tv\|person}/{id}?theme=auto\|light\|dark` | HTML card for an `<iframe>` (420×180), linking to the page. No scripts or cookies; any site may frame it |
+| `/badge/{kind}/{id}.svg?style=flat\|card&theme=light\|dark` | SVG badge: `flat` like a shields.io badge ("Midnight Ferry \| 40% gone"), `card` 400×112 with the status bar (dark only for `card`) |
+| `/api/v1/embed/{kind}/{id}` | The same data as JSON |
+
+**Refresh tiers.** How long each is kept depends on how likely it is to change (`site.embed`):
+`news` 1 hour (a death in the last 30 days), `watch` 6 hours (a living person 80+, or a cast
+from 40+ years ago with someone alive), `active` 1 day (anyone else alive, or nothing known),
+`settled` 7 days (everyone on record has died). The answer goes in the edge cache for that long
+(per data center), so a badge on a busy page costs one lookup per tier however often it's seen,
+and one nobody views costs nothing. Browsers keep it at most an hour. Titles read the saved tally
+and are looked up again only when it's older than the tier (and then saved for everyone). The
+per-IP limit counts only cache misses. Clicks come back tagged `?ref=embed` (growth report:
+source `embed`, channel `referral`); loads inside other sites aren't counted as arrivals.
 
 ## Status rules
 

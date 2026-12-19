@@ -77,6 +77,9 @@ const caption = (c: (typeof mainCast)[number]) =>
         <p class="mt-3 flex flex-wrap gap-2">
           <FavButton kind={followKind} id={page.id} name={followName} label count={page.community?.followers} />
           <button type="button" data-share class="rounded-lg bg-primary px-2.5 py-1 text-sm font-semibold text-primary-foreground hover:opacity-90">Share</button>
+          {(page.kind === 'movie' || page.kind === 'tv') && (
+            <a href={`/widgets/${page.kind}/${page.id}`} rel="nofollow" data-embed-link class="rounded-lg bg-surface px-2.5 py-1 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft">Embed</a>
+          )}
           {links.map((l) => (
             <a href={l.href} target="_blank" rel="noopener" class="rounded-lg bg-surface px-2.5 py-1 text-sm font-semibold text-primary ring-1 ring-line hover:bg-primary-soft">{l.label}</a>
           ))}

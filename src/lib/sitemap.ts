@@ -41,6 +41,7 @@ export async function pageEntries(): Promise<SitemapEntry[]> {
     { path: '/collections' },
     ...collections,
     { path: '/about' },
+    { path: '/widgets' },
     { path: '/status' },
     { path: '/privacy' },
     { path: '/terms' },

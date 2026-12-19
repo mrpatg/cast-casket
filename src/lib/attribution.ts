@@ -62,6 +62,8 @@ export function cleanSource(raw: string | null | undefined): string | null {
 /** Which channel a source belongs to (for grouping in the report). */
 export function channelOf(source: string): Channel {
   if (source === 'share') return 'share';
+  // Clicks on badges and widgets embedded on other sites (src/lib/embed.ts).
+  if (source === 'embed') return 'referral';
   if (source === 'direct') return 'direct';
   if (source === 'unknown') return 'unknown';
   const known = BY_SOURCE.get(source);
@@ -89,7 +91,7 @@ export function landingOf(pathname: string): string {
  */
 export function sourceOf(url: URL, referer: string | null): string | null {
   const tagged = cleanSource(url.searchParams.get('ref') ?? url.searchParams.get('utm_source'));
-  if (tagged) return tagged === 'share' || BY_SOURCE.has(tagged) ? tagged : `campaign-${tagged}`.slice(0, 41);
+  if (tagged) return tagged === 'share' || tagged === 'embed' || BY_SOURCE.has(tagged) ? tagged : `campaign-${tagged}`.slice(0, 41);
   if (!referer) return 'direct';
   let host: string;
   try {

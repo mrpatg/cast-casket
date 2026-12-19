@@ -49,6 +49,7 @@ src/
   lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
   lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
+  lib/embed.ts          # embeds for other sites: /embed/{kind}/{id} (iframe card), /badge/{kind}/{id}.svg, /api/v1/embed/…, /widgets pages; refresh tiers (site.embed)
   lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
   lib/community.ts      # followers ("follow" = favorite), picks, daily interest log (table interest_day), personCommunity()/titleCommunity()
   lib/watch.ts          # where to watch (TMDB watch providers = JustWatch data): one cached call per title, country from CF-IPCountry (pages) or ?region= (API), default US
@@ -160,6 +161,15 @@ src/
 - **Share images.** Hand-laid-out SVG + resvg, no satori (newer satori
   compiles wasm at runtime, which Workers forbid). Fonts are TTF in
   `src/assets/og` imported as `.bin`; wasm is imported with `?module`.
+- **Embeds** (`lib/embed.ts`, `/widgets`, Embed button on movie, show and person
+  pages). Iframe card (`/embed/…`, no scripts, framable anywhere: the middleware
+  skips `x-frame-options` there and doesn't count those loads as arrivals), SVG
+  badges (`/badge/…svg`, `flat` or `card`) and their JSON. Each answer sits in the
+  edge cache for its refresh tier (`site.embed.tiers`: news 1 h, watch 6 h, active
+  1 day, settled 7 days), so views cost nothing past one build per tier per data
+  center. Titles read the saved tally and are looked up again only when it's
+  older than the tier. The per-IP limit applies only on a cache miss. Clicks come
+  back `?ref=embed` (source `embed`, channel `referral`).
 - **Link previews.** `Layout.astro` writes Open Graph and Twitter tags into
   the server HTML on every page (crawlers don't run scripts). Title pages use
   their header backdrop (`backdropLarge`, 1280×720), falling back to the share

@@ -23,7 +23,11 @@ function secure(response: Response, url: URL): Response {
     h.set('x-content-type-options', 'nosniff');
     h.set('referrer-policy', 'strict-origin-when-cross-origin');
     h.set('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=()');
-    if (!url.pathname.startsWith('/api/')) {
+    if (url.pathname.startsWith('/embed/')) {
+      // Embeds (src/lib/embed.ts) are made to be framed by any site.
+      h.delete('x-frame-options');
+      h.set('content-security-policy', "frame-ancestors *; base-uri 'none'; object-src 'none'; script-src 'none'");
+    } else if (!url.pathname.startsWith('/api/')) {
       h.set('x-frame-options', 'DENY');
       h.set('content-security-policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
     }
@@ -67,7 +71,8 @@ export const onRequest = defineMiddleware(async (context, next) => {
   const viewed = response.status === 200 ? VIEWED.exec(url.pathname) : null;
   if (viewed) recordView(viewed[1] as ThingKind, Number(viewed[2]), request);
   // Where visitors come from (first page view or a tagged link), for the owner's growth report.
-  if (!url.pathname.startsWith('/api/')) trackArrival(request, url, response);
+  // Embeds load inside other sites' pages: not arrivals (their clicks come back tagged ?ref=embed).
+  if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/embed/')) trackArrival(request, url, response);
   return secure(response, url);
 });
 
