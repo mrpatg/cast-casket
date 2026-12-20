@@ -6,6 +6,7 @@ import DeathRow from '../components/DeathRow.astro';
 import CollectionCard from '../components/CollectionCard.astro';
 import { featuredCollections, type CollectionSummary } from '../lib/collections';
 import { site } from '../config/site';
+import { homeExamples } from '../config/examples';
 import { LISTS, recentDeaths, recentLosses, type ListDeath, type ListTitle } from '../lib/lists';
 
 let losses: ListTitle[] = [];
@@ -18,6 +19,7 @@ try {
   console.error('home lists failed', err);
 }
 const featured = await featuredPromise;
+const examples = homeExamples();
 ---
 
 <Layout hideSearch>
@@ -28,10 +30,10 @@ const featured = await featuredPromise;
     <div class="mt-8 text-left">
       <SearchBox autofocus />
     </div>
-    <p class="mt-5 flex flex-wrap justify-center gap-2 text-sm">
+    <p class="mt-5 flex flex-wrap justify-center gap-2 text-sm" data-home-examples>
       <span class="text-muted">Try</span>
-      {site.home.examples.map((q) => (
-        <a href={`/search?q=${encodeURIComponent(q)}`} class="rounded-lg bg-surface px-2.5 py-1 ring-1 ring-line hover:bg-primary-soft">{q}</a>
+      {examples.map((e) => (
+        <a href={e.path} class="rounded-lg bg-surface px-2.5 py-1 ring-1 ring-line hover:bg-primary-soft">{e.title}</a>
       ))}
     </p>
     <div class="mx-auto mt-10 flex max-w-sm items-center justify-center gap-6 text-sm text-muted">

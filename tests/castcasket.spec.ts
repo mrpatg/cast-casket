@@ -6,6 +6,7 @@
 import { execSync } from 'node:child_process';
 import { expect, test } from '@playwright/test';
 import { clip, moreCredits, shortRole } from '../src/lib/format';
+import { classics, homeExamples, recent } from '../src/config/examples';
 
 const MOCK = `http://127.0.0.1:${process.env.MOCK_UPSTREAM_PORT ?? '8799'}`;
 
@@ -50,6 +51,30 @@ test('search from the home page lists movies, shows and people', async ({ page }
   await expect(person.getByRole('button', { name: 'Follow Ada Whitlock' })).toBeVisible();
   await expect(person.getByRole('button', { name: 'Add Ada Whitlock to your picks' })).toBeVisible();
   await expect(results.nth(0).getByRole('button', { name: 'Follow Midnight Ferry' })).toBeVisible();
+});
+
+test('home page examples link straight to titles and mix classics with new ones', async ({ page }) => {
+  await page.goto('/');
+  const links = page.locator('[data-home-examples] a');
+  await expect(links).toHaveCount(4);
+  for (const href of await links.evaluateAll((as) => as.map((a) => a.getAttribute('href') ?? ''))) {
+    expect(href).toMatch(/^\/(movie|tv)\/\d+-[a-z0-9-]+$/);
+  }
+  const ids = (list: { kind: string; id: number }[]) => new Set(list.map((e) => `${e.kind}:${e.id}`));
+  const old = ids(classics);
+  const fresh = ids(recent);
+  const seen = new Set<string>();
+  for (let h = 0; h < 48; h++) {
+    const set = homeExamples(new Date(Date.UTC(2026, 0, 1, h)));
+    const keys = set.map((e) => `${e.kind}:${e.id}`);
+    expect(new Set(keys).size).toBe(4);
+    expect(keys.filter((k) => old.has(k))).toHaveLength(2);
+    expect(keys.filter((k) => fresh.has(k))).toHaveLength(2);
+    expect(set.filter((e) => e.kind === 'movie')).toHaveLength(2);
+    keys.forEach((k) => seen.add(k));
+  }
+  // It rotates: two days of hours show far more than one set.
+  expect(seen.size).toBeGreaterThan(20);
 });
 
 test('suggestions include people', async ({ page }) => {
