@@ -6,21 +6,31 @@
 type Summary = { id: string; name: string; count: number; path: string };
 type Me = { user: { name: string }; favorites: { kind: string; id: number }[]; picks: Summary[]; followedPicks?: (Summary & { owner: { name: string } })[] };
 
-const signedIn = document.body.dataset.signedIn === 'true';
+// From the session cookie alone (no lookup); turned off when the API says the session is gone.
+let signedIn = document.body.dataset.signedIn === 'true';
 let me: Me | null = null;
 
 const toSignIn = () => {
   location.href = `/signin?next=${encodeURIComponent(location.pathname + location.search)}`;
 };
 
-async function api(method: string, path: string, body?: unknown) {
+/**
+ * Calls the JSON API. A 401 sends you to sign in only when you asked for
+ * something (a click); background loads pass `quiet` and just stay signed out,
+ * because a leftover or expired session cookie must never bounce a visitor
+ * off the page they opened.
+ */
+async function api(method: string, path: string, body?: unknown, quiet = false) {
   const res = await fetch(path, {
     method,
     headers: body === undefined ? {} : { 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) toSignIn();
+  if (res.status === 401) {
+    signedIn = false; // later clicks go straight to sign in
+    if (!quiet) toSignIn();
+  }
   if (!res.ok) throw new Error((data as { error?: string }).error ?? 'Something went wrong.');
   return data;
 }
@@ -161,6 +171,7 @@ document.addEventListener('click', async (e) => {
       loadMe();
       await mePromise;
     }
+    if (!signedIn) return toSignIn(); // the session turned out to be gone
     openPickDialog(pick);
   }
 });
@@ -247,7 +258,7 @@ let mePromise: Promise<void> | null = null;
 function loadMe() {
   if (!signedIn || meRequested || !document.querySelector('[data-fav-kind], [data-pick-person], [data-needs-me]')) return;
   meRequested = true;
-  mePromise = api('GET', '/api/v1/me')
+  mePromise = api('GET', '/api/v1/me', undefined, true)
     .then((data) => {
       me = data as Me;
       markFavorites();
