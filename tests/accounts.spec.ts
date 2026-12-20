@@ -369,3 +369,18 @@ test('"+ Pick" clicked before your lists have loaded waits for them', async ({ p
   await page.locator('[data-person-result="1"] [data-pick-person]').click();
   await expect(page.locator('#pick-dialog').getByRole('button', { name: /Quick list/ })).toBeVisible({ timeout: 5000 });
 });
+
+test('an expired session cookie never bounces a visitor to sign in', async ({ page }) => {
+  // A leftover cookie: the page thinks you might be signed in, the API says no.
+  await page.context().addCookies([{ name: 'better-auth.session_token', value: 'expired.token', url: 'http://localhost:8788' }]);
+  const me = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/me');
+  await page.goto('/search?q=harbor');
+  expect((await me).status()).toBe(401);
+  await page.locator('a[href^="/tv/9100"]').first().click();
+  await page.waitForURL(/\/tv\/9100/);
+  await page.waitForTimeout(1000);
+  await expect(page).toHaveURL(/\/tv\/9100/);
+  // Asking to follow still goes to sign in, and comes back here.
+  await page.locator('[data-fav-kind="tv"]').first().click();
+  await expect(page).toHaveURL(/\/signin\?next=%2Ftv%2F9100/);
+});
