@@ -1,0 +1,76 @@
+---
+/** /widgets/{movie|tv|person}/{id}: previews of the live card and badges for one title or person, with the code to paste. */
+import Layout from '../../../layouts/Layout.astro';
+import ErrorState from '../../../components/ErrorState.astro';
+import { embedData, everyText, isEmbedKind, TIER_REASONS, WIDGET_HEIGHT, WIDGET_WIDTH, type Embed } from '../../../lib/embed';
+import { parseId } from '../../../lib/http';
+import { load, type Loaded } from '../../../lib/page-load';
+
+const kind = Astro.params.kind;
+const id = parseId(Astro.params.id);
+const result: Loaded<Embed> =
+  isEmbedKind(kind) && id ? await load(() => embedData(kind, id)) : { ok: false, status: 404, title: 'Nothing here', message: 'Embeds are for movies, shows and people.' };
+if (!result.ok) Astro.response.status = result.status;
+const e = result.ok ? result.data : null;
+const what = e ? (e.kind === 'person' ? 'person' : e.kind === 'tv' ? 'show' : 'movie') : '';
+const boxes = e
+  ? [
+      { id: 'code-script', label: 'HTML (live widget, recommended)', value: e.embed.script },
+      { id: 'code-iframe', label: 'HTML (iframe, for sites that strip scripts)', value: e.embed.iframe },
+      { id: 'code-html', label: 'HTML (image badge)', value: e.embed.html },
+      { id: 'code-md', label: 'Markdown (image badge)', value: e.embed.markdown },
+      { id: 'code-card', label: 'Markdown (card badge)', value: e.embed.markdown.replace(e.embed.badge, e.embed.card) },
+    ]
+  : [];
+---
+
+<Layout title={e ? `Embed ${e.name}` : result.ok ? 'Embed' : result.title} description={e ? `Put a live ${what} card or badge for ${e.name} on your site. It updates on its own.` : undefined} noindex>
+  {e ? (
+    <article class="mx-auto max-w-3xl pt-8" data-widgets>
+      <p class="text-sm text-muted"><a class="text-primary hover:underline" href={e.path}>{e.name}</a> · <a class="text-primary hover:underline" href="/widgets">Embeds</a></p>
+      <h1 class="mt-1 font-display text-3xl">Embed {e.name}</h1>
+      <p class="mt-2 max-w-prose">
+        Put this {what} on your site, blog or README. It keeps itself up to date: this one refreshes about every <strong data-refresh>{everyText(e.refresh.seconds)}</strong>, because {TIER_REASONS[e.refresh.tier]}.
+      </p>
+
+      <h2 class="mt-8 font-display text-xl">Live widget</h2>
+      <p class="mt-1 text-sm text-muted">
+        For web pages: a link and one small script. The script draws the card right in your page, sized to fit, in its own Shadow DOM so your styles and ours never clash. Several on one page load in a single request. It follows the visitor's light or dark mode (add <code>data-theme="light"</code> or <code>"dark"</code> to pick one). If scripts are off, the link stays.
+      </p>
+      <div class="mt-3 max-w-[420px]" data-preview-script>
+        <div class="castcasket" data-kind={e.kind} data-id={e.id}><a class="text-primary underline" href={e.path}>{e.name} on CastCasket</a></div>
+      </div>
+      <script is:inline async src="/embed/v1.js"></script>
+
+      <h3 class="mt-6 font-semibold">No scripts allowed?</h3>
+      <p class="mt-1 text-sm text-muted">Some sites (WordPress.com, Medium, many forums) strip scripts but allow an iframe. Same card, fixed size (<code>?theme=light</code> or <code>?theme=dark</code> to pick colors).</p>
+      <iframe src={`/embed/${e.kind}/${e.id}`} title={`${e.name} on CastCasket`} width={WIDGET_WIDTH} height={WIDGET_HEIGHT} class="mt-3 max-w-full border-0" loading="lazy" data-preview-widget></iframe>
+
+      <h2 class="mt-8 font-display text-xl">Badges</h2>
+      <p class="mt-1 text-sm text-muted">Images, so they work anywhere a picture does: GitHub READMEs, forums, Notion, email signatures.</p>
+      <div class="mt-3 flex flex-wrap items-center gap-4">
+        <img src={`/badge/${e.kind}/${e.id}.svg`} alt={`${e.name}: ${e.headline}`} data-preview-badge />
+        <img src={`/badge/${e.kind}/${e.id}.svg?style=card`} alt={`${e.name}: ${e.headline}`} width="400" height="112" class="max-w-full" data-preview-card />
+        <img src={`/badge/${e.kind}/${e.id}.svg?style=card&theme=dark`} alt={`${e.name}: ${e.headline} (dark)`} width="400" height="112" class="max-w-full" />
+      </div>
+
+      <h2 class="mt-8 font-display text-xl">Code</h2>
+      <div class="mt-3 grid gap-4">
+        {boxes.map((b) => (
+          <div>
+            <div class="flex items-center justify-between gap-2">
+              <label for={b.id} class="text-sm font-semibold">{b.label}</label>
+              <button type="button" data-copy={b.id} class="rounded-lg bg-primary px-2.5 py-1 text-sm font-semibold text-primary-foreground hover:opacity-90">Copy</button>
+            </div>
+            <textarea id={b.id} readonly rows="3" class="mt-1 w-full resize-y rounded-xl bg-surface p-3 font-mono text-xs text-ink ring-1 ring-line">{b.value}</textarea>
+          </div>
+        ))}
+      </div>
+      <p class="mt-6 text-sm text-muted">
+        Developers: the same data is JSON at <a class="text-primary underline" href={`/api/v1/embed/${e.kind}/${e.id}`}>/api/v1/embed/{e.kind}/{e.id}</a>, with the refresh tier and when it's next checked.
+      </p>
+    </article>
+  ) : (
+    !result.ok && <ErrorState title={result.title} message={result.message} />
+  )}
+</Layout>

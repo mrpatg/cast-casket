@@ -1,0 +1,41 @@
+---
+/** /widgets: what embeds are, how often they refresh, and where to get the code. */
+import Layout from '../../layouts/Layout.astro';
+import { site } from '../../config/site';
+import { everyText } from '../../lib/embed';
+
+const t = site.embed.tiers;
+---
+
+<Layout title="Embeds" description={`Put a live ${site.name} card or badge for any movie, show or actor on your site. It keeps itself up to date.`}>
+  <article class="mx-auto max-w-prose pt-8 leading-relaxed [&_h2]:mt-6 [&_h2]:font-display [&_h2]:text-xl [&_p]:mt-2">
+    <h1 class="font-display text-3xl">Embed a movie, show or actor</h1>
+    <p>
+      Put a live {site.name} card or badge on your site, blog, forum post or README. It shows who from the cast is still alive (or whether an actor is), links back
+      here, and keeps itself up to date: no account, no key, nothing to maintain.
+    </p>
+    <h2>How to get one</h2>
+    <p>
+      Open any movie, show or person and press <strong>Embed</strong> next to Share. You'll get a preview and code to copy: a live widget for web pages (a link
+      plus one small script; several widgets on a page load in one request), an <code>&lt;iframe&gt;</code> for sites that strip scripts, and image badges that work
+      anywhere a picture does, Markdown included.
+    </p>
+    <h2>How often they update</h2>
+    <p>Each embed refreshes on its own schedule, depending on how likely it is to change:</p>
+    <ul class="mt-2 list-disc pl-5" data-tiers>
+      <li><strong>Every {everyText(t.news)}</strong> when someone in it died in the last {site.embed.newsDays} days, while the records settle.</li>
+      <li><strong>Every {everyText(t.watch)}</strong> for living people aged {site.embed.watchAge} or more, and casts from {site.embed.watchYears}+ years ago with someone still alive.</li>
+      <li><strong>Every {everyText(t.active)}</strong> for everyone else still with us.</li>
+      <li><strong>Every {everyText(t.settled)}</strong> once everyone on record has died.</li>
+    </ul>
+    <p>However many people see your page, the numbers are worked out at most that often, so embeds stay fast and cost nothing to show.</p>
+    <h2>For developers</h2>
+    <p>
+      The widget is <code>&lt;div class="castcasket" data-kind="movie" data-id="603"&gt;</code> plus <code>/embed/v1.js</code>, which reads
+      <code>/api/v1/embed?items=movie:603,person:6384</code> (up to 20 at once; call <code>CastCasket.load()</code> after adding widgets later). The other addresses are
+      <code>/embed/&#123;movie|tv|person&#125;/&#123;id&#125;</code> (iframe card, <code>?theme=light|dark</code>),
+      <code>/badge/&#123;kind&#125;/&#123;id&#125;.svg</code> (<code>?style=card</code>, <code>&amp;theme=dark</code>) and the JSON behind them at
+      <code>/api/v1/embed/&#123;kind&#125;/&#123;id&#125;</code>, with the refresh tier and when it's next checked. Ids are TMDB ids. See the <a class="text-primary underline" href="/api">API docs</a>.
+    </p>
+  </article>
+</Layout>

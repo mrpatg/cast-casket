@@ -140,6 +140,30 @@ export const site = {
     homeMax: 3,
     cacheSeconds: 300,
   },
+  /**
+   * Embeds (src/lib/embed.ts): the live widget (/embed/{kind}/{id}), image
+   * badges (/badge/{kind}/{id}.svg) and their JSON (/api/v1/embed/{kind}/{id}).
+   * Each one is kept in the edge cache for its refresh tier's seconds, so a
+   * badge on a busy page is drawn about once per tier per data center however
+   * often it's viewed, and one nobody views costs nothing. On a miss the
+   * saved tally is used unless it's older than the tier, then the title is
+   * looked up again (and saved, so every other embed and list benefits).
+   * - news: someone died in the last `newsDays` days (records still settling)
+   * - watch: a living person aged `watchAge`+, or a title from `watchYears`+ years ago with living cast
+   * - active: anyone else still alive, or nothing known yet
+   * - settled: everyone on record has died
+   * Browsers keep a copy at most `browserMaxAge` seconds. A batch call from the
+   * loader script (/api/v1/embed?items=…) works out at most `batchLookups`
+   * uncached items; the rest come back pending and the script asks again.
+   */
+  embed: {
+    tiers: { news: 60 * 60, watch: 60 * 60 * 6, active: 60 * 60 * 24, settled: 60 * 60 * 24 * 7 },
+    newsDays: 30,
+    watchAge: 80,
+    watchYears: 40,
+    browserMaxAge: 60 * 60,
+    batchLookups: 5,
+  },
   /** Who made it: shown in the footer and on /about. */
   creator: {
     name: 'Patrick Godbey',

@@ -497,6 +497,39 @@ const schemas: Record<string, Schema> = {
     checkedAt: dateTime(),
   }),
   AlertPrefs: obj({ deathAlerts: bool(), emailVerified: bool(), emailEnabled: bool('False when the server has no email sender.') }),
+
+  /* Embeds */
+  Embed: obj({
+    kind: oneOf(['movie', 'tv', 'person']),
+    id: tmdbId(),
+    name: str(),
+    path: str('Page on this site.'),
+    url: url('Full link to the page, tagged ?ref=embed.'),
+    image: nullable(url('Poster or photo (small).')),
+    subtitle: str('e.g. "Movie · 1999", "TV · 1994–2004" or "Born Sep 2, 1964 · aged 62".'),
+    headline: str('e.g. "12% of the cast has died" or "Still alive".'),
+    short: str('The flat badge\'s value, e.g. "12% gone", "all alive", "alive · 62", "died 2024".'),
+    tone,
+    stats: nullable(obj({ total: int(), alive: int(), dead: int(), unknown: int(), percentDead: nullable(int()) }), 'Movies and shows; null for people.'),
+    person: nullable(obj({ status: oneOf(['alive', 'dead', 'unknown']), born: nullable(date()), died: nullable(date()), age: nullable(int()), ageApproximate: bool() }), 'People; null for movies and shows.'),
+    note: nullable(str('Latest loss, last one standing, or what they\'re known for.')),
+    checkedAt: dateTime('When the numbers were last checked.'),
+    refresh: obj({
+      tier: oneOf(Object.keys(site.embed.tiers), 'news: a death in the last 30 days; watch: older living cast or person; active: anyone else alive; settled: everyone has died.'),
+      seconds: int('How long this is kept before it\'s worked out again.'),
+      nextCheck: dateTime(),
+    }),
+    embed: obj({
+      script: str('HTML to paste (recommended): a link inside a div.castcasket, plus the loader script.'),
+      loader: url('The loader script, /embed/v1.js.'),
+      widget: url('The card as an <iframe> page, for sites that strip scripts (?theme=light|dark).'),
+      badge: url('SVG badge.'),
+      card: url('Bigger SVG card badge (&theme=dark).'),
+      iframe: str('HTML to paste where scripts aren\'t allowed.'),
+      html: str('HTML image badge linking to the page.'),
+      markdown: str('Markdown image badge linking to the page.'),
+    }),
+  }),
 };
 
 /* ---------- Paths ---------- */
@@ -603,6 +636,54 @@ const paths: Record<string, Record<string, Schema>> = {
     get: {
       tags: ['Site'], summary: 'Health check: Worker, database and build', operationId: 'health',
       responses: { '200': ok(ref('Health')), '503': { description: 'Database unreachable or not migrated.', content: json(ref('Health')) } },
+    },
+  },
+  [`${V1}/embed`]: {
+    get: {
+      tags: ['Embeds'], summary: 'Several embeds at once, with their card markup', operationId: 'getEmbeds',
+      description: `What /embed/v1.js calls: one request for every widget on a page. Each item is read from the edge cache (kept for its refresh tier); at most ${site.embed.batchLookups} uncached ones are worked out per call and the rest come back \`pending: true\` to ask again shortly. Unknown ids come back with \`embed: null\` and \`pending: false\`. \`html\` is the card (draw it in a Shadow DOM with the script's styles).`,
+      parameters: [query('items', 'Up to 20 comma-separated `kind:id` pairs (`movie`, `tv` or `person`), e.g. `movie:603,person:6384`.', { type: 'string', example: 'movie:603,person:6384' }, true)],
+      responses: {
+        '200': ok(obj({ items: arr(obj({ key: str('"movie:603".'), embed: nullable(ref('Embed')), html: nullable(str('The card markup.')), pending: bool('Not worked out yet: ask again in a second or two.') })) })),
+        '400': err('No items, a bad item, or more than 20.'),
+        '429': lookupErrors['429'],
+      },
+    },
+  },
+  '/embed/v1.js': {
+    get: {
+      tags: ['Embeds'], summary: 'Loader script for live widgets', operationId: 'embedLoader',
+      description: 'Put `<div class="castcasket" data-kind="movie" data-id="603"><a href="…">fallback link</a></div>` on a page with `<script async src="https://castcasket.com/embed/v1.js"></script>`. It finds every such element, asks `/api/v1/embed` for all of them at once (20 per call) and draws each card in a Shadow DOM. `data-theme="light"` or `"dark"` overrides the device. Call `CastCasket.load()` after adding elements later. Cached a day; breaking changes get `/embed/v2.js`.',
+      responses: { '200': { description: 'JavaScript.', content: { 'text/javascript': { schema: { type: 'string' } } } } },
+    },
+  },
+  [`${V1}/embed/{kind}/{id}`]: {
+    get: {
+      tags: ['Embeds'], summary: 'What a badge or embedded card shows, with the code to paste', operationId: 'getEmbed',
+      description: `Same data as \`/embed/{kind}/{id}\` and \`/badge/{kind}/{id}.svg\`. Each is kept for its refresh tier (${Object.entries(site.embed.tiers).map(([k, v]) => `${k} ${v / 3600} h`).join(', ')}), so this answers from the edge cache most of the time; \`refresh.nextCheck\` says when it's worked out again.`,
+      parameters: [pathParam('kind', 'What to embed.', oneOf(['movie', 'tv', 'person'])), pathParam('id', 'TMDB id.')],
+      responses: { '200': ok(ref('Embed')), ...lookupErrors },
+    },
+  },
+  '/embed/{kind}/{id}': {
+    get: {
+      tags: ['Embeds'], summary: 'The card as an <iframe> page (no-script fallback)', operationId: 'embedWidget',
+      description: 'For sites that strip scripts. A small HTML card (420×180 suggested) linking to the page: poster or photo, the verdict, the status bar. No scripts or cookies; any site may frame it. Light or dark by the device unless `theme` is set. Cached for its refresh tier.',
+      parameters: [pathParam('kind', 'What to embed.', oneOf(['movie', 'tv', 'person'])), pathParam('id', 'TMDB id.'), query('theme', 'Colors.', oneOf(['auto', 'light', 'dark']))],
+      responses: { '200': { description: 'HTML page.', content: { 'text/html': { schema: { type: 'string' } } } }, '404': { description: 'No such thing.' } },
+    },
+  },
+  '/badge/{kind}/{file}': {
+    get: {
+      tags: ['Embeds'], summary: 'Image badge (SVG)', operationId: 'embedBadge',
+      description: '`/badge/movie/{id}.svg`, `/badge/tv/{id}.svg` or `/badge/person/{id}.svg`. `flat` (default) is a small two-part badge, e.g. "Midnight Ferry | 40% gone"; `card` is 400×112 with the status bar (`theme=dark` for dark backgrounds). Cached for its refresh tier.',
+      parameters: [
+        pathParam('kind', 'What to embed.', oneOf(['movie', 'tv', 'person'])),
+        pathParam('file', '`{id}.svg`.', { type: 'string', example: '603.svg' }),
+        query('style', 'Badge style.', oneOf(['flat', 'card'])),
+        query('theme', 'Card colors.', oneOf(['light', 'dark'])),
+      ],
+      responses: { '200': { description: 'SVG image.', content: { 'image/svg+xml': { schema: { type: 'string' } } } }, '404': { description: 'No such thing.' } },
     },
   },
   '/og/{kind}/{file}': {
@@ -1266,6 +1347,7 @@ const tags = [
   { name: 'Lists', description: 'Lists built from saved titles.' },
   { name: 'Site', description: 'Index, changelog, status and health.' },
   { name: 'Images', description: 'Share cards.' },
+  { name: 'Embeds', description: 'Badges and live cards for other sites, refreshed on a schedule that fits how likely they are to change.' },
   { name: 'Auth', description: 'Better Auth endpoints the app needs: sign up, sign in, sessions, email confirmation, password reset.' },
   { name: 'Account', description: 'Signed in: you and what you follow ("follow" is a favorite).' },
   { name: 'Pick lists', description: 'Named lineups of up to 20 people, shareable and followable.' },

@@ -69,6 +69,16 @@ document.addEventListener('click', async (e) => {
     input.focus();
     return;
   }
+  // "Copy" buttons on the embed page (/widgets/…): copy the code from the box they name.
+  const copy = (e.target as Element).closest<HTMLButtonElement>('[data-copy]');
+  if (copy) {
+    const box = document.getElementById(copy.dataset.copy ?? '') as HTMLTextAreaElement | null;
+    if (!box) return;
+    box.select();
+    await navigator.clipboard?.writeText(box.value).catch(() => {});
+    toast('Code copied.');
+    return;
+  }
   const share = (e.target as Element).closest<HTMLButtonElement>('[data-share]');
   if (share) {
     // Share sheet where there is one (phones), else copy the page's clean link.
