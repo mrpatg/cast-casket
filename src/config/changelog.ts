@@ -17,6 +17,14 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: '2026-12-20',
+    pr: 43,
+    title: 'No more surprise trips to the sign-in page',
+    changes: [
+      'Opening a movie or show with an old, expired sign-in no longer sends you to the sign-in page. You stay on the page, signed out, and only Follow or + Pick asks you to sign in.',
+    ],
+  },
+  {
     date: '2026-12-19',
     pr: 42,
     title: 'Embed a movie, show or actor on your site',
