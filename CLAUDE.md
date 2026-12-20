@@ -263,6 +263,12 @@ src/
   `docs/mobile/style-guide.md` and `docs/mobile/CastCasketTheme.kt` describe the
   look for the Android app. When colors in `site.ts` or `global.css`, radii or
   type change, update all three (a test checks tokens against `global.css`).
+- **Brand kit** (`brand/`). Logo files (mark and wordmark, light and dark, SVG
+  with outlined text plus PNG), palette image, social preview, a screenshot and
+  `brand/README.md` (what CastCasket is, voice, name, colors, type). The README
+  header uses them. If the mark, colors or tagline change, update `brand/` too:
+  regenerate the files from `Logo.astro`'s paths, `site.colors` and Open Sans
+  Bold (`src/assets/og/open-sans-700.bin`).
 - **Attribution.** TMDB's terms require the footer notice; keep it.
 - **Privacy and terms.** `/privacy` and `/terms` are linked from the footer and
   from Google's OAuth consent screen. Keep `/privacy` in step when accounts,

@@ -1,11 +1,42 @@
-# CastCasket
+<p align="center">
+  <a href="https://castcasket.com">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="brand/logo/castcasket-wordmark-dark.svg">
+      <img src="brand/logo/castcasket-wordmark-light.svg" alt="CastCasket" height="64">
+    </picture>
+  </a>
+</p>
 
-Search a movie or TV show and see its cast: who is alive, who has died, their
-ages, a photo, and links to Wikipedia and IMDb. Down to the season and the
-episode (guest stars included). A JSON API at `/api/v1` serves the same data
-to the Android app: OpenAPI 3.1 at `/openapi.json`, readable at `/api` (see also [docs/api.md](docs/api.md)).
+<p align="center"><strong>Who from the cast is still alive?</strong><br>
+Look up any movie or show and see which of its cast are alive and who has passed.<br>
+<a href="https://castcasket.com">castcasket.com</a> · <a href="https://castcasket.com/api">API</a> · <a href="https://castcasket.com/widgets">Embeds</a> · <a href="https://castcasket.com/changelog">Changelog</a> · <a href="brand/">Brand kit</a></p>
 
-**Stack:** Astro (SSR) · Cloudflare Workers · D1 + Drizzle ORM (lookup cache) · TypeScript · Tailwind CSS
+![A CastCasket movie page in dark mode: the verdict, the share of the cast that has died, and the main cast](brand/screenshots/movie-page-dark.jpg)
+
+## What it is
+
+CastCasket answers the question everyone asks halfway through a rerun: *wait,
+are they still alive?* Search a movie or TV show and see its cast: who is
+alive, who has died, their ages, a photo, and links to Wikipedia and IMDb.
+Down to the season and the episode (guest stars included).
+
+- **A verdict at a glance:** "About half and half", the share of the cast that
+  has died, the most recent death, and every cast member with their status.
+- **Careful with the facts:** Wikidata first, TMDB second. Alive means a birth
+  date, no death date and age 105 or under; everyone else is "unknown" and
+  left out of the numbers.
+- **Lists that fill themselves:** recent deaths, mostly-gone casts, and "last
+  one standing".
+- **Free accounts:** follow people and titles, get an email when someone you
+  follow dies, and share "picks" (a lineup of up to 20 cast members).
+- **Open:** a JSON API at `/api/v1` serves the same data to the Android app:
+  OpenAPI 3.1 at `/openapi.json`, readable at `/api` (see also
+  [docs/api.md](docs/api.md)). Embeddable cards for other sites at `/widgets`.
+
+Logo, colors, type, voice and ready-to-use copy are in the
+[brand kit](brand/README.md).
+
+**Stack:** Astro (SSR) · Cloudflare Workers · D1 + Drizzle ORM · TypeScript · Tailwind CSS
 **Data:** [TMDB](https://www.themoviedb.org/) (titles, cast, photos) and [Wikidata](https://www.wikidata.org/) (birth/death dates, Wikipedia and IMDb links)
 
 ## Prerequisites
