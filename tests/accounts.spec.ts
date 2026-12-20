@@ -371,6 +371,7 @@ test('"+ Pick" clicked before your lists have loaded waits for them', async ({ p
 });
 
 test('an expired session cookie never bounces a visitor to sign in', async ({ page }) => {
+  await page.setExtraHTTPHeaders({ 'cf-connecting-ip': '203.0.113.24' }); // its own per-IP lookup budget
   // A leftover cookie: the page thinks you might be signed in, the API says no.
   await page.context().addCookies([{ name: 'better-auth.session_token', value: 'expired.token', url: 'http://localhost:8788' }]);
   const me = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/v1/me');
