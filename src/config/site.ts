@@ -25,7 +25,6 @@ export const site = {
     heading: 'Who from the cast is still alive?',
     subheading: 'Search a movie or TV show to see its cast, who has died, and how the cast has aged.',
     placeholder: 'Search movies and TV shows',
-    examples: ['The Godfather', 'Cheers', 'The Golden Girls', 'Casablanca'],
   },
   colors: {
     light: { primary: '#8a3b2e', primaryForeground: '#ffffff', canvas: '#f6f2ee', surface: '#ffffff', ink: '#1e1a1d' },
