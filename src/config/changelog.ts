@@ -18,7 +18,7 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-21',
-    pr: 0,
+    pr: 61,
     title: 'An easier-to-read embeds page',
     changes: [
       'The embeds page is split into clear sections, with the update schedule in a table.',
