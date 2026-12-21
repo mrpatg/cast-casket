@@ -5,7 +5,7 @@
  */
 import { env } from 'cloudflare:workers';
 import { pendingMigrations } from './migrations';
-import { getOne, setMany } from './cache';
+import { edgeCached, getOne, readCacheSeconds, setMany } from './cache';
 import { emailEnabled } from './email';
 import { authConfigured } from './auth';
 import { shortCommit } from './build-info';
@@ -61,8 +61,13 @@ export async function siteStatus(): Promise<SiteStatus> {
   const services: SiteStatus['services'] = [];
   let counts: SiteStatus['counts'] = null;
   try {
-    const row = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM title) AS titles, (SELECT COUNT(*) FROM death) AS deaths').first<{ titles: number; deaths: number }>();
-    counts = { titles: row?.titles ?? 0, deaths: row?.deaths ?? 0 };
+    // The counts scan two big tables (about a second), so they come from the edge cache;
+    // a cheap query still checks the database on every view.
+    await env.DB.prepare('SELECT 1').first();
+    counts = await edgeCached('status:counts', readCacheSeconds(), async () => {
+      const row = await env.DB.prepare('SELECT (SELECT COUNT(*) FROM title) AS titles, (SELECT COUNT(*) FROM death) AS deaths').first<{ titles: number; deaths: number }>();
+      return { titles: row?.titles ?? 0, deaths: row?.deaths ?? 0 };
+    });
     services.push({ name: 'Database', ok: true, detail: 'Connected' });
   } catch (err) {
     console.error('status: database check failed', err);

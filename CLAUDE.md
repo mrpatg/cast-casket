@@ -89,6 +89,12 @@ src/
   1 day). Each cron run deletes the expired rows in one slice of the `cache`
   table (`site.cache.purgeWindow` rowids, cursor in `cache:purge-cursor`);
   never one DELETE over the whole table. Never cache failures.
+  Shared D1 reads that scan big tables (lists via `list()`, the home page
+  sections, status counts, sitemap files) sit in the edge cache for
+  `site.cache.reads` (`readCacheSeconds()`; tests set `READ_CACHE_SECONDS=0`),
+  and list genre counts in D1 for `site.cache.listGenres`. The home page asks
+  for `itemsOnly`. Uncached, they overloaded D1 on Dec 21 2026 ("D1 DB is
+  overloaded", /health 503): never run a full-table query per page view.
 - **Saved titles and lists.** `moviePage()`/`tvPage()` save the page with
   `waitUntil(saveTitle())` (at most hourly per title). The cron job
   (`*/10 * * * *`) adds one popular unsaved title and re-checks one stale
