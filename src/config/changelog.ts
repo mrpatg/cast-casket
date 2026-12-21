@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-21',
+    pr: 62,
+    title: 'Fixed the site slowing down and showing the database as down',
+    changes: [
+      'The home page, lists, status page and sitemap no longer re-count the whole database on every visit.',
+      'Pages load faster and the database stays reachable under heavy traffic.',
+    ],
+  },
+  {
+    date: '2026-12-21',
     pr: 61,
     title: 'An easier-to-read embeds page',
     changes: [
