@@ -111,6 +111,14 @@ test('embed: Embed buttons and the embed page with code', async ({ page, request
 
   await page.goto('/widgets');
   await expect(page.locator('[data-tiers] li')).toHaveCount(4);
+  // Sectioned, with the code in copyable blocks instead of inline in the text.
+  await expect(page.locator('[data-section]')).toHaveCount(3);
+  await expect(page.locator('[data-kinds] li')).toHaveCount(3);
+  await expect(page.locator('#dev-widget')).toContainText('<script async src="https://castcasket.com/embed/v1.js"></script>');
+  await expect(page.locator('#dev-batch')).toContainText('/api/v1/embed?items=movie:603,person:6384');
+  await expect(page.locator('[data-params] tbody tr')).toHaveCount(6);
+  await page.locator('[data-copy="dev-markdown"]').click();
+  await expect(page.getByText('Code copied.')).toBeVisible();
   expect(await (await request.get('/sitemaps/pages.xml')).text()).toContain('/widgets</loc>');
 });
 

@@ -79,13 +79,21 @@ document.addEventListener('click', async (e) => {
     input.focus();
     return;
   }
-  // "Copy" buttons on the embed page (/widgets/…): copy the code from the box they name.
+  // "Copy" buttons on the embed pages (/widgets, /widgets/…): copy the code from the box they name.
   const copy = (e.target as Element).closest<HTMLButtonElement>('[data-copy]');
   if (copy) {
-    const box = document.getElementById(copy.dataset.copy ?? '') as HTMLTextAreaElement | null;
+    const box = document.getElementById(copy.dataset.copy ?? '');
     if (!box) return;
-    box.select();
-    await navigator.clipboard?.writeText(box.value).catch(() => {});
+    // A <textarea> (per-title embed codes) or a <pre> (CodeBlock on /widgets).
+    let text: string;
+    if (box instanceof HTMLTextAreaElement) {
+      box.select();
+      text = box.value;
+    } else {
+      getSelection()?.selectAllChildren(box);
+      text = box.textContent ?? '';
+    }
+    await navigator.clipboard?.writeText(text).catch(() => {});
     toast('Code copied.');
     return;
   }
