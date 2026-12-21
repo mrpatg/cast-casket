@@ -97,8 +97,8 @@ function edge(): Cache | null {
 }
 
 /** Returns the edge-cached value for `key`, or runs `load`, keeps its result for `ttl` seconds and returns it. Failures aren't kept. */
-export async function edgeCached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
-  const cache = edge();
+export async function edgeCached<T>(key: string, ttl: number, load: () => Promise<T>, keep: (value: T) => boolean = () => true): Promise<T> {
+  const cache = ttl > 0 ? edge() : null;
   const url = edgeUrl(key);
   if (cache) {
     try {
@@ -109,7 +109,7 @@ export async function edgeCached<T>(key: string, ttl: number, load: () => Promis
     }
   }
   const value = await load();
-  if (cache) {
+  if (cache && keep(value)) {
     try {
       await cache.put(url, new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ttl}` } }));
     } catch (err) {
@@ -117,6 +117,20 @@ export async function edgeCached<T>(key: string, ttl: number, load: () => Promis
     }
   }
   return value;
+}
+
+/**
+ * How long D1 read results that every visitor shares (lists, the home page
+ * sections, status counts, sitemap files) stay in the edge cache: `site.cache.reads`,
+ * or the READ_CACHE_SECONDS var (the tests set 0, which also turns off the
+ * D1-cached list genre counts, so they see writes at once).
+ * Without it every page view ran full-table queries and D1 answered
+ * "D1 DB is overloaded" (Dec 21 2026 outage).
+ */
+export function readCacheSeconds(): number {
+  const v = (env as { READ_CACHE_SECONDS?: string }).READ_CACHE_SECONDS;
+  const n = v === undefined || v === '' ? NaN : Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : site.cache.reads;
 }
 
 /** Drops edge-cached keys in this data center (others expire on their own). Never throws. */

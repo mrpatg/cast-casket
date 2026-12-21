@@ -43,6 +43,14 @@ export const site = {
      * rows and deletes the expired ones among them.
      */
     purgeWindow: 25_000,
+    /**
+     * Shared D1 reads (lists, home page sections, status counts, sitemap
+     * files) are kept this long in the edge cache, per data center
+     * (src/lib/cache.ts readCacheSeconds()).
+     */
+    reads: 60 * 5,
+    /** Genre counts for list pickers, kept in D1 (shared by every data center and page of a list). */
+    listGenres: 60 * 60,
   },
   /**
    * Filtered search (src/lib/titles.ts): TMDB can't filter search results by

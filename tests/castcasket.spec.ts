@@ -359,6 +359,13 @@ test('looked-up titles fill the lists, home page and sitemap', async ({ page, re
   expect(titles).toContain('/tv/9100-harbor-lights</loc>');
   expect(await (await request.get('/sitemaps/pages.xml')).text()).toContain('/lists/most-gone</loc>');
   expect(await (await request.get('/robots.txt')).text()).toContain('Sitemap: https://castcasket.com/sitemap.xml');
+
+  // Status counts come from the shared read cache (off in tests) next to a live database check.
+  const status = await (await request.get('/api/v1/status')).json();
+  expect(status.services[0]).toEqual({ name: 'Database', ok: true, detail: 'Connected' });
+  expect(status.counts.titles).toBeGreaterThanOrEqual(2);
+  // The home page asks for items only: no list answer carries the internal "partial" flag.
+  expect((await (await request.get('/api/v1/lists/recent-losses')).json()).partial).toBeUndefined();
 });
 
 test('the scheduled refresh adds popular titles nobody has looked up', async ({ request }) => {

@@ -7,14 +7,18 @@ import CollectionCard from '../components/CollectionCard.astro';
 import { featuredCollections, type CollectionSummary } from '../lib/collections';
 import { site } from '../config/site';
 import { homeExamples } from '../config/examples';
-import { LISTS, recentDeaths, recentLosses, type ListDeath, type ListTitle } from '../lib/lists';
+import { LISTS, list, type ListDeath, type ListTitle } from '../lib/lists';
 
 let losses: ListTitle[] = [];
 let deaths: ListDeath[] = [];
 // Featured special collections (src/lib/collections.ts) are pinned above the lists while live.
 const featuredPromise: Promise<CollectionSummary[]> = featuredCollections();
 try {
-  [losses, deaths] = await Promise.all([recentLosses({ limit: 6 }).then((r) => r.items), recentDeaths({ limit: 6 }).then((r) => r.items)]);
+  // Items only (no totals or genre counts), from the edge cache: this is the busiest page.
+  [losses, deaths] = await Promise.all([
+    list('recent-losses', { limit: 6, itemsOnly: true }).then((r) => r.items),
+    list('recent-deaths', { limit: 6, itemsOnly: true }).then((r) => r.items),
+  ]);
 } catch (err) {
   console.error('home lists failed', err);
 }

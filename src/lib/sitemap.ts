@@ -12,6 +12,7 @@
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { LISTS } from './lists';
+import { edgeCached, readCacheSeconds } from './cache';
 import { personPath } from './person';
 import { sitemapCollections } from './collections';
 
@@ -57,7 +58,12 @@ async function count(sql: string): Promise<number> {
 
 /** How many URLs each section has. */
 export async function sectionCounts(): Promise<Record<SitemapSection, number>> {
-  const [pages, titles, people] = await Promise.all([pageEntries().then((p) => p.length), count('SELECT COUNT(*) AS n FROM title'), count('SELECT COUNT(*) AS n FROM person_index')]);
+  const [pages, titles, people] = await Promise.all([
+    pageEntries().then((p) => p.length),
+    // Full-table counts: shared from the edge cache (see readCacheSeconds()).
+    edgeCached('sitemap:count:titles', readCacheSeconds(), () => count('SELECT COUNT(*) AS n FROM title')),
+    edgeCached('sitemap:count:people', readCacheSeconds(), () => count('SELECT COUNT(*) AS n FROM person_index')),
+  ]);
   return { pages, titles, people };
 }
 
@@ -83,6 +89,12 @@ export function parseFile(file: string): { section: SitemapSection; page: number
 /** One file's entries (empty past the last page). */
 export async function sectionEntries(section: SitemapSection, page: number): Promise<SitemapEntry[]> {
   if (section === 'pages') return pageEntries();
+  // Deep OFFSETs read every row before the page, so crawlers re-reading these files
+  // get the edge-cached copy (see readCacheSeconds()).
+  return edgeCached(`sitemap:${section}:${page}`, readCacheSeconds(), () => savedEntries(section, page));
+}
+
+async function savedEntries(section: 'titles' | 'people', page: number): Promise<SitemapEntry[]> {
   const per = site.sitemap.perFile;
   const offset = (page - 1) * per;
   if (section === 'titles') {

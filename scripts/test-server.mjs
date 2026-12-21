@@ -32,6 +32,8 @@ const vars = {
   CF_ZONE_ID: 'zone-test',
   CF_GRAPHQL_URL: `${MOCK}/graphql`,
   WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
+  // No edge caching of shared D1 reads, so tests see writes at once (src/lib/cache.ts readCacheSeconds()).
+  READ_CACHE_SECONDS: '0',
 };
 const args = ['wrangler', 'dev', '--port', PORT, '--persist-to', STATE, '--log-level', 'warn'];
 for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${v}`);
