@@ -1217,7 +1217,7 @@ const adminSchemas: Record<string, Schema> = {
     currency: { type: 'string', const: 'USD' },
     lines: arr(
       obj(
-        { provider: str(), service: str(), usage: counts('What was used this period.'), included: nullable(counts('What the plan includes per month.')), estimatedUsd: num('Beyond what is included, if this site were alone on the account.'), projectedUsd: nullable(num('This month\'s pace to month end.')), note: str() },
+        { provider: str(), service: str(), usage: counts('What was used this period.'), included: nullable(counts('What the plan includes per month.')), estimatedUsd: num('Beyond what is included, if this site were alone on the account.'), projectedUsd: nullable(num('The month so far plus the pace of the last few full days for the days left.')), note: str() },
         { optional: ['note'] },
       ),
     ),

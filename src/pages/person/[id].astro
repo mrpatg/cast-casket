@@ -13,7 +13,6 @@ import { ldScript } from '../../lib/seo';
 import { site } from '../../config/site';
 import InterestChart from '../../components/InterestChart.astro';
 import { accentStyle } from '../../lib/accent';
-import { recordView } from '../../lib/community';
 import FollowPrompt from '../../components/FollowPrompt.astro';
 import ReportMistake from '../../components/ReportMistake.astro';
 import { authConfigured, looksSignedIn } from '../../lib/auth';
@@ -23,7 +22,6 @@ const result: Loaded<PersonPage> = id ? await load(() => personPage(id)) : { ok:
 if (result.ok && decodeURI(Astro.url.pathname) !== result.data.path) return Astro.redirect(result.data.path, 301);
 if (!result.ok) Astro.response.status = result.status;
 const p = result.ok ? result.data : null;
-if (p) recordView('person', p.id, Astro.request);
 // Signed-out visitors on a living person's page get the follow prompt (death alerts are the reason to sign up).
 const showFollowPrompt = Boolean(p && p.status === 'alive' && authConfigured() && !looksSignedIn(Astro.request));
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;

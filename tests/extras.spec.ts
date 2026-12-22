@@ -129,7 +129,7 @@ test('owner usage and cost report: token only, Cloudflare usage priced, own coun
   // Fake Cloudflare: 12M requests (2M over at $0.30/M) and 40M CPU ms (10M over at $0.02/M) = $0.80.
   expect(line('cloudflare', 'workers')).toMatchObject({ usage: { requests: 12_000_000, cpuMs: 40_000_000 }, estimatedUsd: 0.8 });
   // 60M rows written (10M over at $1/M) = $10.
-  expect(line('cloudflare', 'd1')).toMatchObject({ usage: { rowsWritten: 60_000_000, storageBytes: 2_000_000 }, estimatedUsd: 10 });
+  expect(line('cloudflare', 'd1')).toMatchObject({ usage: { rowsWritten: 60_000_000, storageBytes: r.storage.databaseBytes }, estimatedUsd: 10 });
   // Earlier tests looked titles up, sent emails and drew share images.
   expect(line('tmdb', 'api').usage.calls).toBeGreaterThan(0);
   expect(line('wikidata', 'sparql').usage.queries).toBeGreaterThan(0);
@@ -141,8 +141,9 @@ test('owner usage and cost report: token only, Cloudflare usage priced, own coun
 
   // Storage comes from D1 itself; limits compare usage with the plan.
   expect(r.storage, JSON.stringify(r.warnings)).not.toBeNull();
-  // Local D1 doesn't report its size, so this is the fake Cloudflare figure.
-  expect(r.storage.databaseBytes).toBeGreaterThanOrEqual(2_000_000);
+  // The live size, not the fake Cloudflare figures (2 MB latest, 9 MB peak).
+  expect(r.storage.databaseBytes).toBeGreaterThan(0);
+  expect(r.storage.databaseBytes).toBeLessThan(2_000_000);
   expect(r.storage.tables).toEqual(expect.arrayContaining([expect.objectContaining({ name: 'title', rows: expect.any(Number) }), expect.objectContaining({ name: 'cache' })]));
   const limit = (key: string) => r.limits.find((l: { key: string }) => l.key === key);
   expect(limit('cloudflare.d1.database-size')).toMatchObject({ limit: 10e9, unit: 'bytes', kind: 'hard', status: 'ok' });
