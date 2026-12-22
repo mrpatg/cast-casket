@@ -53,6 +53,13 @@ export const site = {
     listGenres: 60 * 60,
   },
   /**
+   * What gets saved in D1 (src/lib/demand.ts): a movie, show or person with at
+   * least `minViews` views (bots left out) in the last `days` days, today
+   * included, or one that's followed, picked or in a collection. Raise
+   * `minViews` as traffic grows.
+   */
+  saving: { minViews: 3, days: 7 },
+  /**
    * Filtered search (src/lib/titles.ts): TMDB can't filter search results by
    * genre, so a filtered search reads more pages (cached 6 hours) until this
    * many match, or it has read `maxPages`.

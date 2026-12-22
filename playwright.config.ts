@@ -6,6 +6,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = process.env.TEST_PORT ?? '8788';
+const DEMAND_PORT = process.env.TEST_DEMAND_PORT ?? '8790';
 const MOCK_PORT = process.env.MOCK_UPSTREAM_PORT ?? '8799';
 
 export default defineConfig({
@@ -33,6 +34,16 @@ export default defineConfig({
       url: `http://localhost:${PORT}/health`,
       reuseExistingServer: false,
       timeout: 240_000,
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+    // The same build with the live rule for what gets saved (tests/demand.spec.ts); started after the build above.
+    {
+      command: 'node scripts/test-server.mjs',
+      env: { ...(process.env as Record<string, string>), TEST_PORT: DEMAND_PORT, TEST_STATE: '.wrangler/test-state-demand', SAVE_MIN_VIEWS: '' },
+      url: `http://localhost:${DEMAND_PORT}/health`,
+      reuseExistingServer: false,
+      timeout: 120_000,
       stdout: 'ignore',
       stderr: 'pipe',
     },

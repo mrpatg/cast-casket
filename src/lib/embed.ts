@@ -185,19 +185,19 @@ async function titleEmbed(kind: 'movie' | 'tv', id: number): Promise<Embed> {
     // The saved tally is good while it's younger than its own tier.
     if (Date.now() - Date.parse(saved.checkedAt) < fresh.refresh.seconds * 1000) return fresh;
     try {
-      return fromSaved(asSaved(kind === 'movie' ? await moviePage(id) : await tvPage(id)));
+      return fromSaved(asSaved(kind === 'movie' ? await moviePage(id, undefined, false) : await tvPage(id, undefined, false)));
     } catch (err) {
       // TMDB trouble: the older tally beats no badge.
       console.error('embed refresh failed', kind, id, err);
       return fresh;
     }
   }
-  // Never looked up: look it up now (the page functions save it).
-  return fromSaved(asSaved(kind === 'movie' ? await moviePage(id) : await tvPage(id)));
+  // Never looked up: look it up now (the page functions save it if it's wanted, src/lib/demand.ts).
+  return fromSaved(asSaved(kind === 'movie' ? await moviePage(id, undefined, false) : await tvPage(id, undefined, false)));
 }
 
 async function personEmbed(id: number): Promise<Embed> {
-  const p = await personPage(id);
+  const p = await personPage(id, false);
   const age = p.age !== null ? `aged ${p.ageApproximate ? 'about ' : ''}${p.age}` : null;
   const subtitle =
     p.status === 'dead'

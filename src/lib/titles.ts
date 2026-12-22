@@ -11,6 +11,7 @@ import { genreSlugs, tallyGenres, type GenreCount } from '../config/genres';
 import { NO_FILTERS, hasFilters, inDeadRange, inYearRange, type Filters } from './filters';
 import { accentFor, type Accent } from './accent';
 import { titleCommunity, type Community } from './community';
+import { inDemand } from './demand';
 import { slugify } from './http';
 import { lifeOf, personRecords, type Life, type LifeStatus, type PersonRecord } from './people';
 import type { PersonResult } from './person';
@@ -379,11 +380,13 @@ export function statsFor(cast: Pick<CastMember, 'status'>[]): CastStats {
   return { total: cast.length, alive, dead, unknown, percentDead, verdict, tone };
 }
 
-async function buildCast(raw: RawCredit[], warnings: string[]) {
+/** `wanted` (src/lib/demand.ts): save what's looked up about people in D1; otherwise only in the edge cache, under `key`. */
+async function buildCast(raw: RawCredit[], warnings: string[], key: string, wanted: Wanted) {
   const list = dedupe(raw);
   const records = await personRecords(
     list.map((c) => c.id),
     warnings,
+    (await wanted) ? undefined : key,
   );
   const cast = list.map((c) => {
     const r = records.get(c.id);
@@ -405,12 +408,13 @@ export function survivorOf(cast: CastMember[], stats: CastStats, scope: LastSurv
   return { id: c.id, name: c.name, character: c.character, age: c.age, scope };
 }
 
-/** Saves the page for the lists and sitemap after the response is sent (src/lib/lists.ts). */
 /**
  * Adds the accent, follower counts and, when a country is given, where to
- * watch (none of it part of the saved or cached title).
+ * watch (none of it part of the saved or cached title). Without `extras`
+ * (share images, embeds, text pages) the page is left as it is.
  */
-async function enrich(page: TitlePage, region?: string): Promise<TitlePage> {
+async function enrich(page: TitlePage, region?: string, extras = true): Promise<TitlePage> {
+  if (!extras) return page;
   const kind = page.kind === 'movie' ? 'movie' : 'tv';
   const [accent, community, watch] = await Promise.all([
     accentFor(page.poster?.replace(/\/w\d+\//, '/w92/')),
@@ -420,9 +424,13 @@ async function enrich(page: TitlePage, region?: string): Promise<TitlePage> {
   return { ...page, accent, community, ...(region ? { watch } : {}) };
 }
 
-function remember(page: TitlePage): TitlePage {
+/** Whether to keep what's looked up (src/lib/demand.ts): may still be loading, so it runs next to the TMDB call. */
+type Wanted = boolean | Promise<boolean>;
+
+/** Saves the page for the lists and sitemap after the response is sent, if it's wanted (src/lib/lists.ts). */
+function remember(page: TitlePage, wanted: boolean): TitlePage {
   try {
-    waitUntil(saveTitle(page));
+    waitUntil(saveTitle(page, { wanted }));
   } catch {
     // No request context (e.g. a script): skip saving.
   }
@@ -432,14 +440,15 @@ function remember(page: TitlePage): TitlePage {
 /* ---------- Movies ---------- */
 
 /** `region`: also look up where to watch it in that country (src/lib/watch.ts). */
-export async function moviePage(id: number, region?: string): Promise<TitlePage> {
-  return enrich(remember(await buildMovie(id)), region);
+export async function moviePage(id: number, region?: string, extras = true): Promise<TitlePage> {
+  const wanted = inDemand('movie', id);
+  return enrich(remember(await buildMovie(id, wanted), await wanted), region, extras);
 }
 
-export async function buildMovie(id: number): Promise<TitlePage> {
+export async function buildMovie(id: number, wanted: Wanted = true): Promise<TitlePage> {
   const m = await tmdb<TmdbMovie>(`/movie/${id}`, { append_to_response: 'credits,external_ids' }, site.cache.title);
   const warnings: string[] = [];
-  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast((m.credits?.cast ?? []).map((c) => fromCredit(c)), warnings);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast((m.credits?.cast ?? []).map((c) => fromCredit(c)), warnings, `movie:${id}`, wanted);
   const year = yearOf(m.release_date);
   const imdb = m.imdb_id || m.external_ids?.imdb_id || null;
   const qid = m.external_ids?.wikidata_id || null;
@@ -533,16 +542,17 @@ const seasonList = (t: TmdbTv, base: string) =>
       path: `${base}/season/${s.season_number}`,
     }));
 
-export async function tvPage(id: number, region?: string): Promise<TitlePage> {
-  return enrich(remember(await buildTv(id)), region);
+export async function tvPage(id: number, region?: string, extras = true): Promise<TitlePage> {
+  const wanted = inDemand('tv', id);
+  return enrich(remember(await buildTv(id, wanted), await wanted), region, extras);
 }
 
-export async function buildTv(id: number): Promise<TitlePage> {
+export async function buildTv(id: number, wanted: Wanted = true): Promise<TitlePage> {
   const t = await getTv(id);
   const warnings: string[] = [];
   const all = (t.aggregate_credits?.cast ?? []).map(fromAggregate);
   const capped = all.slice(0, site.maxSeriesCast);
-  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(capped, warnings);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(capped, warnings, `tv:${id}`, wanted);
   const years = showYears(t);
   const base = tvPath(t.id, t.name);
   const summary = [
@@ -589,18 +599,19 @@ export async function buildTv(id: number): Promise<TitlePage> {
   };
 }
 
-export async function seasonPage(id: number, seasonNumber: number, region?: string): Promise<TitlePage> {
-  return enrich(await buildSeason(id, seasonNumber), region);
+export async function seasonPage(id: number, seasonNumber: number, region?: string, extras = true): Promise<TitlePage> {
+  return enrich(await buildSeason(id, seasonNumber), region, extras);
 }
 
 async function buildSeason(id: number, seasonNumber: number): Promise<TitlePage> {
+  const wanted = inDemand('tv', id);
   const [t, s] = await Promise.all([
     getTv(id),
     tmdb<TmdbSeason>(`/tv/${id}/season/${seasonNumber}`, { append_to_response: 'aggregate_credits' }, site.cache.title),
   ]);
   const warnings: string[] = [];
   const all = (s.aggregate_credits?.cast ?? []).map(fromAggregate);
-  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(all.slice(0, site.maxSeriesCast), warnings);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(all.slice(0, site.maxSeriesCast), warnings, `tv:${id}:${seasonNumber}`, wanted);
   const base = tvPath(t.id, t.name);
   const path = `${base}/season/${s.season_number}`;
   const episodes = (s.episodes ?? []).map((e) => ({
@@ -647,11 +658,12 @@ async function buildSeason(id: number, seasonNumber: number): Promise<TitlePage>
   };
 }
 
-export async function episodePage(id: number, seasonNumber: number, episodeNumber: number, region?: string): Promise<TitlePage> {
-  return enrich(await buildEpisode(id, seasonNumber, episodeNumber), region);
+export async function episodePage(id: number, seasonNumber: number, episodeNumber: number, region?: string, extras = true): Promise<TitlePage> {
+  return enrich(await buildEpisode(id, seasonNumber, episodeNumber), region, extras);
 }
 
 async function buildEpisode(id: number, seasonNumber: number, episodeNumber: number): Promise<TitlePage> {
+  const wanted = inDemand('tv', id);
   const [t, e] = await Promise.all([
     getTv(id),
     tmdb<TmdbEpisode>(`/tv/${id}/season/${seasonNumber}/episode/${episodeNumber}`, { append_to_response: 'credits' }, site.cache.title),
@@ -661,7 +673,7 @@ async function buildEpisode(id: number, seasonNumber: number, episodeNumber: num
     ...(e.credits?.cast ?? []).map((c) => fromCredit(c)),
     ...(e.credits?.guest_stars ?? []).map((c) => ({ ...fromCredit(c, true), order: 1000 + (c.order ?? 0) })),
   ];
-  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(raw, warnings);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(raw, warnings, `tv:${id}:${seasonNumber}:${episodeNumber}`, wanted);
   const base = tvPath(t.id, t.name);
   const year = yearOf(e.air_date);
   return {

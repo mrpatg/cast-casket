@@ -24,8 +24,9 @@ src/
   config/changelog.ts   # public changelog (/changelog, /api/v1/changelog): one entry per merged PR
   lib/tmdb.ts           # TMDB client (TMDB_API_KEY, v3 key or v4 token), response types, image URLs
   lib/wikidata.ts       # batched SPARQL lookup by TMDB person id (P4985): dates + precision, enwiki, IMDb, Commons photo
-  lib/people.ts         # person records: D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
+  lib/people.ts         # person records: edge copy per page (unwanted pages) or D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
   lib/titles.ts         # search(), moviePage(), tvPage(), seasonPage(), episodePage(): THE API CONTRACT (TitlePage, CastMember, CastStats)
+  lib/demand.ts         # inDemand(): what gets saved in D1 (3 real views in a week, followed, picked, in a collection); bar in site.saving
   lib/cache.ts          # D1 key/value cache with expiry (table `cache`), swept a slice per cron run; edgeCached() (Cache API) for TMDB; never throws
   lib/lists.ts          # saved titles + deaths (tables title, death, death_credit, person_index): saveTitle(), list queries (filtered, paged)
   lib/sitemap.ts        # /sitemap.xml index → /sitemaps/{pages,titles-N,people-N}.xml from D1; pageEntries() lists static pages; sitemapSummary()
@@ -85,9 +86,9 @@ src/
   don't add per-person calls without a cap.
 - **Caching.** Raw TMDB responses live in the edge cache (`edgeCached()`,
   Cache API, per data center), never D1: they run to hundreds of KB and once
-  filled the database toward D1's 10 GB cap. Person records and other small
-  values live in D1 with TTLs from `site.cache` (dead people 30 days, living
-  1 day). Each cron run deletes the expired rows in one slice of the `cache`
+  filled the database toward D1's 10 GB cap. Person records of wanted pages
+  (next rule) and other small values live in D1 with TTLs from `site.cache`
+  (dead people 30 days, living 1 day). Page colors live in the edge cache. Each cron run deletes the expired rows in one slice of the `cache`
   table (`site.cache.purgeWindow` rowids, cursor in `cache:purge-cursor`);
   never one DELETE over the whole table. Never cache failures.
   Shared D1 reads that scan big tables (lists via `list()`, the home page
@@ -96,7 +97,17 @@ src/
   and list genre counts in D1 for `site.cache.listGenres`. The home page asks
   for `itemsOnly`. Uncached, they overloaded D1 on Dec 21 2026 ("D1 DB is
   overloaded", /health 503): never run a full-table query per page view.
-- **Saved titles and lists.** `moviePage()`/`tvPage()` save the page with
+- **Saved on demand** (`lib/demand.ts`). Crawlers open every page about once, so
+  a visit alone saves nothing: a movie, show or person is saved only when
+  `inDemand()`: `site.saving.minViews` views (bots left out) in `days` days, or
+  it's followed, picked or in a collection. The view being served isn't counted
+  yet, so the visit after the third one saves. Otherwise the page's people go in the edge cache as
+  one entry (`people:movie:603`, dropped after a day). Following a title saves
+  it at once, and scheduled jobs save what they look up. A title already saved
+  is still updated when its tally changed, whoever opens it. Never add a D1
+  write per page view beyond the counters. Text pages, embeds and share images
+  pass `extras = false` (no accent or community lookups).
+- **Saved titles and lists.** `moviePage()`/`tvPage()` save wanted pages with
   `waitUntil(saveTitle())` (daily per title, or after an hour when its tally
   changed; people and deaths already on record are rewritten only when they
   differ, because written rows are the main D1 cost). The cron job
@@ -294,7 +305,9 @@ src/
   an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
   `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,
   caching, lists, sitemap, JSON-LD, the cron job
-  (`GET /cdn-cgi/handler/scheduled`) and 375px dark mode. Add a test for every feature. In a sandbox
+  (`GET /cdn-cgi/handler/scheduled`) and 375px dark mode. That site saves every
+  title at once (`SAVE_MIN_VIEWS=0`); `tests/demand.spec.ts` uses a second one
+  (port 8790, own state) with the live rule. Add a test for every feature. In a sandbox
   with its own Chrome, set `PW_CHROMIUM_PATH`.
 - **Changelog.** Every PR adds its entry at the top of
   `src/config/changelog.ts`: the PR number (open the PR, then add it), the

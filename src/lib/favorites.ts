@@ -2,6 +2,7 @@
  * Favorites: movies, shows and people a signed-in user saved. Names and
  * images come from TMDB on the server (never from the client).
  */
+import { waitUntil } from 'cloudflare:workers';
 import { and, desc, eq } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { snapshot } from './community';
@@ -9,7 +10,7 @@ import { forgetTally } from './tally-key';
 import { lifeOf, personRecords, type LifeStatus } from './people';
 import { personPath } from './person';
 import { image, tmdb, UpstreamError, type TmdbMovie, type TmdbPerson, type TmdbTv } from './tmdb';
-import { moviePath, tvPath } from './titles';
+import { moviePage, moviePath, tvPage, tvPath } from './titles';
 
 export const FAVORITE_KINDS = ['movie', 'tv', 'person'] as const;
 export type FavoriteKind = (typeof FAVORITE_KINDS)[number];
@@ -65,7 +66,17 @@ export async function addFavorite(userId: string, kind: FavoriteKind, id: number
   await db.insert(favorite).values(row).onConflictDoNothing();
   await forgetTally(userId);
   snapshot(kind, [id]);
+  if (kind !== 'person') waitUntil(saveFollowed(kind, id));
   return { kind, id, name, image: img, path, addedAt: new Date().toISOString() };
+}
+
+/** A followed title is wanted (src/lib/demand.ts), so looking it up saves it: the tally and lists have it right away. */
+async function saveFollowed(kind: 'movie' | 'tv', id: number): Promise<void> {
+  try {
+    await (kind === 'movie' ? moviePage(id, undefined, false) : tvPage(id, undefined, false));
+  } catch (err) {
+    console.error('saving a followed title failed', kind, id, err);
+  }
 }
 
 export async function removeFavorite(userId: string, kind: FavoriteKind, id: number): Promise<boolean> {

@@ -6,7 +6,8 @@
 import { accentFor, type Accent } from './accent';
 import { genreSlugs, tallyGenres, type GenreCount } from '../config/genres';
 import { inYearRange, pageInfo, type Filters, type PageInfo, type Paging } from './filters';
-import { personCommunity, type Community } from './community';
+import { NO_COMMUNITY, personCommunity, type Community } from './community';
+import { inDemand } from './demand';
 import { slugify } from './http';
 import { lifeOf, personRecords, type LifeStatus } from './people';
 import { image, tmdb, type TmdbPerson } from './tmdb';
@@ -187,10 +188,11 @@ export async function personCredits(id: number, filters: Filters, paging: Paging
   };
 }
 
-export async function personPage(id: number): Promise<PersonPage> {
-  const p = await getPerson(id);
+/** Without `extras` (share images, embeds, text pages) it leaves out the follower counts, history and accent. */
+export async function personPage(id: number, extras = true): Promise<PersonPage> {
+  const [p, wanted] = await Promise.all([getPerson(id), inDemand('person', id)]);
   const warnings: string[] = [];
-  const record = (await personRecords([id], warnings)).get(id);
+  const record = (await personRecords([id], warnings, wanted ? undefined : `person:${id}`)).get(id);
   const life = lifeOf(record);
   const credits = creditsOf(p);
   const knownFor = credits.slice(0, 24);
@@ -206,7 +208,7 @@ export async function personPage(id: number): Promise<PersonPage> {
     .filter((f, i, all) => all.indexOf(f) === i)
     .slice(0, 4)
     .map((f) => ({ small: image(f, 'w185')!, large: image(f, 'h632')! }));
-  const [community, accent] = await Promise.all([personCommunity(id, credits.slice(0, 90)), accentFor(image(p.profile_path, 'w92'))]);
+  const [community, accent] = extras ? await Promise.all([personCommunity(id, credits.slice(0, 90)), accentFor(image(p.profile_path, 'w92'))]) : [NO_COMMUNITY, null];
   const imdb = record?.imdb ?? p.imdb_id ?? p.external_ids?.imdb_id ?? null;
   const qid = record?.wikidata ?? p.external_ids?.wikidata_id ?? null;
   const tmdbPhoto = p.profile_path ? { small: image(p.profile_path, 'w185')!, large: image(p.profile_path, 'h632')!, source: 'tmdb' as const } : null;
