@@ -380,13 +380,16 @@ export function statsFor(cast: Pick<CastMember, 'status'>[]): CastStats {
   return { total: cast.length, alive, dead, unknown, percentDead, verdict, tone };
 }
 
-/** `wanted` (src/lib/demand.ts): save what's looked up about people in D1; otherwise only in the edge cache, under `key`. */
-async function buildCast(raw: RawCredit[], warnings: string[], key: string, wanted: Wanted) {
+/**
+ * `wanted` (src/lib/demand.ts): save what's looked up about people in D1; otherwise only in the edge
+ * cache, under `key`, and recently expired records will do. `waitMs`: how long to wait for Wikidata.
+ */
+async function buildCast(raw: RawCredit[], warnings: string[], key: string, wanted: Wanted, waitMs?: number) {
   const list = dedupe(raw);
   const records = await personRecords(
     list.map((c) => c.id),
     warnings,
-    (await wanted) ? undefined : key,
+    (await wanted) ? { waitMs } : { edgeKey: key, reuse: true, waitMs },
   );
   const cast = list.map((c) => {
     const r = records.get(c.id);
@@ -442,13 +445,13 @@ function remember(page: TitlePage, wanted: boolean): TitlePage {
 /** `region`: also look up where to watch it in that country (src/lib/watch.ts). */
 export async function moviePage(id: number, region?: string, extras = true): Promise<TitlePage> {
   const wanted = inDemand('movie', id);
-  return enrich(remember(await buildMovie(id, wanted), await wanted), region, extras);
+  return enrich(remember(await buildMovie(id, wanted, site.wikidataWaitMs), await wanted), region, extras);
 }
 
-export async function buildMovie(id: number, wanted: Wanted = true): Promise<TitlePage> {
+export async function buildMovie(id: number, wanted: Wanted = true, waitMs?: number): Promise<TitlePage> {
   const m = await tmdb<TmdbMovie>(`/movie/${id}`, { append_to_response: 'credits,external_ids' }, site.cache.title);
   const warnings: string[] = [];
-  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast((m.credits?.cast ?? []).map((c) => fromCredit(c)), warnings, `movie:${id}`, wanted);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast((m.credits?.cast ?? []).map((c) => fromCredit(c)), warnings, `movie:${id}`, wanted, waitMs);
   const year = yearOf(m.release_date);
   const imdb = m.imdb_id || m.external_ids?.imdb_id || null;
   const qid = m.external_ids?.wikidata_id || null;
@@ -544,15 +547,15 @@ const seasonList = (t: TmdbTv, base: string) =>
 
 export async function tvPage(id: number, region?: string, extras = true): Promise<TitlePage> {
   const wanted = inDemand('tv', id);
-  return enrich(remember(await buildTv(id, wanted), await wanted), region, extras);
+  return enrich(remember(await buildTv(id, wanted, site.wikidataWaitMs), await wanted), region, extras);
 }
 
-export async function buildTv(id: number, wanted: Wanted = true): Promise<TitlePage> {
+export async function buildTv(id: number, wanted: Wanted = true, waitMs?: number): Promise<TitlePage> {
   const t = await getTv(id);
   const warnings: string[] = [];
   const all = (t.aggregate_credits?.cast ?? []).map(fromAggregate);
   const capped = all.slice(0, site.maxSeriesCast);
-  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(capped, warnings, `tv:${id}`, wanted);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(capped, warnings, `tv:${id}`, wanted, waitMs);
   const years = showYears(t);
   const base = tvPath(t.id, t.name);
   const summary = [
@@ -611,7 +614,7 @@ async function buildSeason(id: number, seasonNumber: number): Promise<TitlePage>
   ]);
   const warnings: string[] = [];
   const all = (s.aggregate_credits?.cast ?? []).map(fromAggregate);
-  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(all.slice(0, site.maxSeriesCast), warnings, `tv:${id}:${seasonNumber}`, wanted);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(all.slice(0, site.maxSeriesCast), warnings, `tv:${id}:${seasonNumber}`, wanted, site.wikidataWaitMs);
   const base = tvPath(t.id, t.name);
   const path = `${base}/season/${s.season_number}`;
   const episodes = (s.episodes ?? []).map((e) => ({
@@ -673,7 +676,7 @@ async function buildEpisode(id: number, seasonNumber: number, episodeNumber: num
     ...(e.credits?.cast ?? []).map((c) => fromCredit(c)),
     ...(e.credits?.guest_stars ?? []).map((c) => ({ ...fromCredit(c, true), order: 1000 + (c.order ?? 0) })),
   ];
-  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(raw, warnings, `tv:${id}:${seasonNumber}:${episodeNumber}`, wanted);
+  const { cast, stats, mainCastStats, latestDeath, lastSurvivor } = await buildCast(raw, warnings, `tv:${id}:${seasonNumber}:${episodeNumber}`, wanted, site.wikidataWaitMs);
   const base = tvPath(t.id, t.name);
   const year = yearOf(e.air_date);
   return {

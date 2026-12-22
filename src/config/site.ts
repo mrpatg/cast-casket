@@ -38,6 +38,13 @@ export const site = {
     personAlive: 60 * 60 * 24,
     personDead: 60 * 60 * 24 * 30,
     /**
+     * Expired person records stay this long, for when Wikidata is slow or down
+     * (and for good if the person is dead). Movie and show pages few people
+     * open (src/lib/demand.ts) use them without asking for `personReuse`.
+     */
+    personKeep: 60 * 60 * 24 * 30,
+    personReuse: 60 * 60 * 24 * 7,
+    /**
      * Rowids of the cache table the cron's cleanup sweeps per run (every 10
      * minutes, src/lib/cache.ts purgeExpired()): it reads at most this many
      * rows and deletes the expired ones among them.
@@ -84,6 +91,8 @@ export const site = {
   maxSeriesCast: 150,
   /** Cast members missing from Wikidata are looked up one by one on TMDB, up to this many per title. */
   maxPersonFallbacks: 15,
+  /** How long a page waits for Wikidata (ms) before it's shown with what's on record; the answer is still kept for the next visit. */
+  wikidataWaitMs: 4000,
   /**
    * Sitemaps (src/lib/sitemap.ts): /sitemap.xml is an index of files of at
    * most `perFile` URLs (the protocol allows 50,000). Each saved title adds

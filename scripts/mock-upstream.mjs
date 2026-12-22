@@ -6,6 +6,7 @@
  * can check the D1 cache. Resend: POST /emails (needs key re_test) stores the
  * email; GET /__emails lists them, newest last. TMDB daily exports:
  * GET /p/exports/{movie_ids|tv_series_ids}_MM_DD_YYYY.json.gz (gzipped JSON lines).
+ * GET /__wikidata?fail or ?delay=<ms> makes Wikidata refuse or answer late.
  */
 import { createServer } from 'node:http';
 import { deflateSync, gzipSync } from 'node:zlib';
@@ -48,6 +49,9 @@ const send = (res, status, body) => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(JSON.stringify(body));
 };
+
+/** Set by GET /__wikidata?fail or ?delay=<ms> (neither: back to normal). */
+let wikidata = { fail: false, delay: 0 };
 
 function sparql(query) {
   const ids = [...(query.match(/VALUES \?tmdb \{([^}]*)\}/)?.[1] ?? '').matchAll(/"(\d+)"/g)].map((m) => m[1]);
@@ -128,12 +132,17 @@ createServer((req, res) => {
     });
     return;
   }
+  if (url.pathname === '/__wikidata') {
+    wikidata = { fail: url.searchParams.has('fail'), delay: Number(url.searchParams.get('delay') ?? 0) };
+    return send(res, 200, wikidata);
+  }
   if (url.pathname === '/sparql' && req.method === 'POST') {
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       calls['/sparql'] = (calls['/sparql'] ?? 0) + 1;
-      send(res, 200, sparql(new URLSearchParams(body).get('query') ?? ''));
+      if (wikidata.fail) return send(res, 429, { error: 'Too Many Requests' });
+      setTimeout(() => send(res, 200, sparql(new URLSearchParams(body).get('query') ?? '')), wikidata.delay);
     });
     return;
   }

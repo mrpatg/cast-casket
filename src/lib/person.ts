@@ -3,6 +3,7 @@
  * links and best-known titles). Status uses the same records and rules as
  * cast lists (src/lib/people.ts).
  */
+import { site } from '../config/site';
 import { accentFor, type Accent } from './accent';
 import { genreSlugs, tallyGenres, type GenreCount } from '../config/genres';
 import { inYearRange, pageInfo, type Filters, type PageInfo, type Paging } from './filters';
@@ -192,7 +193,7 @@ export async function personCredits(id: number, filters: Filters, paging: Paging
 export async function personPage(id: number, extras = true): Promise<PersonPage> {
   const [p, wanted] = await Promise.all([getPerson(id), inDemand('person', id)]);
   const warnings: string[] = [];
-  const record = (await personRecords([id], warnings, wanted ? undefined : `person:${id}`)).get(id);
+  const record = (await personRecords([id], warnings, { ...(!wanted && { edgeKey: `person:${id}` }), waitMs: site.wikidataWaitMs })).get(id);
   const life = lifeOf(record);
   const credits = creditsOf(p);
   const knownFor = credits.slice(0, 24);

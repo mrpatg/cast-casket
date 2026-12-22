@@ -12,17 +12,22 @@ const now = () => Math.floor(Date.now() / 1000);
 const CHUNK = 90;
 
 export async function getMany<T>(keys: string[]): Promise<Map<string, T>> {
-  const found = new Map<string, T>();
+  return new Map([...(await getManyAged<T>(keys, 0))].map(([key, row]) => [key, row.value]));
+}
+
+/** Like getMany(), but also returns entries that expired up to `grace` seconds ago, each with its expiry (Unix seconds). */
+export async function getManyAged<T>(keys: string[], grace: number): Promise<Map<string, { value: T; expiresAt: number }>> {
+  const found = new Map<string, { value: T; expiresAt: number }>();
   const unique = [...new Set(keys)];
   try {
     for (let i = 0; i < unique.length; i += CHUNK) {
       const part = unique.slice(i, i + CHUNK);
       const { results } = await env.DB.prepare(
-        `SELECT key, value FROM cache WHERE expires_at > ? AND key IN (${part.map(() => '?').join(',')})`,
+        `SELECT key, value, expires_at AS expiresAt FROM cache WHERE expires_at > ? AND key IN (${part.map(() => '?').join(',')})`,
       )
-        .bind(now(), ...part)
-        .all<{ key: string; value: string }>();
-      for (const row of results) found.set(row.key, JSON.parse(row.value) as T);
+        .bind(now() - grace, ...part)
+        .all<{ key: string; value: string; expiresAt: number }>();
+      for (const row of results) found.set(row.key, { value: JSON.parse(row.value) as T, expiresAt: row.expiresAt });
     }
   } catch (err) {
     console.error('cache read failed', err);
@@ -55,14 +60,15 @@ export async function setMany(entries: { key: string; value: unknown; ttl: numbe
  * it stopped; after the last row it starts again from the top. The cron job
  * runs it every run (src/worker.ts). A single DELETE over the whole table
  * stopped finishing once the cache passed about two million rows, so expired
- * rows piled up. Returns the number of rows deleted; never throws.
+ * rows piled up. Person records stay `site.cache.personKeep` past their expiry:
+ * src/lib/people.ts reuses them. Returns the number of rows deleted; never throws.
  */
 export async function purgeExpired(window: number = site.cache.purgeWindow): Promise<number> {
   try {
     const from = (await getOne<number>(PURGE_CURSOR)) ?? 0;
     const to = from + window;
     const [del, top] = await env.DB.batch<{ hi: number | null }>([
-      env.DB.prepare('DELETE FROM cache WHERE rowid > ? AND rowid <= ? AND expires_at < ?').bind(from, to, now()),
+      env.DB.prepare("DELETE FROM cache WHERE rowid > ?1 AND rowid <= ?2 AND expires_at < CASE WHEN key LIKE 'person:%' THEN ?4 ELSE ?3 END").bind(from, to, now(), now() - site.cache.personKeep),
       env.DB.prepare('SELECT MAX(rowid) AS hi FROM cache'),
     ]);
     const hi = top.results[0]?.hi ?? 0;
