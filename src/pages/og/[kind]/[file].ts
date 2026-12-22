@@ -37,12 +37,12 @@ async function draw(kind: string, id: string): Promise<Uint8Array | null> {
   const n = parseId(id);
   if (n === null) return null;
   if (kind === 'movie' || kind === 'tv') {
-    const p = kind === 'movie' ? await moviePage(n) : await tvPage(n);
+    const p = kind === 'movie' ? await moviePage(n, undefined, false) : await tvPage(n, undefined, false);
     const extra = p.lastSurvivor?.scope === 'cast' ? `last one standing: ${p.lastSurvivor.name}` : null;
     return titleImage({ title: p.title, line: titleLine(p), poster: p.poster, stats: p.stats, extra });
   }
   if (kind === 'person') {
-    const p = await personPage(n);
+    const p = await personPage(n, false);
     const age = p.age !== null ? `, aged ${p.ageApproximate ? 'about ' : ''}${p.age}` : '';
     const line = p.status === 'dead' ? `Died ${formatDate(p.died, p.diedPrecision ?? 'day')}${age}` : p.status === 'alive' ? `Alive${age}` : 'No birth or death date on record';
     return personImage({ name: p.name, status: p.status, line, photo: p.photo?.large ?? null, knownFor: p.knownFor.slice(0, 3).map((k) => k.title).join(', ') });

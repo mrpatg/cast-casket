@@ -96,26 +96,33 @@ function edge(): Cache | null {
   }
 }
 
+/** The edge-cached value for `key` in this data center, or null. Never throws. */
+export async function edgeGet<T>(key: string): Promise<T | null> {
+  try {
+    const hit = await edge()?.match(edgeUrl(key));
+    return hit ? ((await hit.json()) as T) : null;
+  } catch (err) {
+    console.error('edge cache read failed', err);
+    return null;
+  }
+}
+
+/** Keeps a value in this data center's edge cache for `ttl` seconds. Never throws. */
+export async function edgePut(key: string, value: unknown, ttl: number): Promise<void> {
+  if (ttl <= 0) return;
+  try {
+    await edge()?.put(edgeUrl(key), new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ttl}` } }));
+  } catch (err) {
+    console.error('edge cache write failed', err);
+  }
+}
+
 /** Returns the edge-cached value for `key`, or runs `load`, keeps its result for `ttl` seconds and returns it. Failures aren't kept. */
 export async function edgeCached<T>(key: string, ttl: number, load: () => Promise<T>, keep: (value: T) => boolean = () => true): Promise<T> {
-  const cache = ttl > 0 ? edge() : null;
-  const url = edgeUrl(key);
-  if (cache) {
-    try {
-      const hit = await cache.match(url);
-      if (hit) return (await hit.json()) as T;
-    } catch (err) {
-      console.error('edge cache read failed', err);
-    }
-  }
+  const hit = ttl > 0 ? await edgeGet<T>(key) : null;
+  if (hit !== null) return hit;
   const value = await load();
-  if (cache && keep(value)) {
-    try {
-      await cache.put(url, new Response(JSON.stringify(value), { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${ttl}` } }));
-    } catch (err) {
-      console.error('edge cache write failed', err);
-    }
-  }
+  if (keep(value)) await edgePut(key, value, ttl);
   return value;
 }
 

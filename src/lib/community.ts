@@ -35,6 +35,9 @@ export interface Community {
   history: InterestPoint[];
 }
 
+/** Nothing counted: what pages that don't show it get. */
+export const NO_COMMUNITY: Community = { followers: 0, picks: 0, titleFollowers: 0, views30d: 0, history: [] };
+
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400 * 1000).toISOString().slice(0, 10);
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|whatsapp|discord|telegram|headless|lighthouse|curl|wget|python|httpclient/i;

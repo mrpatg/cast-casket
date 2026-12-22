@@ -102,7 +102,8 @@ from 40+ years ago with someone alive), `active` 1 day (anyone else alive, or no
 `settled` 7 days (everyone on record has died). The answer goes in the edge cache for that long
 (per data center), one copy shared by the widget, iframe, badges and JSON, so a busy page costs one lookup per tier however often it's seen,
 and one nobody views costs nothing. Browsers keep it at most an hour. Titles read the saved tally
-and are looked up again only when it's older than the tier (and then saved for everyone). The
+and are looked up again only when it's older than the tier (and then saved if the tally changed
+or the title is in demand, `src/lib/demand.ts`). The
 per-IP limit counts only cache misses. Clicks come back tagged `?ref=embed` (growth report:
 source `embed`, channel `referral`); loads inside other sites aren't counted as arrivals.
 

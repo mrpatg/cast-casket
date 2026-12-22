@@ -2,7 +2,7 @@
  * Saved lookups and the list pages built from them (/lists/*, the home page
  * sections, the sitemap and /api/v1/lists/*).
  *
- * Every movie or show page that's looked up is saved with its cast tally
+ * A movie or show page that's wanted (src/lib/demand.ts) is saved with its cast tally
  * (table `title`), and everyone in it on record as dead goes in `death`
  * with the titles they were in (`death_credit`). Saving never throws and
  * runs after the response (waitUntil), so it never slows a page down.
@@ -97,15 +97,26 @@ export const isListName = (v: string | undefined): v is ListName => !!v && v in 
 
 const now = () => Math.floor(Date.now() / 1000);
 
-/** Saves a movie or show page's tally and its dead cast members. Seasons and episodes aren't saved. */
-export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {}): Promise<void> {
+/**
+ * Saves a movie or show page's tally and its dead cast members. Seasons and
+ * episodes aren't saved. With `wanted: false` (few real views, src/lib/demand.ts)
+ * a new title is left out, and a saved one is only updated when it changed.
+ * `force` (the scheduled jobs) always saves.
+ */
+export async function saveTitle(page: TitlePage, opts: { force?: boolean; wanted?: boolean } = {}): Promise<void> {
   if (page.kind !== 'movie' && page.kind !== 'tv') return;
   try {
     const db = getDb();
     const key = `${page.kind}:${page.id}`;
     const t = now();
     const prev = await db.select().from(title).where(eq(title.key, key)).get();
-    if (prev && !opts.force && t - prev.checkedAt < RESAVE_CHANGED_AFTER) return;
+    const wanted = opts.wanted ?? true;
+    if (!opts.force) {
+      if (prev ? t - prev.checkedAt < RESAVE_CHANGED_AFTER : !wanted) return;
+      // Same cast, but fewer people known: this lookup was cut short (Wikidata down, or a long cast
+      // checked a few at a time in each data center). Keep the fuller tally.
+      if (prev && page.stats.total === prev.castTotal && page.stats.alive + page.stats.dead < prev.alive + prev.dead) return;
+    }
 
     const year = page.years?.start ?? (page.released ? Number(page.released.slice(0, 4)) : null);
     const row = {
@@ -134,7 +145,7 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {})
     const { firstSeenAt: _keep, key: _key, ...update } = row;
     const { checkedAt: _checked, ...content } = update;
     const changed = !prev || (Object.keys(content) as (keyof typeof content)[]).some((k) => content[k] !== prev[k]);
-    if (prev && !opts.force && !changed && t - prev.checkedAt < RESAVE_AFTER) return;
+    if (prev && !opts.force && !changed && (!wanted || t - prev.checkedAt < RESAVE_AFTER)) return;
     const dead = page.cast.filter((c) => c.status === 'dead' && c.died);
     await db.batch([
       db.insert(title).values(row).onConflictDoUpdate({ target: title.key, set: update }),

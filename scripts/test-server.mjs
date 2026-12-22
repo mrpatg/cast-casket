@@ -7,7 +7,7 @@
 import { execSync, spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 
-const STATE = '.wrangler/test-state';
+const STATE = process.env.TEST_STATE ?? '.wrangler/test-state';
 const PORT = process.env.TEST_PORT ?? '8788';
 const MOCK = `http://127.0.0.1:${process.env.MOCK_UPSTREAM_PORT ?? '8799'}`;
 
@@ -34,6 +34,8 @@ const vars = {
   WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
   // No edge caching of shared D1 reads, so tests see writes at once (src/lib/cache.ts readCacheSeconds()).
   READ_CACHE_SECONDS: '0',
+  // Save every title at once (src/lib/demand.ts), unless the environment says otherwise (tests/demand.spec.ts).
+  SAVE_MIN_VIEWS: process.env.SAVE_MIN_VIEWS ?? '0',
 };
 const args = ['wrangler', 'dev', '--port', PORT, '--persist-to', STATE, '--log-level', 'warn'];
 for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${v}`);

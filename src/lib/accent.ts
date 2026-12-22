@@ -3,11 +3,12 @@
  * person page picks up its own colors. The image is shrunk to 12×18 pixels
  * with resvg (src/lib/og.ts), and the most common saturated hue wins. The
  * result is two shades of that hue, one readable on the light theme and
- * one on the dark theme. Cached in D1 for 180 days per image; gray or
+ * one on the dark theme. Kept in the edge cache for up to 180 days per image
+ * (colors saved in D1 before Dec 22 2026 are still read); gray or
  * unreadable images give null (the site's own colors stay).
  */
 import { Resvg } from '@resvg/resvg-wasm';
-import { cached } from './cache';
+import { edgeCached, getOne } from './cache';
 import { dataUrl, init } from './og';
 
 export interface Accent {
@@ -66,8 +67,9 @@ async function compute(url: string): Promise<Accent | null> {
 export async function accentFor(url: string | null | undefined): Promise<Accent | null> {
   if (!url) return null;
   try {
+    const key = `accent:${url}`;
     // Wrapped so a gray image (null) is still cached.
-    return (await cached(`accent:${url}`, 180 * 86400, async () => ({ accent: await compute(url) }))).accent;
+    return (await edgeCached(key, 180 * 86400, async () => (await getOne<{ accent: Accent | null }>(key)) ?? { accent: await compute(url) })).accent;
   } catch {
     return null;
   }

@@ -1,7 +1,8 @@
 /**
  * Alive or dead: works out each cast member's status, dates, links and photo.
  *
- * 1. D1 cache ("person:<tmdb id>").
+ * 1. D1 cache ("person:<tmdb id>"). Pages nobody asks for much (src/lib/demand.ts)
+ *    keep what they look up in the edge cache instead, one entry per page.
  * 2. Wikidata, one batched query for everyone not cached (src/lib/wikidata.ts).
  * 3. TMDB person details for the top-billed people Wikidata doesn't know,
  *    up to site.maxPersonFallbacks per title, so a title costs a bounded
@@ -11,7 +12,7 @@
  * age of at most MAX_PLAUSIBLE_AGE; anything less certain is "unknown".
  */
 import { site } from '../config/site';
-import { getMany, setMany } from './cache';
+import { edgeGet, edgePut, getMany, setMany } from './cache';
 import { tmdb, type TmdbPerson } from './tmdb';
 import { wikidataPeople, type Precision } from './wikidata';
 
@@ -82,26 +83,43 @@ export function lifeOf(r: PersonRecord | undefined, today = new Date()): Life {
 
 const ttlFor = (r: PersonRecord) => (r.died ? site.cache.personDead : site.cache.personAlive);
 
+/** A page's people in the edge cache, all dropped at `until` (Unix seconds), a day after the first was looked up. */
+interface EdgePeople {
+  until: number;
+  records: Record<number, PersonRecord>;
+}
+
 /**
  * Records for these TMDB person ids (in billing order). `warnings` collects
- * anything the visitor should know, e.g. Wikidata being down.
+ * anything the visitor should know, e.g. Wikidata being down. What's looked up
+ * is saved in D1, or with `edgeKey` (e.g. "movie:603") only in the edge cache,
+ * as one entry for the whole page: a write per person would cost a billed row
+ * each, and a cache call per person would run into the subrequest limit.
  */
-export async function personRecords(ids: number[], warnings: string[]): Promise<Map<number, PersonRecord>> {
+export async function personRecords(ids: number[], warnings: string[], edgeKey?: string): Promise<Map<number, PersonRecord>> {
   const unique = [...new Set(ids)];
-  const hits = await getMany<PersonRecord>(unique.map((id) => `person:${id}`));
   const records = new Map<number, PersonRecord>();
-  for (const id of unique) {
+  const t = Math.floor(Date.now() / 1000);
+  let page: EdgePeople = { until: t + site.cache.personAlive, records: {} };
+  if (edgeKey) {
+    const kept = await edgeGet<EdgePeople>(`people:${edgeKey}`);
+    if (kept && kept.until > t) page = kept;
+    for (const id of unique) if (page.records[id]) records.set(id, page.records[id]);
+  }
+  const unread = unique.filter((id) => !records.has(id));
+  const hits = await getMany<PersonRecord>(unread.map((id) => `person:${id}`));
+  for (const id of unread) {
     const hit = hits.get(`person:${id}`);
     if (hit) records.set(id, hit);
   }
   const missing = unique.filter((id) => !records.has(id));
   if (!missing.length) return records;
 
-  const toSave: { key: string; value: PersonRecord; ttl: number }[] = [];
+  const found = new Map<number, PersonRecord>();
   let notInWikidata = missing;
   try {
-    const found = await wikidataPeople(missing);
-    for (const [id, w] of found) {
+    const known = await wikidataPeople(missing);
+    for (const [id, w] of known) {
       const r: PersonRecord = {
         born: w.born,
         bornPrecision: w.bornPrecision,
@@ -114,9 +132,9 @@ export async function personRecords(ids: number[], warnings: string[]): Promise<
         source: 'wikidata',
       };
       records.set(id, r);
-      toSave.push({ key: `person:${id}`, value: r, ttl: ttlFor(r) });
+      found.set(id, r);
     }
-    notInWikidata = missing.filter((id) => !found.has(id));
+    notInWikidata = missing.filter((id) => !known.has(id));
   } catch (err) {
     console.error('Wikidata lookup failed', err);
     warnings.push("Wikidata couldn't be reached, so some alive/dead details may be missing. Try again in a minute.");
@@ -139,12 +157,14 @@ export async function personRecords(ids: number[], warnings: string[]): Promise<
       imdb: p.imdb_id || p.external_ids?.imdb_id || null,
     };
     records.set(id, r);
-    toSave.push({ key: `person:${id}`, value: r, ttl: ttlFor(r) });
+    found.set(id, r);
   });
   if (notInWikidata.length > fallback.length) {
     warnings.push(`${notInWikidata.length - fallback.length} lesser-billed cast members haven't been checked yet. Reload in a moment to check more.`);
   }
 
-  await setMany(toSave);
+  if (edgeKey) {
+    if (found.size) await edgePut(`people:${edgeKey}`, { until: page.until, records: { ...page.records, ...Object.fromEntries(found) } } satisfies EdgePeople, page.until - t);
+  } else await setMany([...found].map(([id, r]) => ({ key: `person:${id}`, value: r, ttl: ttlFor(r) })));
   return records;
 }

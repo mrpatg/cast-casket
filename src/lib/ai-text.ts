@@ -130,16 +130,16 @@ export function personText(p: PersonPage): string {
 /** Looks up the page and writes its text, with its canonical path. Throws like the page lookups do. */
 export async function pageText(t: TextTarget): Promise<{ text: string; path: string }> {
   if (t.kind === 'person') {
-    const p = await personPage(t.id);
+    const p = await personPage(t.id, false);
     return { text: personText(p), path: p.path };
   }
-  if (t.kind === 'movie') return pageOf(await moviePage(t.id));
+  if (t.kind === 'movie') return pageOf(await moviePage(t.id, undefined, false));
   const p =
     t.season === null
-        ? await tvPage(t.id)
+        ? await tvPage(t.id, undefined, false)
         : t.episode === null
-          ? await seasonPage(t.id, t.season)
-          : await episodePage(t.id, t.season, t.episode);
+          ? await seasonPage(t.id, t.season, undefined, false)
+          : await episodePage(t.id, t.season, t.episode, undefined, false);
   return pageOf(p);
 }
 
