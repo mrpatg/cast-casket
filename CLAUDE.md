@@ -55,6 +55,7 @@ src/
   lib/watch.ts          # where to watch (TMDB watch providers = JustWatch data): one cached call per title, country from CF-IPCountry (pages) or ?region= (API), default US
   lib/accent.ts         # page accent color from a poster/photo (resvg shrink → dominant hue), cached; .accented in global.css
   lib/usage.ts          # owner usage + cost report (/api/v1/admin/usage): own counters, Cloudflare GraphQL, site.costs prices
+  lib/projection.ts     # month-end projection from recent days and storage GB-months, for the usage report
   lib/user-metrics.ts   # owner user metrics (/api/v1/admin/users): aggregates only, no personal data
   lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
@@ -96,7 +97,9 @@ src/
   for `itemsOnly`. Uncached, they overloaded D1 on Dec 21 2026 ("D1 DB is
   overloaded", /health 503): never run a full-table query per page view.
 - **Saved titles and lists.** `moviePage()`/`tvPage()` save the page with
-  `waitUntil(saveTitle())` (at most hourly per title). The cron job
+  `waitUntil(saveTitle())` (daily per title, or after an hour when its tally
+  changed; people and deaths already on record are rewritten only when they
+  differ, because written rows are the main D1 cost). The cron job
   (`*/10 * * * *`) adds one popular unsaved title and re-checks one stale
   one per run (`site.refresh`), staying inside the subrequest limit. Lists,
   the home page sections and the sitemap read only D1, never TMDB. Every
@@ -235,7 +238,9 @@ src/
   cached usage report only. Keep metric and check ids stable (the dashboard's
   history follows them) and the output valid against the spec.
 - **Usage and cost.** Every outside call that costs or is limited goes
-  through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og). The
+  through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og), which adds
+  up in memory and writes every few seconds. Projections use recent full days
+  (`lib/projection.ts`). The
   report is owner only (`ADMIN_TOKEN` bearer, 404 otherwise) and keeps the
   same `version: 1` shape on every site for a central dashboard: costs,
   `storage` (size and rows per table), `traffic` (per day, edge bandwidth/visitors/cache, site activity) and `limits` (each plan limit with a

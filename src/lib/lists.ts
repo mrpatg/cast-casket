@@ -18,8 +18,12 @@ import { cached, edgeCached, readCacheSeconds, setMany } from './cache';
 
 const { title, death, deathCredit, personIndex } = schema;
 
-/** A title is saved again at most this often (seconds). */
-const RESAVE_AFTER = 60 * 60;
+/** An unchanged title is saved again at most this often (seconds): each save writes about 30 rows, and crawlers open every title. */
+const RESAVE_AFTER = 24 * 60 * 60;
+/** A title whose cast tally, name or poster changed is saved again after this many seconds. */
+const RESAVE_CHANGED_AFTER = 60 * 60;
+/** People already in the sitemap index get a new date at most this often, unless their name or status changed. */
+const REINDEX_AFTER = 7 * 24 * 60 * 60;
 
 export interface ListTitle {
   kind: 'movie' | 'tv';
@@ -100,8 +104,8 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {})
     const db = getDb();
     const key = `${page.kind}:${page.id}`;
     const t = now();
-    const prev = await db.select({ checkedAt: title.checkedAt }).from(title).where(eq(title.key, key)).get();
-    if (prev && !opts.force && t - prev.checkedAt < RESAVE_AFTER) return;
+    const prev = await db.select().from(title).where(eq(title.key, key)).get();
+    if (prev && !opts.force && t - prev.checkedAt < RESAVE_CHANGED_AFTER) return;
 
     const year = page.years?.start ?? (page.released ? Number(page.released.slice(0, 4)) : null);
     const row = {
@@ -128,6 +132,9 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {})
       firstSeenAt: t,
     };
     const { firstSeenAt: _keep, key: _key, ...update } = row;
+    const { checkedAt: _checked, ...content } = update;
+    const changed = !prev || (Object.keys(content) as (keyof typeof content)[]).some((k) => content[k] !== prev[k]);
+    if (prev && !opts.force && !changed && t - prev.checkedAt < RESAVE_AFTER) return;
     const dead = page.cast.filter((c) => c.status === 'dead' && c.died);
     await db.batch([
       db.insert(title).values(row).onConflictDoUpdate({ target: title.key, set: update }),
@@ -143,7 +150,9 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {})
           firstSeenAt: t,
         };
         const { firstSeenAt: _f, personId: _p, ...set } = d;
-        return db.insert(death).values(d).onConflictDoUpdate({ target: death.personId, set });
+        // The same people come back with every title they were in: write only what's new.
+        const differs = or(...(Object.keys(set) as (keyof typeof set)[]).map((k) => sql`${death[k]} is not ${set[k]}`));
+        return db.insert(death).values(d).onConflictDoUpdate({ target: death.personId, set, setWhere: differs });
       }),
       ...dead.map((c) => db.insert(deathCredit).values({ personId: c.id, titleKey: key, character: c.character || null }).onConflictDoNothing()),
       ...indexPeople(page, t),
@@ -156,7 +165,8 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean } = {})
 /**
  * Upserts for the people sitemap (person_index): the top-billed cast whose
  * status is known, up to site.sitemap.peoplePerTitle, 20 rows a statement
- * (D1 allows 100 bound values per statement).
+ * (D1 allows 100 bound values per statement). People already there with the
+ * same name and status are left alone until REINDEX_AFTER.
  */
 function indexPeople(page: TitlePage, t: number) {
   const db = getDb();
@@ -171,7 +181,11 @@ function indexPeople(page: TitlePage, t: number) {
       db
         .insert(personIndex)
         .values(rows.slice(i, i + 20))
-        .onConflictDoUpdate({ target: personIndex.personId, set: { name: sql`excluded.name`, status: sql`excluded.status`, checkedAt: sql`excluded.checked_at` } }),
+        .onConflictDoUpdate({
+          target: personIndex.personId,
+          set: { name: sql`excluded.name`, status: sql`excluded.status`, checkedAt: sql`excluded.checked_at` },
+          setWhere: sql`${personIndex.name} is not excluded.name or ${personIndex.status} is not excluded.status or ${personIndex.checkedAt} <= excluded.checked_at - ${REINDEX_AFTER}`,
+        }),
     );
   }
   return out;

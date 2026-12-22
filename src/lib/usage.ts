@@ -2,8 +2,9 @@
  * Usage and cost report for the site owner (GET /api/v1/admin/usage).
  *
  * - Our own counters (table usage_counter, per UTC day): TMDB calls,
- *   Wikidata queries, emails sent and share images drawn. count() runs
- *   after the response and never throws.
+ *   Wikidata queries, emails sent and share images drawn. count() adds up
+ *   in memory and writes one row per counter every few seconds, after the
+ *   response; it never throws.
  * - Cloudflare's GraphQL Analytics API for Workers requests, CPU time and
  *   subrequests, and D1 rows read/written and storage. Needs the secret
  *   CF_API_TOKEN (permission: Account Analytics Read) and the var
@@ -12,7 +13,8 @@
  *   (requests, bandwidth, cache, page views, visitors, status codes,
  *   countries) when the var CF_ZONE_ID is set (token also needs Zone
  *   Analytics Read), and the site's own activity from D1.
- * - Prices from site.costs turn usage into an estimate in USD.
+ * - Prices from site.costs turn usage into an estimate in USD, and the last
+ *   few full days into a month-end projection (src/lib/projection.ts).
  *
  * The shape is meant to be the same on every site, so one dashboard can
  * read them all: `site`, `period`, `currency`, `lines` (each a provider and
@@ -21,17 +23,45 @@
 import { env, waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { getOne, setMany } from './cache';
+import { projectTotal, storageGbMonth } from './projection';
 
 export type Counter = 'tmdb' | 'wikidata' | 'email' | 'og';
 
 const today = () => new Date().toISOString().slice(0, 10);
 
-/** Adds one to today's counter, after the response. Never throws. */
+/** Counts wait this long in memory, so one write covers every call made meanwhile (a title page alone makes up to 17). */
+const FLUSH_AFTER_MS = 3000;
+/** Not yet written, by "day key". Shared by every request this isolate is serving. */
+let pending = new Map<string, { day: string; key: Counter; n: number }>();
+/** When the scheduled write should have run. Past it, the request holding it was cut off and the next count schedules another. */
+let flushDue = 0;
+
+/** Writes the waiting counts, one row per counter. Never throws. */
+async function flushCounts(): Promise<void> {
+  const rows = [...pending.values()];
+  pending = new Map();
+  flushDue = 0;
+  if (!rows.length) return;
+  try {
+    await env.DB.prepare(
+      `INSERT INTO usage_counter (day, key, count) VALUES ${rows.map(() => '(?, ?, ?)').join(', ')} ON CONFLICT(day, key) DO UPDATE SET count = count + excluded.count`,
+    )
+      .bind(...rows.flatMap((r) => [r.day, r.key, r.n]))
+      .run();
+  } catch (err) {
+    console.error('usage count failed', rows.map((r) => `${r.key} ${r.n}`).join(', '), err);
+  }
+}
+
+/** Adds to today's counter; written together with other counts a few seconds later, after the response. Never throws. */
 export function count(key: Counter, n = 1): void {
-  const task = env.DB.prepare('INSERT INTO usage_counter (day, key, count) VALUES (?, ?, ?) ON CONFLICT(day, key) DO UPDATE SET count = count + excluded.count')
-    .bind(today(), key, n)
-    .run()
-    .catch((err) => console.error('usage count failed', key, err));
+  const day = today();
+  const id = `${day} ${key}`;
+  pending.set(id, { day, key, n: (pending.get(id)?.n ?? 0) + n });
+  const t = Date.now();
+  if (t < flushDue + 1000) return;
+  flushDue = t + FLUSH_AFTER_MS;
+  const task = new Promise<void>((resolve) => setTimeout(resolve, FLUSH_AFTER_MS)).then(flushCounts);
   try {
     waitUntil(task);
   } catch {
@@ -62,6 +92,7 @@ export function periodFor(month?: string | null): Period {
 }
 
 async function counters(p: Period): Promise<Record<Counter, number>> {
+  await flushCounts();
   const { results } = await env.DB.prepare('SELECT key, SUM(count) AS n FROM usage_counter WHERE day BETWEEN ? AND ? GROUP BY key')
     .bind(p.start, p.end)
     .all<{ key: Counter; n: number }>();
@@ -81,7 +112,10 @@ interface CloudflareUsage {
   d1RowsWritten: number;
   d1ReadQueries: number;
   d1WriteQueries: number;
+  /** Size on the latest day reported (not the month's peak). */
   d1StorageBytes: number;
+  /** Largest size per day, for the storage charge. */
+  d1StorageDaily: Map<string, number>;
 }
 
 export interface DailyTraffic {
@@ -156,7 +190,7 @@ type Accounts<K extends string, V> = { viewer: { accounts: Record<K, V[]>[] } };
 type Sum = { requests: number; bytes: number; cachedRequests: number; cachedBytes: number; pageViews: number; threats: number; responseStatusMap: { edgeResponseStatus: number; requests: number }[]; countryMap: { clientCountryName: string; requests: number; bytes: number }[] };
 
 async function cloudflareUsage(p: Period, withTraffic = false): Promise<{ usage: CloudflareUsage; errors: string[]; daily: Map<string, DailyTraffic>; edge: EdgeTraffic | null }> {
-  const usage: CloudflareUsage = { requests: 0, errors: 0, subrequests: 0, cpuMs: 0, d1RowsRead: 0, d1RowsWritten: 0, d1ReadQueries: 0, d1WriteQueries: 0, d1StorageBytes: 0 };
+  const usage: CloudflareUsage = { requests: 0, errors: 0, subrequests: 0, cpuMs: 0, d1RowsRead: 0, d1RowsWritten: 0, d1ReadQueries: 0, d1WriteQueries: 0, d1StorageBytes: 0, d1StorageDaily: new Map() };
   const errors: string[] = [];
   const daily = new Map<string, DailyTraffic>();
   const day = (date: string) => {
@@ -209,13 +243,16 @@ async function cloudflareUsage(p: Period, withTraffic = false): Promise<{ usage:
         }
       })
       .catch((err) => errors.push(`D1: ${(err as Error).message}`)),
-    graphql<Accounts<'d1StorageAdaptiveGroups', { max: { databaseSizeBytes: number } }>>(
+    graphql<Accounts<'d1StorageAdaptiveGroups', { dimensions: { date: string }; max: { databaseSizeBytes: number } }>>(
       `query ($account: string!, $startDate: Date!, $endDate: Date!, $db: string!) { viewer { accounts(filter: { accountTag: $account }) {
-        d1StorageAdaptiveGroups(limit: 10000, filter: { databaseId: $db, date_geq: $startDate, date_leq: $endDate }) { max { databaseSizeBytes } } } } }`,
+        d1StorageAdaptiveGroups(limit: 10000, filter: { databaseId: $db, date_geq: $startDate, date_leq: $endDate }) { dimensions { date } max { databaseSizeBytes } } } } }`,
       vs,
     )
       .then((d) => {
-        for (const g of d.viewer.accounts[0]?.d1StorageAdaptiveGroups ?? []) usage.d1StorageBytes = Math.max(usage.d1StorageBytes, g.max.databaseSizeBytes);
+        for (const g of d.viewer.accounts[0]?.d1StorageAdaptiveGroups ?? [])
+          usage.d1StorageDaily.set(g.dimensions.date, Math.max(usage.d1StorageDaily.get(g.dimensions.date) ?? 0, g.max.databaseSizeBytes));
+        const latest = [...usage.d1StorageDaily.keys()].sort().pop();
+        usage.d1StorageBytes = latest ? usage.d1StorageDaily.get(latest)! : 0;
       })
       .catch((err) => errors.push(`D1 storage: ${(err as Error).message}`)),
     withTraffic && vars.CF_ZONE_ID
@@ -318,7 +355,7 @@ export interface UsageLine {
   included: Record<string, number> | null;
   /** Cost of usage beyond what's included, if this site were alone on the plan. */
   estimatedUsd: number;
-  /** Straight-line projection to the end of the month (current month only). */
+  /** Estimate for the whole month: usage so far plus the last few full days' pace for the days left (current month only). */
   projectedUsd: number | null;
   note?: string;
 }
@@ -380,7 +417,6 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
 
   const k = site.costs.cloudflare;
   const paid = site.costs.workersPlan === 'paid';
-  const project = (usd: number) => (p.current && p.days ? round((usd / p.days) * p.daysInMonth) : null);
   const warnings: string[] = [];
   const todayP = { ...p, start: today(), end: today() };
   const [ours, cf, cfToday, oursToday, store, act] = await Promise.all([
@@ -401,27 +437,44 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
   else warnings.push(...cf.errors);
   if (cf && !vars.CF_ZONE_ID) warnings.push('Edge traffic (bandwidth, visitors, cache) not configured: set the CF_ZONE_ID var and give CF_API_TOKEN Zone Analytics Read.');
 
+  // D1 reports its size on every query in production (meta.size_after); if it doesn't, fall back to Cloudflare's latest figure.
+  if (store && cf) store.databaseBytes ||= cf.usage.d1StorageBytes;
+
   const lines: UsageLine[] = [];
   if (cf) {
     const u = cf.usage;
-    const workersUsd = paid ? over(u.requests, k.requests.included, k.requests.perMillion) + over(u.cpuMs, k.cpuMs.included, k.cpuMs.perMillion) : 0;
+    const daily = [...cf.daily.values()];
+    const at = new Date();
+    /** A figure's month-end total at the recent daily pace. */
+    const monthEnd = (used: number, field: 'requests' | 'cpuMs' | 'd1RowsRead' | 'd1RowsWritten') =>
+      projectTotal(used, daily.map((d) => ({ date: d.date, value: d[field] })), p, at, site.costs.projectionDays);
+    const projected = (usd: () => number) => (p.current ? round(paid ? usd() : 0) : null);
+    const workersCost = (requests: number, cpuMs: number) => over(requests, k.requests.included, k.requests.perMillion) + over(cpuMs, k.cpuMs.included, k.cpuMs.perMillion);
+    const workersUsd = paid ? workersCost(u.requests, u.cpuMs) : 0;
     lines.push({
       provider: 'cloudflare',
       service: 'workers',
       usage: { requests: u.requests, errors: u.errors, subrequests: u.subrequests, cpuMs: Math.round(u.cpuMs) },
       included: paid ? { requests: k.requests.included, cpuMs: k.cpuMs.included } : { requestsPerDay: 100_000 },
       estimatedUsd: round(workersUsd),
-      projectedUsd: project(workersUsd),
+      projectedUsd: projected(() => workersCost(monthEnd(u.requests, 'requests'), monthEnd(u.cpuMs, 'cpuMs'))),
     });
-    const gb = u.d1StorageBytes / 1e9;
-    const d1Usd = paid ? over(u.d1RowsRead, k.d1RowsRead.included, k.d1RowsRead.perMillion) + over(u.d1RowsWritten, k.d1RowsWritten.included, k.d1RowsWritten.perMillion) + Math.max(0, gb - k.d1StorageGb.included) * k.d1StorageGb.perGbMonth : 0;
+    // The live size when D1 reports it; Cloudflare's analytics lag.
+    const storageBytes = p.current ? store?.databaseBytes || u.d1StorageBytes : u.d1StorageBytes;
+    const d1Cost = (rowsRead: number, rowsWritten: number, gbMonth: number) =>
+      over(rowsRead, k.d1RowsRead.included, k.d1RowsRead.perMillion) +
+      over(rowsWritten, k.d1RowsWritten.included, k.d1RowsWritten.perMillion) +
+      Math.max(0, gbMonth - k.d1StorageGb.included) * k.d1StorageGb.perGbMonth;
+    const gbMonth = storageGbMonth(u.d1StorageDaily, p, storageBytes);
+    const d1Usd = paid ? d1Cost(u.d1RowsRead, u.d1RowsWritten, gbMonth.soFar) : 0;
     lines.push({
       provider: 'cloudflare',
       service: 'd1',
-      usage: { rowsRead: u.d1RowsRead, rowsWritten: u.d1RowsWritten, readQueries: u.d1ReadQueries, writeQueries: u.d1WriteQueries, storageBytes: u.d1StorageBytes },
+      usage: { rowsRead: u.d1RowsRead, rowsWritten: u.d1RowsWritten, readQueries: u.d1ReadQueries, writeQueries: u.d1WriteQueries, storageBytes },
       included: paid ? { rowsRead: k.d1RowsRead.included, rowsWritten: k.d1RowsWritten.included, storageBytes: k.d1StorageGb.included * 1e9 } : null,
       estimatedUsd: round(d1Usd),
-      projectedUsd: project(d1Usd),
+      projectedUsd: projected(() => d1Cost(monthEnd(u.d1RowsRead, 'd1RowsRead'), monthEnd(u.d1RowsWritten, 'd1RowsWritten'), gbMonth.projected)),
+      note: 'storageBytes is the size now; storage is charged on the average over the month.',
     });
   }
   if (cf?.edge) {
@@ -457,8 +510,6 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
   if (site.costs.resend.monthly) fixed.push({ name: `Resend ${site.costs.resend.plan}`, monthlyUsd: site.costs.resend.monthly });
   for (const f of site.costs.fixed) fixed.push({ name: f.name, monthlyUsd: round(f.monthly ?? (f.yearly ?? 0) / 12), ...(f.yearly ? { note: `$${f.yearly}/year` } : {}) });
 
-  // D1 reports its size on every query in production (meta.size_after); local dev says 0, so use Cloudflare's figure when larger.
-  if (store && cf) store.databaseBytes = Math.max(store.databaseBytes, cf.usage.d1StorageBytes);
   const limits = buildLimits({ paid, p, store, cf: cf?.usage ?? null, cfToday: cfToday?.usage ?? null, emails: ours.email, emailsToday: oursToday?.email ?? null });
   const limitStatus: UsageReport['limitStatus'] = limits.some((l) => l.status === 'over') ? 'over' : limits.some((l) => l.status === 'warn') ? 'warn' : 'ok';
   for (const l of limits) if (l.status !== 'ok') warnings.push(`${l.label}: ${Math.round(l.share * 100)}% of the ${l.kind === 'hard' ? 'limit' : 'included amount'}.`);

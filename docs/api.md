@@ -285,9 +285,9 @@ The shape (`UsageReport` in `src/lib/usage.ts`, `version: 1`) is meant to be the
 ```
 
 - `estimatedUsd` is the cost beyond what the plan includes **if this site were alone on the Cloudflare account**. Allowances and the $5 base are per account, so a dashboard adding several sites should add their `usage` and price the total.
-- `projectedUsd` extends this month's pace to the end of the month (`null` for past months).
+- `projectedUsd` is what the whole month will cost: usage so far, plus the average of the last `site.costs.projectionDays` (3) full days for the days left, priced over the allowances (`null` for past months).
 - Cloudflare numbers come from its GraphQL Analytics API (they lag a few minutes; 31 days of D1 history). TMDB, Wikidata, email and share-image counts are CastCasket's own, per UTC day.
-- `storage`: the database size (from D1 itself; Cloudflare's figure if larger) and rows per table.
+- `storage`: the database size now (from D1 itself; Cloudflare's latest figure when D1 doesn't say) and rows per table. The storage charge uses the average of each day's size over the month, not this figure.
 - `limits`: each plan limit with `used`, `limit`, `share` (used ÷ limit) and `status` (`warn` from `site.costs.warnAt`, 80%; `over` at 100%), worst first. `kind: "hard"` means things stop working past it (database size, free-plan daily caps, Resend's free plan); `"included"` means past it you pay more. Which limits appear depends on `site.costs.workersPlan` (paid: monthly allowances; free: daily caps). `limitStatus` is the worst one, for coloring a site on a dashboard.
 - `traffic`: `daily` has one entry per day of the period (Workers requests, errors, CPU, D1 rows; plus the zone's edge requests, bandwidth, page views and unique visitors when `CF_ZONE_ID` is set). `edge` totals the zone's traffic for the period: bandwidth (`bytes`), cache hit ratio, page views, unique visitors (summed per day), blocked threats, requests by HTTP status and the top 10 countries; `null` without `CF_ZONE_ID`. Bandwidth is free on Cloudflare, so the `cdn` line is always $0. `site` is CastCasket's own activity from D1: human page views by kind (bots left out), total and new accounts, new follows and new pick lists.
 - `warnings` lists anything that couldn't be read, such as missing Cloudflare credentials, plus every limit that isn't `ok`.

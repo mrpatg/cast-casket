@@ -108,7 +108,11 @@ createServer((req, res) => {
         ? { workersInvocationsAdaptive: [{ dimensions: { date: day }, sum: { requests: 12_000_000, errors: 3, subrequests: 900, cpuTimeUs: 40_000_000_000 } }] }
         : q.includes('d1AnalyticsAdaptiveGroups')
           ? { d1AnalyticsAdaptiveGroups: [{ dimensions: { date: day }, sum: { rowsRead: 1_000_000, rowsWritten: 60_000_000, readQueries: 500, writeQueries: 200 } }] }
-          : { d1StorageAdaptiveGroups: [{ max: { databaseSizeBytes: 2_000_000 } }] };
+          : { // A bigger first day than the latest: the report must show the latest, not the peak.
+            d1StorageAdaptiveGroups: [
+              { dimensions: { date: variables.endDate }, max: { databaseSizeBytes: 2_000_000 } },
+              ...(day < variables.endDate ? [{ dimensions: { date: day }, max: { databaseSizeBytes: 9_000_000 } }] : []),
+            ] };
       send(res, 200, { data: { viewer: { accounts: [account] } }, errors: null });
     });
     return;

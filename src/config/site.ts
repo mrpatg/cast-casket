@@ -218,6 +218,8 @@ export const site = {
      * report flags anything at `warnAt` (share of a limit) or over.
      */
     warnAt: 0.8,
+    /** The month-end projection uses the average of this many recent full days, so a jump or drop in traffic shows within days. */
+    projectionDays: 3,
     limits: {
       paid: { d1DatabaseBytes: 10e9, d1AccountStorageBytes: 1e12 },
       free: { requestsPerDay: 100_000, d1RowsReadPerDay: 5_000_000, d1RowsWrittenPerDay: 100_000, d1DatabaseBytes: 500e6, d1AccountStorageBytes: 5e9 },
