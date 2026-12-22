@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-22',
+    pr: 70,
+    title: 'Only save what people actually look at',
+    changes: [
+      'A movie, show or person is saved after a few real visits in a week, or as soon as someone follows or picks it.',
+      'Everything else is looked up when you open it, so every page still works the same.',
+    ],
+  },
+  {
+    date: '2026-12-22',
     pr: 63,
     title: 'Less database work per page, and a more accurate usage report',
     changes: [
