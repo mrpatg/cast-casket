@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-23',
+    pr: 83,
+    title: 'List pages work again',
+    changes: [
+      'The list pages stopped loading when counting every title kept the database too busy. The counts are now worked out once and reused.',
+      'The site keeps a rough count of which kinds of pages are requested, to find out what makes it slow.',
+    ],
+  },
+  {
+    date: '2026-12-23',
     pr: 80,
     title: 'A weekly check that the site is still right',
     changes: [
