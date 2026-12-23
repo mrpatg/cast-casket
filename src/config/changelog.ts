@@ -17,6 +17,16 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: '2026-12-23',
+    pr: 78,
+    title: 'No more impossible death dates',
+    changes: [
+      'Mistaken death dates in the future (one was in 2069) are ignored, so they no longer top the recent lists.',
+      'When only the year of a death is known, or not even that, pages now say so instead of showing an exact day.',
+      'The about, privacy, terms and embeds pages are up to date again.',
+    ],
+  },
+  {
     date: '2026-12-22',
     pr: 74,
     title: 'Faster pages when Wikidata is slow',
