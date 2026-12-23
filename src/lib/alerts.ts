@@ -16,7 +16,7 @@ import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { getOne, setMany } from './cache';
 import { renderEmail, sendEmail } from './email';
-import { formatDate } from './format';
+import { formatSavedDate } from './format';
 import { lifeOf, personRecords } from './people';
 import { personPath } from './person';
 import { UpstreamError } from './tmdb';
@@ -146,7 +146,7 @@ async function pendingAlerts(): Promise<Pending[]> {
        JOIN user u ON u.id = fl.user_id AND u.email_verified = 1
        JOIN death d ON d.person_id = fl.person_id
        LEFT JOIN alert_sent s ON s.user_id = fl.user_id AND s.person_id = d.person_id
-       WHERE s.user_id IS NULL AND d.died >= ? AND d.died >= date(p.updated_at / 1000 - 14 * 86400, 'unixepoch')
+       WHERE s.user_id IS NULL AND d.died >= ? AND d.died <= date('now', '+1 day') AND d.died >= date(p.updated_at / 1000 - 14 * 86400, 'unixepoch')
        GROUP BY u.id, d.person_id
        ORDER BY u.id, d.died DESC`,
     )
@@ -165,7 +165,7 @@ export function alertEmail(userName: string, people: Pending[], token: string) {
     items: people.map((p) => ({
       label: p.name,
       url: `${site.url}${personPath(p.personId, p.name)}`,
-      note: `Died ${formatDate(p.died)}${p.age !== null ? `, aged ${p.age}` : ''} · ${p.reason}`,
+      note: `Died ${formatSavedDate(p.died)}${p.age !== null ? `, aged ${p.age}` : ''} · ${p.reason}`,
     })),
     footnote: `You're getting this because death alerts are on for your account. Turn them off: ${unsubscribeUrl}`,
   });

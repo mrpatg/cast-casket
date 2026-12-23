@@ -63,15 +63,15 @@ test('".md" URLs work for anyone: movie, show, season, episode and person', asyn
   expect((await request.get('/movie/123456.md')).status()).toBe(404);
 });
 
-test('llms.txt and robots.txt point AI agents at the text, without blocking them', async ({ request }) => {
+test('llms.txt and robots.txt point AI agents at the text, and shut out only the blocked ones', async ({ request }) => {
   const llms = await (await request.get('/llms.txt')).text();
   expect(llms).toContain('# CastCasket');
   expect(llms).toContain('https://castcasket.com/movie/{tmdb-id}.md');
   expect(llms).toContain('https://castcasket.com/lists/most-gone');
+  expect(llms).not.toContain('Every page is listed');
 
   const robots = await (await request.get('/robots.txt')).text();
-  expect(robots).toContain('User-agent: GPTBot');
-  expect(robots).toContain('Disallow: /og/');
-  expect(robots).not.toMatch(/User-agent: GPTBot[\s\S]*?Disallow: \/\n/);
+  expect(robots).toMatch(/User-agent: ClaudeBot\n(User-agent: .+\n)*Disallow: \/api\/\nDisallow: \/search\nDisallow: \/og\//);
+  expect(robots).toMatch(/\n\nUser-agent: GPTBot\nUser-agent: PerplexityBot\nUser-agent: Amazonbot\nDisallow: \/\n/);
   expect(robots).toContain('Sitemap: https://castcasket.com/sitemap.xml');
 });

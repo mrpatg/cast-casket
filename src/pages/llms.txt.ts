@@ -12,11 +12,11 @@ export const GET: APIRoute = () => {
 
 > ${site.tagline}
 
-${site.name} shows, for any movie, TV show, season or episode, which cast members are alive and which have died, with ages, dates and how much of the cast is gone. Alive or dead comes from Wikidata death records: dead means a death date is on record; alive means a birth date, no death date and an age of 105 or under; anything else is unknown.
+${site.name} shows, for any movie, TV show, season or episode, which cast members are alive and which have died, with ages, dates and how much of the cast is gone. Alive or dead comes from Wikidata, with TMDB as a backup: dead means a death is on record; alive means a birth date, no death date and an age of 105 or under; anything else is unknown.
 
 ## Plain-text pages
 
-Every movie, show and person page has a Markdown version, a couple of KB with no images: add ".md" to its URL. Known AI crawlers get it at the page URL too, as do clients that send \`Accept: text/markdown\`.
+Every movie, show and person page has a Markdown version, a couple of KB with no images: add ".md" to its URL. AI crawlers the site allows (see ${site.url}/robots.txt) get it at the page URL too, as do clients that send \`Accept: text/markdown\`. Automated clients Cloudflare can't verify may get a browser check on these pages; the JSON API below has the same data without one.
 
 - Movie: ${site.url}/movie/{tmdb-id}.md
 - Show: ${site.url}/tv/{tmdb-id}.md
@@ -24,7 +24,7 @@ Every movie, show and person page has a Markdown version, a couple of KB with no
 - Episode: ${site.url}/tv/{tmdb-id}/season/{n}/episode/{n}.md
 - Person ("Is X still alive?"): ${site.url}/person/{tmdb-id}.md
 
-Ids are TMDB ids. Every page is listed in ${site.url}/sitemap.xml.
+Ids are TMDB ids. The most viewed and followed pages are listed in ${site.url}/sitemap.xml; every other TMDB id works too.
 
 ## Lists
 

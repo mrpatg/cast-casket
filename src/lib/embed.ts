@@ -17,7 +17,7 @@
 import { site } from '../config/site';
 import { tokens } from '../config/tokens';
 import { escapeHtml as esc } from './email';
-import { formatDate } from './format';
+import { formatDate, formatSavedDate } from './format';
 import { savedTallies, type ListTitle } from './lists';
 import { personPage, type PersonPage } from './person';
 import { moviePage, tvPage, type CastStats, type TitlePage } from './titles';
@@ -138,7 +138,7 @@ function fromSaved(t: ListTitle): Embed {
   const note = t.lastSurvivor
     ? `Last one standing: ${t.lastSurvivor.name}`
     : t.latestDeath
-      ? `Latest loss: ${t.latestDeath.name}, ${formatDate(t.latestDeath.died)}`
+      ? `Latest loss: ${t.latestDeath.name}, ${formatSavedDate(t.latestDeath.died)}`
       : null;
   const base = {
     kind: t.kind,
@@ -201,7 +201,7 @@ async function personEmbed(id: number): Promise<Embed> {
   const age = p.age !== null ? `aged ${p.ageApproximate ? 'about ' : ''}${p.age}` : null;
   const subtitle =
     p.status === 'dead'
-      ? [`Died ${formatDate(p.died, p.diedPrecision ?? 'day')}`, age].filter(Boolean).join(' · ')
+      ? [p.died ? `Died ${formatDate(p.died, p.diedPrecision ?? 'day')}` : 'Died (date unknown)', age].filter(Boolean).join(' · ')
       : p.born
         ? [`Born ${formatDate(p.born, p.bornPrecision ?? 'day')}`, age].filter(Boolean).join(' · ')
         : 'No birth or death date on record';

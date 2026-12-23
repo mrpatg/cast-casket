@@ -92,7 +92,7 @@ button on every movie, show and person page that opens `/widgets/{kind}/{id}` wi
 | Address | What |
 | --- | --- |
 | `/embed/v1.js` + `<div class="castcasket" data-kind="movie" data-id="603"><a href="…">…</a></div>` | **The main embed.** The script finds every such element, asks `/api/v1/embed?items=…` for all of them in one request (20 per call) and draws each card in a Shadow DOM (no CSS leaks either way), sized to fit. `data-theme="light\|dark"` overrides the device. The link inside stays as the fallback and a plain backlink. `CastCasket.load()` picks up elements added later. Cached a day; breaking changes get `/embed/v2.js` |
-| `/embed/{movie\|tv\|person}/{id}?theme=auto\|light\|dark` | The same card as an `<iframe>` page (420×180), for sites that strip scripts (WordPress.com, Medium, forums). No scripts or cookies; any site may frame it |
+| `/embed/{movie\|tv\|person}/{id}?theme=auto\|light\|dark` | The same card as an `<iframe>` page (420×180), for sites that strip scripts but allow iframes (some blogs and forums). No scripts or cookies; any site may frame it |
 | `/badge/{kind}/{id}.svg?style=flat\|card&theme=light\|dark` | SVG badge: `flat` like a shields.io badge ("Midnight Ferry \| 40% gone"), `card` 400×112 with the status bar (dark only for `card`) |
 | `/api/v1/embed/{kind}/{id}` | The same data as JSON |
 
@@ -109,12 +109,13 @@ source `embed`, channel `referral`); loads inside other sites aren't counted as 
 
 ## Status rules
 
-- `dead`: a death date is on record (Wikidata, else TMDB).
+- `dead`: a death is on record (Wikidata, else TMDB). `died` is `null` when only the decade or
+  century is known. A death date in the future is a mistake at the source and is ignored.
 - `alive`: a birth date, no death date, and age 105 or under.
 - `unknown`: anything else. `percentDead` leaves unknowns out.
 - `age` is today's age, or age at death. `ageApproximate` is true when a date
   is only known to the month or year (`bornPrecision` / `diedPrecision`);
-  a year-only date is sent as `YYYY-01-01`.
+  a year-only date is sent as `YYYY-01-01` (TMDB dates on January 1 count as year-only).
 - `warnings` explains gaps, e.g. Wikidata being down or lesser-billed cast
   not yet checked (they fill in on later requests).
 

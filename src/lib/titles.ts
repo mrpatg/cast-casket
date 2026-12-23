@@ -119,7 +119,7 @@ export interface TitlePage {
   /** Stats for the top-billed 10, when the cast is longer than that. */
   mainCastStats: CastStats | null;
   /** Most recent death in the cast. */
-  latestDeath: { id: number; name: string; died: string; age: number | null } | null;
+  latestDeath: { id: number; name: string; died: string; diedPrecision: 'day' | 'month' | 'year' | null; age: number | null } | null;
   /**
    * The one cast member still alive when at least two others on record have
    * died ("cast"), or the same within the top-billed 10 ("main"). Null otherwise.
@@ -399,7 +399,7 @@ async function buildCast(raw: RawCredit[], warnings: string[], key: string, want
   const main = cast.filter((c) => !c.guest).slice(0, 10);
   const mainCastStats = cast.length > 10 && main.length ? statsFor(main) : null;
   const latest = cast.filter((c) => c.died).sort((a, b) => (b.died! > a.died! ? 1 : -1))[0];
-  const latestDeath = latest ? { id: latest.id, name: latest.name, died: latest.died!, age: latest.age } : null;
+  const latestDeath = latest ? { id: latest.id, name: latest.name, died: latest.died!, diedPrecision: latest.diedPrecision, age: latest.age } : null;
   const lastSurvivor = survivorOf(cast, stats, 'cast') ?? (mainCastStats ? survivorOf(main, mainCastStats, 'main') : null);
   return { cast, stats, mainCastStats, latestDeath, lastSurvivor };
 }

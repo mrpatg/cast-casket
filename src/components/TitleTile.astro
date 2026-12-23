@@ -2,7 +2,7 @@
 /** A saved title in a list: poster, years, alive/dead bar and the latest death. */
 import type { ListTitle } from '../lib/lists';
 import { statsFor } from '../lib/titles';
-import { clip, formatDate } from '../lib/format';
+import { clip, formatSavedDate } from '../lib/format';
 import { site } from '../config/site';
 import StatusBar from './StatusBar.astro';
 import { genreName } from '../config/genres';
@@ -28,7 +28,7 @@ const years = item.kind === 'tv' && item.year ? `${item.year}–${item.endYear ?
         <span class="text-muted"> · {item.alive} alive, {item.dead} dead</span>
       </span>
       {item.lastSurvivor && <span class="mt-1 truncate text-xs font-semibold text-alive">Last one standing: {clip(item.lastSurvivor.name, site.cardText.name.chars)}</span>}
-      {item.latestDeath && <span class="mt-1 truncate text-xs text-muted">Latest: {clip(item.latestDeath.name, site.cardText.name.chars)}, {formatDate(item.latestDeath.died)}</span>}
+      {item.latestDeath && <span class="mt-1 truncate text-xs text-muted">Latest: {clip(item.latestDeath.name, site.cardText.name.chars)}, {formatSavedDate(item.latestDeath.died)}</span>}
     </span>
   </a>
 </li>

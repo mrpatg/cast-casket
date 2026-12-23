@@ -26,6 +26,12 @@ export const people = {
   21: { name: 'Nell Ostrander', wd: { born: '1940-03-03', died: '2010-08-08', article: 'https://en.wikipedia.org/wiki/Nell_Ostrander' } },
   // Died ten days before the test run, for death alerts (alerts only cover recent deaths).
   23: { name: 'Pearl Dunmore', wd: { born: '1931-08-08', died: new Date(Date.now() - 10 * 86400 * 1000).toISOString().slice(0, 10) } },
+  // Bad dates (tests/dates.spec.ts): a death in the future, dates known only to the century, impossible ages.
+  31: { name: 'Vera Futura', tmdb: { birthday: '1980-04-04', deathday: '2069-10-22' } },
+  32: { name: 'Silas Century', wd: { born: '1850-05-05', died: '2000-01-01', diedP: 7 } },
+  33: { name: 'Tess Yearling', tmdb: { birthday: '1920-01-01', deathday: '1999-01-01' } },
+  34: { name: 'Orla Ancient', wd: { born: '1074-05-05', died: '2010-05-17' } },
+  35: { name: 'Nico Vague', wd: { born: '2000-01-01', bornP: 7 } },
   22: { name: 'Otto Brisk', wd: { born: '1935-11-11', died: '2015-06-06', image: 'http://commons.wikimedia.org/wiki/Special:FilePath/Otto%20Brisk.jpg' } },
 };
 
@@ -126,6 +132,19 @@ tmdb['/movie/9003'] = {
   poster_path: '/last.jpg',
   genres: [{ id: 37, name: 'Western' }],
   credits: { cast: [1, 10, 21, 3].map((id, i) => ({ ...person(id, people[id].name), character: `Lead ${id}`, order: i })) },
+  external_ids: {},
+};
+// People with bad dates on record (tests/dates.spec.ts).
+tmdb['/movie/9010'] = {
+  id: 9010,
+  title: 'Wrong Calendar',
+  overview: 'Nobody knows what day it is.',
+  release_date: '1970-03-03',
+  runtime: 90,
+  status: 'Released',
+  poster_path: '/calendar.jpg',
+  genres: [{ id: 18, name: 'Drama' }],
+  credits: { cast: [31, 32, 33, 34, 35].map((id, i) => ({ ...person(id, people[id].name), character: `Guest ${id}`, order: i })) },
   external_ids: {},
 };
 // Where to watch (JustWatch via TMDB): made-up services. 9002 and 9003 have none.

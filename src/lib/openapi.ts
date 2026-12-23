@@ -138,7 +138,7 @@ const collectionSummaryProps: Record<string, Schema> = {
 
 const schemas: Record<string, Schema> = {
   Error: obj({ error: str('What went wrong, in plain words.') }, { description: 'Every error has this shape, with a fitting HTTP status.' }),
-  LifeStatus: oneOf(['alive', 'dead', 'unknown'], 'dead: a death date is on record. alive: a birth date, no death date, age 105 or under. unknown: anything else.'),
+  LifeStatus: oneOf(['alive', 'dead', 'unknown'], 'dead: a death is on record (`died` is null when only the decade or century is known). alive: a birth date, no death date, age 105 or under. unknown: anything else.'),
   Links: obj({ tmdb: nullable(url()), imdb: nullable(url()), wikipedia: nullable(url()), wikidata: nullable(url()) }),
   CastStats: obj(
     {
@@ -214,7 +214,7 @@ const schemas: Record<string, Schema> = {
       links: ref('Links'),
       stats: ref('CastStats'),
       mainCastStats: nullable(ref('CastStats'), 'Stats for the top-billed 10, when the cast is longer than that.'),
-      latestDeath: nullable(obj({ id: tmdbId(), name: str(), died: date(), age: nullable(int()) }), 'Most recent death in the cast.'),
+      latestDeath: nullable(obj({ id: tmdbId(), name: str(), died: date(), diedPrecision: precision('death'), age: nullable(int()) }), 'Most recent death in the cast.'),
       lastSurvivor: nullable(ref('LastSurvivor')),
       cast: arr(ref('CastMember'), 'Episode pages add guest stars (guest: true). Whole series are capped at the top 150 by episodes.'),
       castTotal: int('Cast size before any cap.'),

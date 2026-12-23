@@ -14,6 +14,7 @@ import { NO_FILTERS, type Filters } from './filters';
 import type { TitlePage } from './titles';
 import { slugify } from './http';
 import { site } from '../config/site';
+import { latestPlausibleDeath } from './people';
 import { cached, edgeCached, readCacheSeconds, setMany } from './cache';
 
 const { title, death, deathCredit, personIndex } = schema;
@@ -89,7 +90,7 @@ export const LISTS = {
   'still-here': {
     heading: "Older movies and shows where everyone's still here",
     short: "Everyone's still here",
-    description: 'Titles at least 20 years old where every cast member on record is still alive.',
+    description: 'Titles at least 20 years old where every cast member on record is still alive (at least 5 of them).',
   },
 } as const;
 export type ListName = keyof typeof LISTS;
@@ -364,7 +365,7 @@ async function pagedTitles(list: string, base: SQL[], order: SQL[], q: ListQuery
 
 /** Titles whose latest cast death is most recent. */
 export function recentLosses(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
-  return pagedTitles('recent-losses', [isNotNull(title.latestDeathDate)], [desc(title.latestDeathDate), desc(title.castTotal), asc(title.key)], q, 30);
+  return pagedTitles('recent-losses', [lte(title.latestDeathDate, latestPlausibleDeath())], [desc(title.latestDeathDate), desc(title.castTotal), asc(title.key)], q, 30);
 }
 
 /** Highest share of the cast dead, among titles with at least 8 cast members whose status is known. */
@@ -396,11 +397,12 @@ export async function recentDeaths(q: ListQuery = {}): Promise<ListResult<ListDe
   const inTitle = (conds: SQL[]) =>
     sql`exists (select 1 from ${deathCredit} inner join ${title} on ${title.key} = ${deathCredit.titleKey} where ${deathCredit.personId} = ${death.personId} and ${and(...conds)})`;
   const titleConds = titleConditions({ ...NO_FILTERS, genre: f.genre, kind: f.kind });
-  const where = and(gte(death.died, since), ...(titleConds.length ? [inTitle(titleConds)] : []));
+  const recent = and(gte(death.died, since), lte(death.died, latestPlausibleDeath()))!;
+  const where = and(recent, ...(titleConds.length ? [inTitle(titleConds)] : []));
   const kindConds = titleConditions({ ...NO_FILTERS, kind: f.kind });
   const peopleQ = () => db.select().from(death).where(where).orderBy(desc(death.died), asc(death.name)).limit(q.limit ?? 40).offset(q.offset ?? 0);
   const countQ = () => db.select({ n: sql<number>`count(*)` }).from(death).where(where);
-  const genresQ = () => db.select(genreColumns((g) => inTitle([...kindConds, hasGenre(g)]))).from(death).where(gte(death.died, since));
+  const genresQ = () => db.select(genreColumns((g) => inTitle([...kindConds, hasGenre(g)]))).from(death).where(recent);
   const r = await listQueries('recent-deaths', q, {
     batch: () => db.batch([peopleQ(), countQ()]),
     items: () => peopleQ().all(),

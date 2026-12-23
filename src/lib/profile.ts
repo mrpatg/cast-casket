@@ -11,7 +11,7 @@ import { desc, eq, inArray } from 'drizzle-orm';
 import { site } from '../config/site';
 import { getDb, schema } from '../db';
 import { listFavorites, type Favorite } from './favorites';
-import { formatDate } from './format';
+import { formatSavedDate } from './format';
 import { slugify } from './http';
 import { lifeOf, personRecords } from './people';
 import { image, UpstreamError } from './tmdb';
@@ -262,7 +262,7 @@ function factsFor(people: Favorite[], peopleStats: CastStats, titles: ProfileTit
     if (survivor) facts.push({ text: `${survivor.lastSurvivor!.name} is the last one standing from ${survivor.name}`, tone: 'mixed' });
   }
   const latest = people.filter((p) => p.status === 'dead' && p.died).sort((a, b) => (b.died! > a.died! ? 1 : -1))[0];
-  if (latest) facts.push({ text: `Most recent loss: ${latest.name}, ${formatDate(latest.died!)}`, tone: 'dead' });
+  if (latest) facts.push({ text: `Most recent loss: ${latest.name}, ${formatSavedDate(latest.died!)}`, tone: 'dead' });
   const pickTotals = picks.reduce((t, p) => ({ alive: t.alive + p.stats.alive, dead: t.dead + p.stats.dead }), { alive: 0, dead: 0 });
   if (pickTotals.alive + pickTotals.dead) {
     const s = statsFromCounts(pickTotals.alive, pickTotals.dead, 0);

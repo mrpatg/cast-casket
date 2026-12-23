@@ -7,7 +7,7 @@
  * skip what only the page draws: where to watch, the filmography browser.
  */
 import { site } from '../config/site';
-import { formatDate } from './format';
+import { formatDate, onDate } from './format';
 import { personPage, type PersonPage } from './person';
 import { answer } from './seo';
 import { episodePage, moviePage, seasonPage, tvPage, type CastMember, type TitlePage } from './titles';
@@ -56,7 +56,7 @@ function castLine(c: CastMember): string {
   const approx = c.ageApproximate ? '~' : '';
   const status =
     c.status === 'dead'
-      ? `died ${date(c.died, c.diedPrecision)}${c.age !== null ? ` at ${approx}${c.age}` : ''}`
+      ? `died ${c.died ? date(c.died, c.diedPrecision) : '(date unknown)'}${c.age !== null ? ` at ${approx}${c.age}` : ''}`
       : c.status === 'alive'
         ? `alive, ${approx}${c.age}`
         : 'unknown';
@@ -90,13 +90,13 @@ export function titleText(p: TitlePage): string {
     '',
     ...shown.map(castLine),
     moreDead.length
-      ? `\nAlso died: ${moreDead.slice(0, MORE_DEAD).map((c) => `${esc(c.name)} (${date(c.died, c.diedPrecision)})`).join(', ')}${moreDead.length > MORE_DEAD ? `, and ${moreDead.length - MORE_DEAD} more` : ''}.`
+      ? `\nAlso died: ${moreDead.slice(0, MORE_DEAD).map((c) => `${esc(c.name)} (${c.died ? date(c.died, c.diedPrecision) : 'date unknown'})`).join(', ')}${moreDead.length > MORE_DEAD ? `, and ${moreDead.length - MORE_DEAD} more` : ''}.`
       : '',
     p.seasons.length ? `\n## Seasons\n\n${p.seasons.map((x) => `- [${esc(x.name)}](${url(x.path)}): ${x.episodeCount} episodes`).join('\n')}` : '',
     '',
     `Full page with photos and the whole cast: ${url(p.path)}`,
     [p.links.wikipedia, p.links.imdb].filter(Boolean).length ? `More: ${[p.links.wikipedia, p.links.imdb].filter(Boolean).join(' · ')}` : '',
-    `Checked ${date(p.checkedAt.slice(0, 10))}. Alive or dead comes from Wikidata death records; data from TMDB.`,
+    `Checked ${date(p.checkedAt.slice(0, 10))}. Alive or dead comes from Wikidata, with TMDB as a backup; cast data from TMDB.`,
   ];
   return lines.filter((l, i, a) => !(l === '' && a[i - 1] === '')).join('\n').trim() + '\n';
 }
@@ -105,7 +105,7 @@ export function personText(p: PersonPage): string {
   const approx = p.ageApproximate ? 'about ' : '';
   const answerText =
     p.status === 'dead'
-      ? `No. ${p.name} died on ${date(p.died, p.diedPrecision)}${p.age !== null ? ` at the age of ${approx}${p.age}` : ''}.`
+      ? `No. ${p.name} ${p.died ? `died ${onDate(p.died, p.diedPrecision)}` : 'has died (date unknown)'}${p.age !== null ? ` at the age of ${approx}${p.age}` : ''}.`
       : p.status === 'alive'
         ? `Yes. ${p.name} is alive and ${approx}${p.age} years old.`
         : `We couldn't find a record either way for ${p.name}.`;
