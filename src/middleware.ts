@@ -1,3 +1,4 @@
+import type { APIContext, MiddlewareNext } from 'astro';
 import { defineMiddleware } from 'astro:middleware';
 import { env } from 'cloudflare:workers';
 import { canonicalRedirect } from './lib/canonical';
@@ -7,6 +8,7 @@ import { apiError } from './lib/api';
 import { recordView, type ThingKind } from './lib/community';
 import { isAdminPath, tokenRole } from './lib/admin-token';
 import { trackArrival } from './lib/attribution';
+import { countingPath } from './lib/paths';
 import { pageText, textTarget, wantsText } from './lib/ai-text';
 import { UpstreamError } from './lib/tmdb';
 
@@ -38,7 +40,9 @@ function secure(response: Response, url: URL): Response {
   return response;
 }
 
-export const onRequest = defineMiddleware(async (context, next) => {
+export const onRequest = defineMiddleware((context, next) => countingPath(context.request, context.url.pathname, () => handle(context, next)));
+
+async function handle(context: APIContext, next: MiddlewareNext): Promise<Response> {
   const { url, request } = context;
   const canonical = canonicalRedirect(url, request.method, String(env.PRIMARY_HOST ?? ''), String(env.SITE_HOSTS ?? '').split(','));
   if (canonical) return context.redirect(canonical, 301);
@@ -74,7 +78,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
   // Embeds load inside other sites' pages: not arrivals (their clicks come back tagged ?ref=embed).
   if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/embed/')) trackArrival(request, url, response);
   return secure(response, url);
-});
+}
 
 async function textResponse(target: Parameters<typeof pageText>[0], explicit: boolean): Promise<Response> {
   try {

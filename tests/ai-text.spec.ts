@@ -71,7 +71,7 @@ test('llms.txt and robots.txt point AI agents at the text, and shut out only the
   expect(llms).not.toContain('Every page is listed');
 
   const robots = await (await request.get('/robots.txt')).text();
-  expect(robots).toMatch(/User-agent: ClaudeBot\n(User-agent: .+\n)*Disallow: \/api\/\nDisallow: \/search\nDisallow: \/og\//);
+  expect(robots).toMatch(/User-agent: ClaudeBot\n(User-agent: .+\n)*Disallow: \/api\/\nDisallow: \/widgets\/\nDisallow: \/search\nDisallow: \/og\//);
   expect(robots).toMatch(/\n\nUser-agent: GPTBot\nUser-agent: PerplexityBot\nUser-agent: Amazonbot\nDisallow: \/\n/);
   expect(robots).toContain('Sitemap: https://castcasket.com/sitemap.xml');
 });

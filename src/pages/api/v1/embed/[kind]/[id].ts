@@ -1,6 +1,6 @@
 import type { APIRoute } from 'astro';
 import { apiError, options } from '../../../../../lib/api';
-import { browserCache, cachedEmbed, isEmbedKind } from '../../../../../lib/embed';
+import { browserCache, cachedEmbed, cachedEmbedOnly, isEmbedKind, savedEmbed } from '../../../../../lib/embed';
 import { parseId } from '../../../../../lib/http';
 import { UpstreamError } from '../../../../../lib/tmdb';
 
@@ -14,7 +14,8 @@ export const GET: APIRoute = async ({ params, url }) => {
   if (!isEmbedKind(kind)) return apiError('Embeds are for movie, tv or person.', 404);
   if (id === null) return apiError('Unknown id.', 404);
   try {
-    const e = await cachedEmbed(url.origin, kind, id);
+    // A reused tally isn't put in the edge cache: embeds on other sites share that copy and refresh on time.
+    const e = (await cachedEmbedOnly(url.origin, kind, id)) ?? (await savedEmbed(kind, id)) ?? (await cachedEmbed(url.origin, kind, id));
     return new Response(JSON.stringify(e), { headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'x-refresh-tier': e.refresh.tier, 'cache-control': browserCache(e) } });
   } catch (err) {
     if (err instanceof UpstreamError) return apiError(err.message, err.status);

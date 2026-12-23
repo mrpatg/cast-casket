@@ -25,7 +25,9 @@ import { site } from '../config/site';
 import { getOne, setMany } from './cache';
 import { projectTotal, storageGbMonth } from './projection';
 
-export type Counter = 'tmdb' | 'wikidata' | 'email' | 'og';
+type Total = 'tmdb' | 'wikidata' | 'email' | 'og';
+/** "path:…" counters come from src/lib/paths.ts. */
+export type Counter = Total | `path:${string}`;
 
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -91,12 +93,12 @@ export function periodFor(month?: string | null): Period {
   return { month: m, start, end, days: Number(end.slice(8, 10)), daysInMonth, current };
 }
 
-async function counters(p: Period): Promise<Record<Counter, number>> {
+async function counters(p: Period): Promise<Record<Total, number>> {
   await flushCounts();
-  const { results } = await env.DB.prepare('SELECT key, SUM(count) AS n FROM usage_counter WHERE day BETWEEN ? AND ? GROUP BY key')
+  const { results } = await env.DB.prepare("SELECT key, SUM(count) AS n FROM usage_counter WHERE day BETWEEN ? AND ? AND key IN ('tmdb', 'wikidata', 'email', 'og') GROUP BY key")
     .bind(p.start, p.end)
-    .all<{ key: Counter; n: number }>();
-  const out: Record<Counter, number> = { tmdb: 0, wikidata: 0, email: 0, og: 0 };
+    .all<{ key: Total; n: number }>();
+  const out: Record<Total, number> = { tmdb: 0, wikidata: 0, email: 0, og: 0 };
   for (const r of results) out[r.key] = r.n;
   return out;
 }
@@ -163,6 +165,18 @@ export interface Traffic {
     newFollows: number;
     newPickLists: number;
   } | null;
+  /** Requests that reached the site and the lookups they caused, by kind of page: the last 7 days of the period, newest first. */
+  paths: PathTraffic[];
+}
+
+/** One kind of page on one day (src/lib/paths.ts), estimated from a sample. */
+export interface PathTraffic {
+  date: string;
+  path: string;
+  browsers: number;
+  bots: number;
+  tmdb: number;
+  wikidata: number;
 }
 
 const vars = env as unknown as { CF_API_TOKEN?: string; CF_ACCOUNT_ID?: string; CF_GRAPHQL_URL?: string; CF_WORKER_NAME?: string; CF_ZONE_ID?: string };
@@ -333,6 +347,22 @@ async function activity(p: Period): Promise<NonNullable<Traffic['site']>> {
   };
 }
 
+/** Requests and lookups per kind of page for the last 7 days of the period, newest day first, busiest first (src/lib/paths.ts). */
+async function pathTraffic(p: Period): Promise<PathTraffic[]> {
+  const from = new Date(Date.parse(`${p.end}T00:00:00Z`) - 6 * 86_400_000).toISOString().slice(0, 10);
+  const { results } = await env.DB.prepare("SELECT day, key, count FROM usage_counter WHERE day BETWEEN ? AND ? AND key LIKE 'path:%'")
+    .bind(from < p.start ? p.start : from, p.end)
+    .all<{ day: string; key: string; count: number }>();
+  const rows = new Map<string, PathTraffic>();
+  for (const r of results) {
+    const [, path, what] = r.key.split(':');
+    const row = rows.get(`${r.day} ${path}`) ?? { date: r.day, path, browsers: 0, bots: 0, tmdb: 0, wikidata: 0 };
+    row[({ browser: 'browsers', bot: 'bots', tmdb: 'tmdb', wikidata: 'wikidata' } as const)[what as 'browser' | 'bot' | 'tmdb' | 'wikidata']] = r.count;
+    rows.set(`${r.day} ${path}`, row);
+  }
+  return [...rows.values()].sort((a, b) => b.date.localeCompare(a.date) || b.browsers + b.bots - (a.browsers + a.bots));
+}
+
 /** Every day of the period, filled from Cloudflare where it had numbers. */
 function dailySeries(p: Period, known: Map<string, DailyTraffic> | undefined): DailyTraffic[] {
   const out: DailyTraffic[] = [];
@@ -419,7 +449,7 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
   const paid = site.costs.workersPlan === 'paid';
   const warnings: string[] = [];
   const todayP = { ...p, start: today(), end: today() };
-  const [ours, cf, cfToday, oursToday, store, act] = await Promise.all([
+  const [ours, cf, cfToday, oursToday, store, act, paths] = await Promise.all([
     counters(p),
     cloudflareConfigured() ? cloudflareUsage(p, true) : Promise.resolve(null),
     cloudflareConfigured() && p.current ? cloudflareUsage(todayP) : Promise.resolve(null),
@@ -431,6 +461,10 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
     activity(p).catch((err) => {
       warnings.push(`Activity: ${(err as Error).message}`);
       return null;
+    }),
+    pathTraffic(p).catch((err) => {
+      warnings.push(`Paths: ${(err as Error).message}`);
+      return [];
     }),
   ]);
   if (!cf) warnings.push('Cloudflare usage not configured: set the CF_API_TOKEN secret (Account Analytics Read) and the CF_ACCOUNT_ID var.');
@@ -530,7 +564,7 @@ export async function usageReport(month?: string | null): Promise<UsageReport> {
     storage: store,
     limits,
     limitStatus,
-    traffic: { daily: dailySeries(p, cf?.daily), edge: cf?.edge ?? null, site: act },
+    traffic: { daily: dailySeries(p, cf?.daily), edge: cf?.edge ?? null, site: act, paths },
     warnings,
   };
   // Cloudflare's numbers lag a few minutes anyway; a past month never changes. Failures aren't kept.
