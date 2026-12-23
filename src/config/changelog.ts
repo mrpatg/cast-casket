@@ -18,6 +18,12 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-23',
+    pr: 85,
+    title: 'The weekly check tries again',
+    changes: ['When part of the weekly accuracy check gets no answer from Wikidata, it now tries again every hour instead of waiting a week.'],
+  },
+  {
+    date: '2026-12-23',
     pr: 83,
     title: 'List pages work again',
     changes: [
