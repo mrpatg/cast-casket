@@ -31,6 +31,8 @@ const vars = {
   CF_ACCOUNT_ID: 'acct-test',
   CF_ZONE_ID: 'zone-test',
   CF_GRAPHQL_URL: `${MOCK}/graphql`,
+  DNS_JSON_URL: `${MOCK}/dns-query`,
+  LINK_CHECK_URL: `${MOCK}/link`,
   WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
   // No edge caching of shared D1 reads, so tests see writes at once (src/lib/cache.ts readCacheSeconds()).
   READ_CACHE_SECONDS: '0',

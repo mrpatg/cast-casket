@@ -95,3 +95,11 @@ test('site report: special collection metrics', async ({ request }) => {
   expect(report.metrics.find((m: { id: string }) => m.id === 'collections.live').value).toBeGreaterThan(0);
   expect(report.links.some((l: { url: string }) => l.url.endsWith('/admin/collections'))).toBe(true);
 });
+
+test('site report: content checks, with accuracy and problems to graph', async ({ request }) => {
+  await request.post('/api/v1/admin/content', { headers: ADMIN, data: {} });
+  const report = await (await request.get('/api/v1/admin/report', { headers: READ })).json();
+  expect(report.checks.find((c: { id: string }) => c.id === 'content')).toMatchObject({ critical: false, observedAt: expect.any(String) });
+  expect(report.metrics.find((m: { id: string }) => m.id === 'content.accuracy').value).toBeGreaterThan(0);
+  for (const id of ['content.accuracy', 'content.problems']) expect(report.series.find((s: { id: string }) => s.id === id).points.length).toBeGreaterThan(0);
+});

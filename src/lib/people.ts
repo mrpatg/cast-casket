@@ -121,7 +121,7 @@ export interface LookupOptions {
   waitMs?: number;
 }
 
-const fromWikidata = (w: WikidataPerson): PersonRecord => ({
+export const fromWikidata = (w: WikidataPerson): PersonRecord => ({
   born: w.born,
   bornPrecision: w.bornPrecision,
   died: w.died,

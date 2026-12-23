@@ -120,6 +120,7 @@ const toc = { groups, slug, adminOps: adminOps.flatMap(([, ops]) => ops), schema
             .
             Background jobs (seeder, TMDB changes, every cron step) are watched and controlled at{' '}
             <a class="text-primary underline" href="/admin/jobs" data-admin-jobs-link>/admin/jobs</a>; the jobs endpoints also take your signed-in session.
+            The weekly content checks are at <a class="text-primary underline" href="/admin/content">/admin/content</a>.
           </p>
           <div class="mt-3 grid grid-cols-1 gap-3">{adminOps.flatMap(([, ops]) => ops).map((op) => <ApiOperation op={op} />)}</div>
           <div class="mt-3 grid grid-cols-1 gap-3">

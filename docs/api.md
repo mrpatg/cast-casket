@@ -365,6 +365,14 @@ one `MistakeReport` (`{ id, kind, tmdbId, name, path, problem, problemLabel, not
 signed-in owner; `recheck` drops the cached Wikidata/TMDB record so the next view looks it up again. Reads
 take either token or a signed-in owner. Code: `src/lib/reports.ts`.
 
+## Owner: content checks
+
+`GET /api/v1/admin/content` (either token or a signed-in owner; `404` otherwise): the last weekly run of the
+content checks (`checks`, each `ok`, `problem` or `skipped`), the `accuracy` rate, one `history` entry per run
+for graphs, and the read-throughs done by hand (`reviews`). `POST` with `{}` runs them now (`ADMIN_TOKEN` or a
+signed-in owner). Also at `/admin/content`. What is checked: [docs/content-checks.md](content-checks.md).
+Code: `src/lib/content-checks.ts`.
+
 ## Owner: background jobs
 
 Finite background work the owner queues and watches: the popularity seeder, the TMDB changes job and the genre backfill. Also at `/admin/jobs` (signed-in owner). These endpoints take `Authorization: Bearer <ADMIN_TOKEN>` **or** a signed-in owner session (`ADMIN_EMAILS`, confirmed address); `ADMIN_READ_TOKEN` works for the GETs only (changes answer `403`). Changes must send JSON. Anyone else gets `404`. Never cached. Code: `src/lib/jobs.ts`.

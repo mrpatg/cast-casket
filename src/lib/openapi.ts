@@ -966,6 +966,19 @@ const adminPaths: Record<string, Record<string, Schema>> = {
       responses: { '200': ok(ref('MistakeReport')), '400': err('Bad status or recheck, nothing to change, or invalid JSON.'), '415': err('Not JSON.'), ...readOnly, '404': err('No such report, or not the owner.'), ...adminFailed },
     },
   },
+  [`${V1}/admin/content`]: {
+    get: {
+      tags: ['Admin'], summary: 'Content checks: is what the site says still true, with history', operationId: 'adminContent', security: adminReadSession,
+      description: `Run by the cron job every ${site.contentChecks.everyDays} days: saved people sampled against Wikidata, impossible dates, home page examples, the contact address, outside links, the daily changes job and the read-through by hand. Reads D1 only. Also shown at /admin/content.`,
+      responses: { '200': ok(ref('ContentReport')), ...adminErrors, ...adminLimited, ...adminFailed },
+    },
+    post: {
+      tags: ['Admin'], summary: 'Run the content checks now', operationId: 'adminRunContentChecks', security: adminSession,
+      description: 'Takes up to a minute. Replaces the results of an earlier run the same day. Sends no email.',
+      requestBody: body(obj({})),
+      responses: { '200': ok(ref('ContentReport')), '400': err('Invalid JSON.'), '415': err('Not JSON.'), ...readOnly, ...adminErrors, ...adminFailed },
+    },
+  },
   [`${V1}/admin/jobs`]: {
     get: {
       tags: ['Admin'], summary: 'Background jobs, job types, run limits and recent cron runs', operationId: 'adminJobs', security: adminReadSession,
@@ -1180,6 +1193,27 @@ const adminSchemas: Record<string, Schema> = {
     },
     { description: 'Open "site report" shape, spec version 1 (docs/site-report.md).' },
   ),
+  ContentReport: obj({
+    lastRunAt: nullable(dateTime()),
+    everyDays: int(),
+    accuracy: nullable(num('Percent of sampled people whose saved status matches Wikidata, at the last run that could check it.')),
+    problems: int('Checks with a problem at the last run.'),
+    checks: arr(
+      obj({
+        id: oneOf(['accuracy', 'dates', 'examples', 'contact', 'links', 'updates', 'review']),
+        label: str(),
+        about: str('What it looks at.'),
+        status: oneOf(['ok', 'problem', 'skipped'], 'skipped: it could not be checked this time.'),
+        checked: int(),
+        found: int('How many were wrong.'),
+        detail: str(),
+        items: arr(obj({ text: str(), url: url() }, { optional: ['url'] }), 'What was wrong, at most 10.'),
+      }),
+      'The last run.',
+    ),
+    history: arr(obj({ day: date(), accuracy: nullable(num()), sampled: int(), problems: int(), skipped: int() }), 'One entry per run, oldest first (about a year).'),
+    reviews: arr(obj({ date: date(), pr: nullable(int()), issues: arr(int(), 'GitHub issues opened for what was wrong.'), summary: str() }), 'Read-throughs by hand, newest first.'),
+  }),
   Job: obj(jobProps),
   JobDetail: obj({
     ...jobProps,

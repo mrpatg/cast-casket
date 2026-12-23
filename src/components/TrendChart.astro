@@ -1,0 +1,42 @@
+---
+/** One number over time as a small server-drawn line, with a dot (and tooltip) per point. */
+import { formatDate } from '../lib/format';
+interface Props {
+  title: string;
+  points: { day: string; value: number | null }[];
+  min: number;
+  max: number;
+  unit?: string;
+}
+const { title, points, min, max, unit = '' } = Astro.props;
+const times = points.map((p) => Date.parse(`${p.day}T00:00:00Z`));
+const span = Math.max(1, times[times.length - 1] - times[0]);
+// Percent of the plot box; a single point sits in the middle.
+const dots = points.flatMap((p, i) =>
+  p.value === null ? [] : [{ day: p.day, value: p.value, x: points.length === 1 ? 50 : ((times[i] - times[0]) / span) * 100, y: 100 - ((p.value - min) / (max - min)) * 100 }],
+);
+const last = dots.at(-1);
+---
+
+<figure class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line" data-trend={title}>
+  <figcaption class="flex items-baseline justify-between gap-2 text-sm">
+    <span class="font-semibold">{title}</span>
+    {last && <span class="font-semibold">{last.value}{unit}</span>}
+  </figcaption>
+  <div class="mt-4 flex gap-3">
+    <div class="flex h-28 flex-col justify-between text-right text-[11px] leading-none text-muted" aria-hidden="true"><span>{max}{unit}</span><span>{min}{unit}</span></div>
+    <div class="mr-2 flex-1">
+    <div class="relative h-28 border-b border-t border-line">
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 h-full w-full overflow-visible" aria-hidden="true">
+        <polyline points={dots.map((d) => `${d.x},${d.y}`).join(' ')} fill="none" class="stroke-primary" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke" />
+      </svg>
+      {dots.map((d) => (
+        <span class="absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center" style={`left:${d.x}%;top:${d.y}%`} title={`${formatDate(d.day)}: ${d.value}${unit}`}>
+          <span class="h-2 w-2 rounded-full bg-primary ring-2 ring-surface"></span>
+        </span>
+      ))}
+    </div>
+    <div class="mt-2 flex justify-between text-[11px] text-muted"><span>{formatDate(points[0].day)}</span>{points.length > 1 && <span>{formatDate(points[points.length - 1].day)}</span>}</div>
+    </div>
+  </div>
+</figure>

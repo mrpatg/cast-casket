@@ -53,6 +53,9 @@ const send = (res, status, body) => {
 /** Set by GET /__wikidata?fail or ?delay=<ms> (neither: back to normal). */
 let wikidata = { fail: false, delay: 0 };
 
+/** Set by GET /__content. */
+let content = { mail: true, broken: null };
+
 function sparql(query) {
   const ids = [...(query.match(/VALUES \?tmdb \{([^}]*)\}/)?.[1] ?? '').matchAll(/"(\d+)"/g)].map((m) => m[1]);
   const t = (d, p = 11) => (d ? { dob: { value: `${d}T00:00:00Z` }, dobp: { value: String(p) } } : {});
@@ -132,6 +135,13 @@ createServer((req, res) => {
     });
     return;
   }
+  // Content checks: DNS answers and outside links. GET /__content?mail (has mail records) and ?broken=<text> (links containing it answer 404).
+  if (url.pathname === '/__content') {
+    content = { mail: url.searchParams.has('mail'), broken: url.searchParams.get('broken') };
+    return send(res, 200, content);
+  }
+  if (url.pathname === '/dns-query') return send(res, 200, content.mail ? { Status: 0, Answer: [{ type: 15, data: '10 mx.example.' }] } : { Status: 0 });
+  if (url.pathname === '/link') return send(res, content.broken && url.searchParams.get('url').includes(content.broken) ? 404 : 200, {});
   if (url.pathname === '/__wikidata') {
     wikidata = { fail: url.searchParams.has('fail'), delay: Number(url.searchParams.get('delay') ?? 0) };
     return send(res, 200, wikidata);

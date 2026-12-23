@@ -461,6 +461,31 @@ export const personIndex = sqliteTable(
 );
 
 /**
+ * Content checks (src/lib/content-checks.ts): one row per check per day it
+ * ran, kept for good so accuracy and problems can be graphed.
+ */
+export const contentCheck = sqliteTable(
+  'content_check',
+  {
+    /** YYYY-MM-DD (UTC). A second run the same day replaces the first. */
+    day: text('day').notNull(),
+    /** accuracy, dates, examples, contact, links, updates or review. */
+    checkId: text('check_id').notNull(),
+    /** ok, problem or skipped (it couldn't be checked, e.g. Wikidata was down). */
+    status: text('status').notNull(),
+    /** How many things were looked at, and how many were wrong. */
+    checked: integer('checked').notNull(),
+    found: integer('found').notNull(),
+    detail: text('detail').notNull(),
+    /** JSON: what was wrong, [{text, url?}], at most 10. */
+    items: text('items').notNull().default('[]'),
+    /** Unix seconds. */
+    ranAt: integer('ran_at').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.checkId] })],
+);
+
+/**
  * Special collections (src/lib/collections.ts): owner-curated lineups of
  * people, movies and shows, e.g. "Holiday classics" or "Cheers: who's still
  * here". Made and changed through /api/v1/admin/collections (or

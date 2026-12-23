@@ -211,6 +211,8 @@ test('openapi: owner spec and admin responses only for the owner', async ({ requ
   await matches(doc, '/api/v1/admin/report', 'get', await request.get('/api/v1/admin/report'));
   await matches(doc, '/api/v1/admin/jobs', 'post', await request.post('/api/v1/admin/jobs', { headers: { authorization: 'Bearer test-read-token' }, data: { type: 'genres' } }));
   await matches(doc, '/api/v1/admin/users', 'get', await request.get('/api/v1/admin/users', { headers: ADMIN }));
+  await matches(doc, '/api/v1/admin/content', 'post', await request.post('/api/v1/admin/content', { headers: ADMIN, data: {} }));
+  await matches(doc, '/api/v1/admin/content', 'get', await request.get('/api/v1/admin/content', { headers: ADMIN }));
   await matches(doc, '/api/v1/admin/users', 'get', await request.get('/api/v1/admin/users'));
   const job = await matches(doc, '/api/v1/admin/jobs', 'post', await request.post('/api/v1/admin/jobs', { headers: ADMIN, data: { type: 'seed', params: { kind: 'tv', limit: 1 } } }));
   await matches(doc, '/api/v1/admin/jobs', 'post', await request.post('/api/v1/admin/jobs', { headers: ADMIN, data: { type: 'nope' } }));

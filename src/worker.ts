@@ -17,6 +17,9 @@
  * 5. once a day (the run at 00:00 UTC), queue the daily TMDB changes job and
  *    drop item lists of long-finished jobs.
  *
+ * 6. once a week, the content checks (src/lib/content-checks.ts): is what the
+ *    site says still true? Results are kept and shown at /admin/content.
+ *
  * Each step is timed and caught on its own, so one failing never stops the
  * rest. The run is recorded for the status page and the jobs page
  * (src/lib/status.ts). Everything is capped to stay inside Workers limits.
@@ -25,6 +28,7 @@ import astro from '@astrojs/cloudflare/entrypoints/server';
 import { site } from './config/site';
 import { runAlerts } from './lib/alerts';
 import { purgeExpired } from './lib/cache';
+import { contentChecksDue, runContentChecks } from './lib/content-checks';
 import { pruneJobItems, queueDailyChanges, queueGenreBackfill, runJobs, type JobRunSummary } from './lib/jobs';
 import { refresh } from './lib/refresh';
 import { recordCronRun, type CronStep } from './lib/status';
@@ -62,6 +66,7 @@ async function cron(scheduledTime: number) {
   if (hourly) await step('queue-genres', queueGenreBackfill, null);
   const jobs = await step('jobs', () => runJobs(), [] as JobRunSummary[]);
   if (jobs.length) console.log(`jobs: ${jobs.map((j) => `#${j.id} ${j.type} ${j.phase} ${j.items}`).join(', ')}`);
+  if (await contentChecksDue()) await step('content-checks', () => runContentChecks({ notify: true }), null);
   const purged = await step('cache-purge', () => purgeExpired(), 0);
   if (purged) console.log(`cache: purged ${purged} expired rows`);
   if (daily) await step('prune-job-items', pruneJobItems, 0);
