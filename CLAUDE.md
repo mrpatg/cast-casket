@@ -24,7 +24,7 @@ src/
   config/changelog.ts   # public changelog (/changelog, /api/v1/changelog): one entry per merged PR
   lib/tmdb.ts           # TMDB client (TMDB_API_KEY, v3 key or v4 token), response types, image URLs
   lib/wikidata.ts       # batched SPARQL lookup by TMDB person id (P4985): dates + precision, enwiki, IMDb, Commons photo
-  lib/people.ts         # person records: edge copy per page (unwanted pages) or D1 cache → Wikidata → TMDB /person fallback; lifeOf() decides alive/dead/unknown
+  lib/people.ts         # person records: edge copy per page (unwanted pages) or D1 cache → Wikidata (pages wait 4 s) → expired record → TMDB /person fallback; lifeOf() decides alive/dead/unknown
   lib/titles.ts         # search(), moviePage(), tvPage(), seasonPage(), episodePage(): THE API CONTRACT (TitlePage, CastMember, CastStats)
   lib/demand.ts         # inDemand(): what gets saved in D1 (3 real views in a week, followed, picked, in a collection); bar in site.saving
   lib/cache.ts          # D1 key/value cache with expiry (table `cache`), swept a slice per cron run; edgeCached() (Cache API) for TMDB; never throws
@@ -105,8 +105,17 @@ src/
   one entry (`people:movie:603`, dropped after a day). Following a title saves
   it at once, and scheduled jobs save what they look up. A title already saved
   is still updated when its tally changed, whoever opens it. Never add a D1
-  write per page view beyond the counters. Text pages, embeds and share images
+  write per page view beyond the counters (renewing a person's existing
+  record is the one exception). Text pages, embeds and share images
   pass `extras = false` (no accent or community lookups).
+- **Slow or missing Wikidata** (`lib/people.ts`). Pages wait
+  `site.wikidataWaitMs` for Wikidata, then use what's on record; the late
+  answer is kept for the next visit. Jobs and alerts wait for the full answer.
+  Expired person records stay in D1 for `site.cache.personKeep`: a dead
+  person's is always reused, anyone's when Wikidata doesn't answer, and
+  unwanted movie and show pages reuse them for `personReuse` without asking.
+  Person pages always ask. Looked-up people who already have a row are renewed
+  in place (one billed row); new rows are still only for wanted pages.
 - **Saved titles and lists.** `moviePage()`/`tvPage()` save wanted pages with
   `waitUntil(saveTitle())` (daily per title, or after an hour when its tally
   changed; people and deaths already on record are rewritten only when they
@@ -306,7 +315,8 @@ src/
   `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,
   caching, lists, sitemap, JSON-LD, the cron job
   (`GET /cdn-cgi/handler/scheduled`) and 375px dark mode. That site saves every
-  title at once (`SAVE_MIN_VIEWS=0`); `tests/demand.spec.ts` uses a second one
+  title at once (`SAVE_MIN_VIEWS=0`); `tests/demand.spec.ts` and
+  `tests/slow-wikidata.spec.ts` use a second one
   (port 8790, own state) with the live rule. Add a test for every feature. In a sandbox
   with its own Chrome, set `PW_CHROMIUM_PATH`.
 - **Changelog.** Every PR adds its entry at the top of

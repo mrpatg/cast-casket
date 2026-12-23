@@ -2,7 +2,8 @@
  * Alive or dead: works out each cast member's status, dates, links and photo.
  *
  * 1. D1 cache ("person:<tmdb id>"). Pages nobody asks for much (src/lib/demand.ts)
- *    keep what they look up in the edge cache instead, one entry per page.
+ *    keep what they look up in the edge cache instead, one entry per page, and
+ *    use records that expired in the last week.
  * 2. Wikidata, one batched query for everyone not cached (src/lib/wikidata.ts).
  * 3. TMDB person details for the top-billed people Wikidata doesn't know,
  *    up to site.maxPersonFallbacks per title, so a title costs a bounded
@@ -11,10 +12,11 @@
  * Someone counts as alive only with a known birth date, no death date and an
  * age of at most MAX_PLAUSIBLE_AGE; anything less certain is "unknown".
  */
+import { waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
-import { edgeGet, edgePut, getMany, setMany } from './cache';
+import { edgeGet, edgePut, getManyAged, setMany } from './cache';
 import { tmdb, type TmdbPerson } from './tmdb';
-import { wikidataPeople, type Precision } from './wikidata';
+import { wikidataPeople, type Precision, type WikidataPerson } from './wikidata';
 
 export type LifeStatus = 'alive' | 'dead' | 'unknown';
 
@@ -89,55 +91,101 @@ interface EdgePeople {
   records: Record<number, PersonRecord>;
 }
 
+export interface LookupOptions {
+  /** Keep what's looked up in the edge cache under this key (e.g. "movie:603") instead of D1. */
+  edgeKey?: string;
+  /** Use records that expired up to `site.cache.personReuse` ago without asking again. */
+  reuse?: boolean;
+  /** Give up on Wikidata after this many ms; its answer is still kept when it comes. Default: wait for it. */
+  waitMs?: number;
+}
+
+const fromWikidata = (w: WikidataPerson): PersonRecord => ({
+  born: w.born,
+  bornPrecision: w.bornPrecision,
+  died: w.died,
+  diedPrecision: w.diedPrecision,
+  wikidata: w.qid || null,
+  wikipedia: w.wikipedia,
+  imdb: w.imdb,
+  commonsImage: w.image,
+  source: 'wikidata',
+});
+
+/** The promise's result, or an error after `ms`. */
+async function within<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer in ${ms} ms`)), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 /**
  * Records for these TMDB person ids (in billing order). `warnings` collects
  * anything the visitor should know, e.g. Wikidata being down. What's looked up
- * is saved in D1, or with `edgeKey` (e.g. "movie:603") only in the edge cache,
- * as one entry for the whole page: a write per person would cost a billed row
- * each, and a cache call per person would run into the subrequest limit.
+ * is saved in D1, or with `edgeKey` only in the edge cache, as one entry for
+ * the whole page: a new row per person would cost two billed rows each, and a
+ * cache call per person would run into the subrequest limit. People who
+ * already have a row in D1 are renewed there either way (one billed row), so
+ * every page they're in can share it.
+ *
+ * Expired records are used for the dead (a death doesn't change), with
+ * `reuse`, and for anyone Wikidata doesn't answer about.
  */
-export async function personRecords(ids: number[], warnings: string[], edgeKey?: string): Promise<Map<number, PersonRecord>> {
+export async function personRecords(ids: number[], warnings: string[], { edgeKey, reuse = false, waitMs }: LookupOptions = {}): Promise<Map<number, PersonRecord>> {
   const unique = [...new Set(ids)];
   const records = new Map<number, PersonRecord>();
   const t = Math.floor(Date.now() / 1000);
-  let page: EdgePeople = { until: t + site.cache.personAlive, records: {} };
+  const edgePeople = async (): Promise<EdgePeople> => {
+    const kept = edgeKey ? await edgeGet<EdgePeople>(`people:${edgeKey}`) : null;
+    return kept && kept.until > t ? kept : { until: t + site.cache.personAlive, records: {} };
+  };
   if (edgeKey) {
-    const kept = await edgeGet<EdgePeople>(`people:${edgeKey}`);
-    if (kept && kept.until > t) page = kept;
+    const page = await edgePeople();
     for (const id of unique) if (page.records[id]) records.set(id, page.records[id]);
   }
   const unread = unique.filter((id) => !records.has(id));
-  const hits = await getMany<PersonRecord>(unread.map((id) => `person:${id}`));
+  const saved = await getManyAged<PersonRecord>(unread.map((id) => `person:${id}`), site.cache.personKeep);
+  const expired = new Map<number, PersonRecord>();
   for (const id of unread) {
-    const hit = hits.get(`person:${id}`);
-    if (hit) records.set(id, hit);
+    const hit = saved.get(`person:${id}`);
+    if (!hit) continue;
+    if (hit.expiresAt > t || hit.value.died || (reuse && hit.expiresAt > t - site.cache.personReuse)) records.set(id, hit.value);
+    else expired.set(id, hit.value);
   }
   const missing = unique.filter((id) => !records.has(id));
   if (!missing.length) return records;
 
+  const keep = async (found: Map<number, PersonRecord>): Promise<void> => {
+    if (!found.size) return;
+    const rows = [...found].filter(([id]) => !edgeKey || expired.has(id));
+    await setMany(rows.map(([id, r]) => ({ key: `person:${id}`, value: r, ttl: ttlFor(r) })));
+    if (!edgeKey) return;
+    // Read again: another visit, or this one before Wikidata's late answer, may have added people.
+    const page = await edgePeople();
+    await edgePut(`people:${edgeKey}`, { until: page.until, records: { ...page.records, ...Object.fromEntries(found) } } satisfies EdgePeople, page.until - t);
+  };
+
   const found = new Map<number, PersonRecord>();
   let notInWikidata = missing;
+  let late = false;
+  const asked = wikidataPeople(missing).then((known) => new Map([...known].map(([id, w]) => [id, fromWikidata(w)] as const)));
   try {
-    const known = await wikidataPeople(missing);
-    for (const [id, w] of known) {
-      const r: PersonRecord = {
-        born: w.born,
-        bornPrecision: w.bornPrecision,
-        died: w.died,
-        diedPrecision: w.diedPrecision,
-        wikidata: w.qid || null,
-        wikipedia: w.wikipedia,
-        imdb: w.imdb,
-        commonsImage: w.image,
-        source: 'wikidata',
-      };
+    const known = await (waitMs ? within(asked, waitMs) : asked);
+    for (const [id, r] of known) {
       records.set(id, r);
       found.set(id, r);
     }
     notInWikidata = missing.filter((id) => !known.has(id));
   } catch (err) {
     console.error('Wikidata lookup failed', err);
-    warnings.push("Wikidata couldn't be reached, so some alive/dead details may be missing. Try again in a minute.");
+    late = true;
+    for (const [id, r] of expired) records.set(id, r);
+    notInWikidata = missing.filter((id) => !expired.has(id));
+    if (notInWikidata.length) warnings.push("Wikidata couldn't be reached, so some alive/dead details may be missing. Try again in a minute.");
   }
 
   // TMDB fallback for the top-billed people Wikidata doesn't know (ids are in billing order).
@@ -163,8 +211,18 @@ export async function personRecords(ids: number[], warnings: string[], edgeKey?:
     warnings.push(`${notInWikidata.length - fallback.length} lesser-billed cast members haven't been checked yet. Reload in a moment to check more.`);
   }
 
-  if (edgeKey) {
-    if (found.size) await edgePut(`people:${edgeKey}`, { until: page.until, records: { ...page.records, ...Object.fromEntries(found) } } satisfies EdgePeople, page.until - t);
-  } else await setMany([...found].map(([id, r]) => ({ key: `person:${id}`, value: r, ttl: ttlFor(r) })));
+  await keep(found);
+  // Too slow for this visit, but keep the answer for the next one (after an outright failure this does nothing).
+  if (late) later(asked.then(keep));
   return records;
+}
+
+/** Finishes after the response; a failure is already logged where it matters. */
+function later(task: Promise<unknown>): void {
+  const safe = task.catch(() => {});
+  try {
+    waitUntil(safe);
+  } catch {
+    // No request context (e.g. a script): it still runs.
+  }
 }

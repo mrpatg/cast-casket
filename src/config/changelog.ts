@@ -18,6 +18,15 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-22',
+    pr: 74,
+    title: 'Faster pages when Wikidata is slow',
+    changes: [
+      'Movie and show pages wait at most a few seconds for Wikidata, then show what is already on record.',
+      'Cast details we already have are reused more, so fewer pages have missing alive/dead details.',
+    ],
+  },
+  {
+    date: '2026-12-22',
     pr: 70,
     title: 'Only save what people actually look at',
     changes: [
