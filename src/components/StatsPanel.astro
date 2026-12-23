@@ -107,7 +107,7 @@ const toneRing = { alive: 'ring-alive/30', dead: 'ring-dead/30', mixed: 'ring-li
           <p class="text-muted">Most recent death</p>
           <p class="font-semibold">
             <a href={personPath(latestDeath.id, latestDeath.name)} class="hover:underline" data-latest-death>{latestDeath.name}</a>
-            <span class="font-normal text-muted"> · {formatDate(latestDeath.died)}{latestDeath.age !== null && `, aged ${latestDeath.age}`}</span>
+            <span class="font-normal text-muted"> · {formatDate(latestDeath.died, latestDeath.diedPrecision)}{latestDeath.age !== null && `, aged ${latestDeath.age}`}</span>
           </p>
         </div>
       )}

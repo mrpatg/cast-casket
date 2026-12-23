@@ -80,6 +80,10 @@ src/
 - **Alive/dead rules** (`lifeOf` in `src/lib/people.ts`): dead = death date on
   record; alive = birth date, no death date, age ≤ `MAX_PLAUSIBLE_AGE` (105);
   otherwise unknown. Percentages leave unknowns out. Keep `/about` in step.
+  Death dates in the future are ignored (TMDB has some up to 2069), a date
+  without a precision (Wikidata knows only the decade or century) counts as dead
+  with no date, TMDB dates on January 1 are year-only, and an age at death
+  under 1 or over 122 is left out.
 - **Request budget.** A title costs one TMDB call, one Wikidata query per 200
   people, and at most `site.maxPersonFallbacks` TMDB person calls; whole
   series are capped at `site.maxSeriesCast`. Workers limit subrequests, so
@@ -161,7 +165,8 @@ src/
   Same lookups as the page, minus where to watch and the filmography browser.
   Negotiated answers are `private` with `Vary`; `.md` URLs are `public` with a
   canonical `Link` header. `/llms.txt` explains it; robots.txt keeps AI agents
-  off `/og/` and `/_astro/` but never blocks them.
+  off `/og/` and `/_astro/`, and shuts out the ones blocked in Cloudflare
+  (`BLOCKED_CRAWLERS`; keep the two in step).
 - **Growth tracking** (`lib/attribution.ts`, `lib/growth.ts`). The middleware
   counts an arrival (one `visit_day` upsert) on a visitor's first HTML page
   view (no `cc_src` cookie) or a tagged one (`?ref=`, `?utm_source=`); bots

@@ -10,7 +10,9 @@
  *    number of requests. The rest stay "unknown" until a later visit.
  *
  * Someone counts as alive only with a known birth date, no death date and an
- * age of at most MAX_PLAUSIBLE_AGE; anything less certain is "unknown".
+ * age of at most MAX_PLAUSIBLE_AGE; anything less certain is "unknown". Death
+ * dates in the future are ignored, and dates are never shown as more exact than
+ * the record is (lifeOf()).
  */
 import { waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
@@ -47,6 +49,18 @@ export interface Life {
 }
 
 export const MAX_PLAUSIBLE_AGE = 105;
+/** The oldest anyone is known to have lived; an older age at death means a wrong date. */
+const MAX_AGE_AT_DEATH = 122;
+
+/** The latest death date to believe (YYYY-MM-DD): tomorrow in UTC, as it's already tomorrow in some places. */
+export const latestPlausibleDeath = (today = new Date()) => new Date(today.getTime() + 86400 * 1000).toISOString().slice(0, 10);
+
+/** Is a death on record? A date in the future (TMDB has a few, up to 2069) is a mistake, not a death. */
+const hasDied = (r: PersonRecord, today = new Date()) => r.died !== null && r.died <= latestPlausibleDeath(today);
+
+/** TMDB has no precision: a date only known to the year is entered as January 1. */
+const precisionOf = (r: PersonRecord, date: string, p: Precision | null): Precision | null =>
+  r.source === 'tmdb' && p === 'day' && date.endsWith('-01-01') ? 'year' : p;
 
 const emptyRecord = (source: PersonRecord['source']): PersonRecord => ({
   born: null,
@@ -69,21 +83,28 @@ function yearsBetween(from: string, to: Date): number {
 
 export function lifeOf(r: PersonRecord | undefined, today = new Date()): Life {
   if (!r) return { status: 'unknown', born: null, died: null, age: null, approximate: false, bornPrecision: null, diedPrecision: null };
-  const precisions = { bornPrecision: r.born ? r.bornPrecision : null, diedPrecision: r.died ? r.diedPrecision : null };
-  const approximate = (r.bornPrecision !== null && r.bornPrecision !== 'day') || (r.diedPrecision !== null && r.diedPrecision !== 'day');
-  if (r.died) {
-    const age = r.born ? yearsBetween(r.born, new Date(`${r.died}T00:00:00Z`)) : null;
-    return { status: 'dead', born: r.born, died: r.died, age: age !== null && age >= 0 ? age : null, approximate, ...precisions };
+  const dead = hasDied(r, today);
+  // No precision: Wikidata only knows the decade or century ("20th century" comes as 2000-01-01), so there's no date to show.
+  const bornPrecision = r.born ? precisionOf(r, r.born, r.bornPrecision) : null;
+  const diedPrecision = dead ? precisionOf(r, r.died!, r.diedPrecision) : null;
+  const born = bornPrecision ? r.born : null;
+  const died = diedPrecision ? r.died : null;
+  const precisions = { bornPrecision, diedPrecision };
+  const approximate = (bornPrecision !== null && bornPrecision !== 'day') || (diedPrecision !== null && diedPrecision !== 'day');
+  if (dead) {
+    const age = born && died ? yearsBetween(born, new Date(`${died}T00:00:00Z`)) : null;
+    // Under 1 or over the record is a wrong date, not an age.
+    return { status: 'dead', born, died, age: age !== null && age >= 1 && age <= MAX_AGE_AT_DEATH ? age : null, approximate, ...precisions };
   }
-  if (r.born) {
-    const age = yearsBetween(r.born, today);
-    if (age >= 0 && age <= MAX_PLAUSIBLE_AGE) return { status: 'alive', born: r.born, died: null, age, approximate, ...precisions };
-    return { status: 'unknown', born: r.born, died: null, age: null, approximate, ...precisions };
+  if (born) {
+    const age = yearsBetween(born, today);
+    if (age >= 0 && age <= MAX_PLAUSIBLE_AGE) return { status: 'alive', born, died: null, age, approximate, ...precisions };
+    return { status: 'unknown', born, died: null, age: null, approximate, ...precisions };
   }
   return { status: 'unknown', born: null, died: null, age: null, approximate, ...precisions };
 }
 
-const ttlFor = (r: PersonRecord) => (r.died ? site.cache.personDead : site.cache.personAlive);
+const ttlFor = (r: PersonRecord) => (hasDied(r) ? site.cache.personDead : site.cache.personAlive);
 
 /** A page's people in the edge cache, all dropped at `until` (Unix seconds), a day after the first was looked up. */
 interface EdgePeople {
@@ -153,7 +174,7 @@ export async function personRecords(ids: number[], warnings: string[], { edgeKey
   for (const id of unread) {
     const hit = saved.get(`person:${id}`);
     if (!hit) continue;
-    if (hit.expiresAt > t || hit.value.died || (reuse && hit.expiresAt > t - site.cache.personReuse)) records.set(id, hit.value);
+    if (hit.expiresAt > t || hasDied(hit.value) || (reuse && hit.expiresAt > t - site.cache.personReuse)) records.set(id, hit.value);
     else expired.set(id, hit.value);
   }
   const missing = unique.filter((id) => !records.has(id));

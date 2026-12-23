@@ -22,8 +22,8 @@ const photoRing = { alive: 'ring-2 ring-alive', dead: 'ring-2 ring-dead', unknow
 const approx = p.ageApproximate ? 'about ' : '';
 let line: string;
 if (p.status === 'dead') {
-  const span = [p.born ? yearOf(p.born) : '?', yearOf(p.died)].join('–');
-  line = `Died ${formatDate(p.died, p.diedPrecision)}${p.age !== null ? ` at ${approx}${p.age}` : ''} · ${span}`;
+  const span = [p.born ? yearOf(p.born) : '?', p.died ? yearOf(p.died) : '?'].join('–');
+  line = !p.died ? `Died (date unknown)${p.born ? ` · ${span}` : ''}` : `Died ${formatDate(p.died, p.diedPrecision)}${p.age !== null ? ` at ${approx}${p.age}` : ''} · ${span}`;
 } else if (p.status === 'alive') {
   line = `Age ${approx}${p.age} · born ${formatDate(p.born, p.bornPrecision)}`;
 } else {

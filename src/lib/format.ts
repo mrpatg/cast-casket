@@ -12,6 +12,13 @@ export function formatDate(date: string | null | undefined, precision: Precision
   return `${MONTHS[m - 1]} ${d}, ${y}`;
 }
 
+/** "on Apr 25, 1940", "in Apr 1940" or "in 1940", for sentences. */
+export const onDate = (date: string | null | undefined, precision: Precision = 'day') =>
+  `${precision === 'year' || precision === 'month' ? 'in' : 'on'} ${formatDate(date, precision)}`;
+
+/** A saved date whose precision wasn't kept: year-only dates are saved as January 1, so that day shows as the year. */
+export const formatSavedDate = (date: string | null | undefined) => formatDate(date, date?.endsWith('-01-01') ? 'year' : 'day');
+
 export const yearOf = (date: string | null | undefined) => (date ? date.slice(0, 4) : '');
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;

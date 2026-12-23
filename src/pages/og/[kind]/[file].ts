@@ -44,7 +44,7 @@ async function draw(kind: string, id: string): Promise<Uint8Array | null> {
   if (kind === 'person') {
     const p = await personPage(n, false);
     const age = p.age !== null ? `, aged ${p.ageApproximate ? 'about ' : ''}${p.age}` : '';
-    const line = p.status === 'dead' ? `Died ${formatDate(p.died, p.diedPrecision ?? 'day')}${age}` : p.status === 'alive' ? `Alive${age}` : 'No birth or death date on record';
+    const line = p.status === 'dead' ? `Died ${p.died ? formatDate(p.died, p.diedPrecision ?? 'day') : '(date unknown)'}${age}` : p.status === 'alive' ? `Alive${age}` : 'No birth or death date on record';
     return personImage({ name: p.name, status: p.status, line, photo: p.photo?.large ?? null, knownFor: p.knownFor.slice(0, 3).map((k) => k.title).join(', ') });
   }
   return null;

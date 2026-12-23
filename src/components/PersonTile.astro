@@ -19,7 +19,7 @@ const { id, name, path, photo, status = 'unknown', born, died, age, note, rank }
 const edge = { alive: 'border-l-alive', dead: 'border-l-dead', unknown: 'border-l-line' }[status];
 const line =
   status === 'dead'
-    ? `† ${born ? yearOf(born) : '?'}–${yearOf(died)}${age !== null && age !== undefined ? `, died at ${age}` : ''}`
+    ? !born && !died ? '† Died (date unknown)' : `† ${born ? yearOf(born) : '?'}–${died ? yearOf(died) : '?'}${age !== null && age !== undefined ? `, died at ${age}` : ''}`
     : status === 'alive'
       ? `Alive, ${age}`
       : born

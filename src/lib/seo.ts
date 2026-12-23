@@ -4,7 +4,7 @@
  * answer, and schema.org JSON-LD with each actor's birth and death dates.
  */
 import { site } from '../config/site';
-import { formatDate } from './format';
+import { onDate } from './format';
 import type { TitlePage } from './titles';
 
 function years(p: TitlePage): string {
@@ -32,7 +32,7 @@ export function answer(p: TitlePage): string {
         : `${s.alive} of the ${s.alive + s.dead} cast members of ${name} with records are still alive, and ${s.dead} have died (${s.percentDead}%).`,
   ];
   if (p.lastSurvivor) parts.push(`${p.lastSurvivor.name} is the last surviving ${p.lastSurvivor.scope === 'main' ? 'member of the main cast' : 'cast member'}.`);
-  if (p.latestDeath) parts.push(`The most recent death was ${p.latestDeath.name} on ${formatDate(p.latestDeath.died)}${p.latestDeath.age !== null ? `, aged ${p.latestDeath.age}` : ''}.`);
+  if (p.latestDeath) parts.push(`The most recent death was ${p.latestDeath.name} ${onDate(p.latestDeath.died, p.latestDeath.diedPrecision)}${p.latestDeath.age !== null ? `, aged ${p.latestDeath.age}` : ''}.`);
   return parts.join(' ');
 }
 

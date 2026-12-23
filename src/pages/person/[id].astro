@@ -8,7 +8,7 @@ import { load, type Loaded } from '../../lib/page-load';
 import { CREDIT_SORTS, personCredits, personPage, type CreditSort, type PersonCredits, type PersonPage } from '../../lib/person';
 import { NO_FILTERS, filterQuery, parseFilters, parsePaging } from '../../lib/filters';
 import MoreLink from '../../components/MoreLink.astro';
-import { formatDate } from '../../lib/format';
+import { formatDate, onDate } from '../../lib/format';
 import { ldScript } from '../../lib/seo';
 import { site } from '../../config/site';
 import InterestChart from '../../components/InterestChart.astro';
@@ -54,14 +54,14 @@ const approx = p?.ageApproximate ? 'about ' : '';
 const statusLine = !p
   ? ''
   : p.status === 'dead'
-    ? `Died ${formatDate(p.died, p.diedPrecision)}${p.age !== null ? ` at ${approx}${p.age}` : ''}${p.born ? ` · born ${formatDate(p.born, p.bornPrecision)}` : ''}`
+    ? `Died ${p.died ? formatDate(p.died, p.diedPrecision) : '(date unknown)'}${p.age !== null ? ` at ${approx}${p.age}` : ''}${p.born ? ` · born ${formatDate(p.born, p.bornPrecision)}` : ''}`
     : p.status === 'alive'
       ? `Alive, ${approx}${p.age} · born ${formatDate(p.born, p.bornPrecision)}`
       : p.born
         ? `Born ${formatDate(p.born, p.bornPrecision)}, no death record`
         : 'No birth or death record found';
 const question = p ? `Is ${p.name} still alive?` : '';
-const answerText = !p ? '' : p.status === 'dead' ? `No. ${p.name} died on ${formatDate(p.died, p.diedPrecision)}${p.age !== null ? ` at the age of ${approx}${p.age}` : ''}.` : p.status === 'alive' ? `Yes. ${p.name} is alive and ${approx}${p.age} years old.` : `We couldn't find a record either way for ${p.name}.`;
+const answerText = !p ? '' : p.status === 'dead' ? `No. ${p.name} ${p.died ? `died ${onDate(p.died, p.diedPrecision)}` : 'has died (date unknown)'}${p.age !== null ? ` at the age of ${approx}${p.age}` : ''}.` : p.status === 'alive' ? `Yes. ${p.name} is alive and ${approx}${p.age} years old.` : `We couldn't find a record either way for ${p.name}.`;
 const ld = p && {
   '@context': 'https://schema.org',
   '@type': 'Person',
