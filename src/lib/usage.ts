@@ -33,6 +33,8 @@ const today = () => new Date().toISOString().slice(0, 10);
 
 /** Counts wait this long in memory, so one write covers every call made meanwhile (a title page alone makes up to 17). */
 const FLUSH_AFTER_MS = 3000;
+/** D1 allows 100 bound parameters per statement, and a row takes three. */
+const ROWS_PER_INSERT = 30;
 /** Not yet written, by "day key". Shared by every request this isolate is serving. */
 let pending = new Map<string, { day: string; key: Counter; n: number }>();
 /** When the scheduled write should have run. Past it, the request holding it was cut off and the next count schedules another. */
@@ -44,12 +46,12 @@ async function flushCounts(): Promise<void> {
   pending = new Map();
   flushDue = 0;
   if (!rows.length) return;
+  const insert = (part: typeof rows) =>
+    env.DB.prepare(
+      `INSERT INTO usage_counter (day, key, count) VALUES ${part.map(() => '(?, ?, ?)').join(', ')} ON CONFLICT(day, key) DO UPDATE SET count = count + excluded.count`,
+    ).bind(...part.flatMap((r) => [r.day, r.key, r.n]));
   try {
-    await env.DB.prepare(
-      `INSERT INTO usage_counter (day, key, count) VALUES ${rows.map(() => '(?, ?, ?)').join(', ')} ON CONFLICT(day, key) DO UPDATE SET count = count + excluded.count`,
-    )
-      .bind(...rows.flatMap((r) => [r.day, r.key, r.n]))
-      .run();
+    await env.DB.batch(Array.from({ length: Math.ceil(rows.length / ROWS_PER_INSERT) }, (_, i) => insert(rows.slice(i * ROWS_PER_INSERT, (i + 1) * ROWS_PER_INSERT))));
   } catch (err) {
     console.error('usage count failed', rows.map((r) => `${r.key} ${r.n}`).join(', '), err);
   }

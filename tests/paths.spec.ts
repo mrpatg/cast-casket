@@ -38,6 +38,16 @@ test('requests are counted by kind of page and by bot or browser, with the looku
   expect(Object.keys(after).filter((k) => k.includes('made-up'))).toEqual([]);
 });
 
+test('many kinds of counts waiting at once are all written', async ({ request }) => {
+  // Over 33 counters at three parameters each is more than D1 takes in one statement.
+  const urls = ['/lists', '/collections', '/account', '/picks/x', '/u/x', '/widgets', '/search', '/admin/x', '/sitemap.xml', '/embed/v1.js', '/nope', '/badge/x', '/og/x', '/person/x', '/movie/x', '/tv/x', ...['movie', 'tv', 'person', 'lists', 'picks', 'users', 'me'].map((k) => `/api/v1/${k}/x`)];
+  const total = () => Object.entries(paths()).filter(([k]) => /:(browser|bot)$/.test(k)).reduce((n, [, c]) => n + c, 0);
+  await new Promise((r) => setTimeout(r, 4000));
+  const before = total();
+  await Promise.all(urls.flatMap((u) => [BROWSER, { 'user-agent': 'Googlebot/2.1' }].map((headers) => request.get(u, { headers, maxRedirects: 0 }))));
+  await expect.poll(() => total() - before, { timeout: 15_000 }).toBe(urls.length * 2);
+});
+
 test('the embed JSON reuses a saved tally for a title few people open; real embeds still refresh', async ({ request }) => {
   // Save it (3 views), then make the saved tally three days old and different, with nobody watching.
   const day = new Date().toISOString().slice(0, 10);

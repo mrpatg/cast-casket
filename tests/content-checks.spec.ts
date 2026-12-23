@@ -86,7 +86,11 @@ test('content checks: wrong records, dates and links are found', async ({ reques
   sql("UPDATE person_index SET status = 'alive' WHERE person_id = 1; INSERT INTO death (person_id, name, died, died_precision, first_seen_at) VALUES (9901, 'Future Person', '2069-10-22', 'day', 1)");
   try {
     await request.get(`${MOCK}/__content?mail&broken=justwatch`);
-    r = await run(request);
+    // The sample is random, so it can miss her: check again until she's in it.
+    for (let i = 0; i < 10; i++) {
+      r = await run(request);
+      if (find(r, 'accuracy').items.length) break;
+    }
     expect(find(r, 'accuracy').items).toEqual([{ text: 'Ada Whitlock: saved as alive, Wikidata says dead', url: 'https://castcasket.com/person/1-ada-whitlock' }]);
     expect(r.accuracy).toBeLessThan(100);
     expect(find(r, 'dates')).toMatchObject({ status: 'problem', found: 1, items: [{ text: 'Future Person: died Oct 22, 2069' }] });
