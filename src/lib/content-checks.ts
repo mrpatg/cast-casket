@@ -6,8 +6,9 @@
  * finds a new problem emails the owner (ADMIN_EMAILS).
  *
  * Kept light: D1 reads go through a primary key or an index (never a table
- * scan), Wikidata gets one query, and a run writes one row per check. A
- * check that can't be done (Wikidata down, say) is "skipped", never "ok".
+ * scan), Wikidata gets a few small queries, and a run writes one row per check. A
+ * check that can't be done (Wikidata down, say) is "skipped", never "ok",
+ * and is tried again every RETRY_AFTER until the next full run.
  *
  * What code can't judge (claims, prices, policies) is read by hand about
  * monthly: docs/content-checks.md, logged in src/config/content-reviews.ts.
@@ -23,7 +24,7 @@ import { formatDate } from './format';
 import { fromWikidata, latestPlausibleDeath, lifeOf } from './people';
 import { personPath } from './person';
 import { tmdb, UpstreamError } from './tmdb';
-import { wikidataPeople } from './wikidata';
+import { wikidataPeople, type WikidataPerson } from './wikidata';
 
 export type ContentStatus = 'ok' | 'problem' | 'skipped';
 
@@ -58,8 +59,10 @@ const MAX_ITEMS = 10;
 const HISTORY_ROWS = 400;
 /** Under this many comparable people, the accuracy rate says nothing. */
 const MIN_SAMPLE = 20;
-/** A run that was cut off is tried again after this long, not every cron run. */
-const RETRY_AFTER = 6 * 3600;
+/** A run that was cut off, or a check that was skipped, is tried again after this long, not every cron run. */
+const RETRY_AFTER = 3600;
+/** People per Wikidata query: small ones finish when it's slow, and one that fails doesn't lose the rest. */
+const WIKIDATA_BATCH = 20;
 const ATTEMPT = 'content-checks:attempt';
 const USER_AGENT = 'CastCasket/2.0 (https://castcasket.com)';
 
@@ -86,7 +89,17 @@ async function accuracy(): Promise<Result> {
     Array.from({ length: site.contentChecks.sample }, () => next.bind(1 + Math.floor(Math.random() * top.id!))),
   );
   const people = new Map(rows.flatMap((r) => r.results).map((p) => [p.id, p]));
-  const known = await wikidataPeople([...people.keys()]);
+  const ids = [...people.keys()];
+  const known = new Map<number, WikidataPerson>();
+  let failure: unknown = null;
+  for (let i = 0; i < ids.length; i += WIKIDATA_BATCH) {
+    try {
+      for (const [id, w] of await wikidataPeople(ids.slice(i, i + WIKIDATA_BATCH))) known.set(id, w);
+    } catch (err) {
+      failure = err;
+    }
+  }
+  if (!known.size && failure) throw failure;
   let compared = 0;
   const wrong: Finding[] = [];
   for (const p of people.values()) {
@@ -205,8 +218,8 @@ async function updates(): Promise<Result> {
   const row = await env.DB.prepare("SELECT MAX(created_at) AS at FROM job WHERE type = 'changes'").first<{ at: number | null }>();
   const last = row?.at ? formatDate(new Date(row.at * 1000).toISOString().slice(0, 10)) : null;
   const late = !row?.at || now() - row.at > 2 * DAY;
-  const text = last ? `Last queued ${last}` : 'Never queued';
-  return result(1, late ? [{ text, url: `${site.url}/admin/jobs` }] : [], `The daily update job is running. ${text}.`, `The daily update job isn't running, so new deaths show up late. ${text}.`);
+  const text = last ? `Last one started ${last}` : 'None has ever started';
+  return result(1, late ? [{ text, url: `${site.url}/admin/jobs` }] : [], `Daily updates are starting on time. ${text}.`, `Daily updates are behind, so new deaths can show up late. ${text}.`);
 }
 
 /** Someone has read the site's copy lately (docs/content-checks.md). */
@@ -235,24 +248,33 @@ type Row = { day: string; check_id: CheckId; status: ContentStatus; checked: num
 
 const readRows = async () => (await env.DB.prepare('SELECT * FROM content_check ORDER BY day DESC LIMIT ?').bind(HISTORY_ROWS).all<Row>()).results.filter((r) => r.check_id in CHECKS);
 
-/** Time for the next run? Counted from the last one, so a missed cron run only delays it. Never throws. */
-export async function contentChecksDue(): Promise<boolean> {
+export interface DueChecks {
+  ids: CheckId[];
+  /** Set when these are checks the last run skipped: their results go into that run. */
+  into?: { day: string; ranAt: number };
+}
+
+/** What to run now: everything once a week, otherwise what the last run had to skip. Null when there's nothing. Never throws. */
+export async function dueContentChecks(): Promise<DueChecks | null> {
   try {
-    const last = await env.DB.prepare('SELECT ran_at AS at FROM content_check ORDER BY day DESC LIMIT 1').first<{ at: number }>();
-    if (last && now() - last.at < site.contentChecks.everyDays * DAY) return false;
-    return (await getOne<number>(ATTEMPT)) === null;
+    const { results } = await env.DB.prepare('SELECT day, check_id, status, ran_at FROM content_check WHERE day = (SELECT MAX(day) FROM content_check)').all<Pick<Row, 'day' | 'check_id' | 'status' | 'ran_at'>>();
+    const last = results[0];
+    const full = !last || now() - last.ran_at >= site.contentChecks.everyDays * DAY;
+    const ids = full ? IDS : IDS.filter((id) => results.some((r) => r.check_id === id && r.status === 'skipped'));
+    if (!ids.length || (await getOne<number>(ATTEMPT)) !== null) return null;
+    return full ? { ids } : { ids, into: { day: last.day, ranAt: last.ran_at } };
   } catch (err) {
     console.error('content checks: due check failed', err);
-    return false;
+    return null;
   }
 }
 
-/** Runs every check and keeps the results. With `notify`, emails the owner about checks that weren't a problem last time. */
-export async function runContentChecks({ notify = false } = {}): Promise<void> {
+/** Runs the checks (all of them unless told otherwise) and keeps the results. With `notify`, emails the owner about checks that weren't a problem last time. */
+export async function runContentChecks({ notify = false, due = { ids: IDS } }: { notify?: boolean; due?: DueChecks } = {}): Promise<void> {
   await setMany([{ key: ATTEMPT, value: now(), ttl: RETRY_AFTER }]);
   const before = await readRows();
   const done = await Promise.all(
-    IDS.map(async (id) => {
+    due.ids.map(async (id) => {
       try {
         return { id, ...(await CHECKS[id].run()) };
       } catch (err) {
@@ -261,8 +283,8 @@ export async function runContentChecks({ notify = false } = {}): Promise<void> {
       }
     }),
   );
-  const at = now();
-  const day = new Date(at * 1000).toISOString().slice(0, 10);
+  const at = due.into?.ranAt ?? now();
+  const day = due.into?.day ?? new Date(at * 1000).toISOString().slice(0, 10);
   const save = env.DB.prepare('INSERT OR REPLACE INTO content_check (day, check_id, status, checked, found, detail, items, ran_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
   await env.DB.batch(done.map((r) => save.bind(day, r.id, r.status, r.checked, r.found, r.detail, JSON.stringify(r.items), at)));
   if (!notify) return;

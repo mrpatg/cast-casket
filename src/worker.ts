@@ -28,7 +28,7 @@ import astro from '@astrojs/cloudflare/entrypoints/server';
 import { site } from './config/site';
 import { runAlerts } from './lib/alerts';
 import { purgeExpired } from './lib/cache';
-import { contentChecksDue, runContentChecks } from './lib/content-checks';
+import { dueContentChecks, runContentChecks } from './lib/content-checks';
 import { pruneJobItems, queueDailyChanges, queueGenreBackfill, runJobs, type JobRunSummary } from './lib/jobs';
 import { refresh } from './lib/refresh';
 import { recordCronRun, type CronStep } from './lib/status';
@@ -66,7 +66,8 @@ async function cron(scheduledTime: number) {
   if (hourly) await step('queue-genres', queueGenreBackfill, null);
   const jobs = await step('jobs', () => runJobs(), [] as JobRunSummary[]);
   if (jobs.length) console.log(`jobs: ${jobs.map((j) => `#${j.id} ${j.type} ${j.phase} ${j.items}`).join(', ')}`);
-  if (await contentChecksDue()) await step('content-checks', () => runContentChecks({ notify: true }), null);
+  const due = await dueContentChecks();
+  if (due) await step('content-checks', () => runContentChecks({ notify: true, due }), null);
   const purged = await step('cache-purge', () => purgeExpired(), 0);
   if (purged) console.log(`cache: purged ${purged} expired rows`);
   if (daily) await step('prune-job-items', pruneJobItems, 0);

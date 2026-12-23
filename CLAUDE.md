@@ -276,7 +276,7 @@ src/
   still true (sampled people vs Wikidata, impossible dates, home examples, contact
   address, outside links, the daily changes job) and keeps one row per check, forever.
   Primary key or index reads only, never a table scan. A new problem emails
-  `ADMIN_EMAILS` once. "skipped" means it couldn't be checked, never a pass. Results are owner only. A new
+  `ADMIN_EMAILS` once. "skipped" means it couldn't be checked, never a pass; it's retried hourly. Results are owner only. A new
   outside link in a page goes in `site.contentChecks.links` (a test checks). Reading the
   copy is by hand, monthly: follow the doc and add an entry to `src/config/content-reviews.ts`.
 - **Usage and cost.** Every outside call that costs or is limited goes
