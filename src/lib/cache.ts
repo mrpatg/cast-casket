@@ -52,6 +52,29 @@ export async function setMany(entries: { key: string; value: unknown; ttl: numbe
   }
 }
 
+/** Key prefix of the lists' counts (src/lib/lists.ts listCounts()). */
+export const LIST_COUNTS = 'list-counts:';
+
+/**
+ * Claims a missing or expired entry for `seconds`, so only one request
+ * replaces it: true for that one, false for everyone else (also when D1
+ * doesn't answer). Its old value stays readable meanwhile; a missing one reads null.
+ */
+export async function claim(key: string, seconds: number): Promise<boolean> {
+  try {
+    const t = now();
+    const r = await env.DB.prepare(
+      "INSERT INTO cache (key, value, expires_at) VALUES (?1, 'null', ?2) ON CONFLICT(key) DO UPDATE SET expires_at = excluded.expires_at WHERE cache.expires_at <= ?3",
+    )
+      .bind(key, t + seconds, t)
+      .run();
+    return (r.meta.changes ?? 0) > 0;
+  } catch (err) {
+    console.error('cache claim failed', err);
+    return false;
+  }
+}
+
 /**
  * Deletes expired rows so the table doesn't grow forever, a slice at a time.
  * There's no index on expires_at (it would add a written row to every cache
@@ -61,14 +84,14 @@ export async function setMany(entries: { key: string; value: unknown; ttl: numbe
  * runs it every run (src/worker.ts). A single DELETE over the whole table
  * stopped finishing once the cache passed about two million rows, so expired
  * rows piled up. Person records stay `site.cache.personKeep` past their expiry:
- * src/lib/people.ts reuses them. Returns the number of rows deleted; never throws.
+ * src/lib/people.ts reuses them. List counts stay `site.cache.listCountsKeep`, for listCounts() in src/lib/lists.ts. Returns the number of rows deleted; never throws.
  */
 export async function purgeExpired(window: number = site.cache.purgeWindow): Promise<number> {
   try {
     const from = (await getOne<number>(PURGE_CURSOR)) ?? 0;
     const to = from + window;
     const [del, top] = await env.DB.batch<{ hi: number | null }>([
-      env.DB.prepare("DELETE FROM cache WHERE rowid > ?1 AND rowid <= ?2 AND expires_at < CASE WHEN key LIKE 'person:%' THEN ?4 ELSE ?3 END").bind(from, to, now(), now() - site.cache.personKeep),
+      env.DB.prepare("DELETE FROM cache WHERE rowid > ?1 AND rowid <= ?2 AND expires_at < CASE WHEN key LIKE 'person:%' THEN ?4 WHEN key LIKE '" + LIST_COUNTS + "%' THEN ?5 ELSE ?3 END").bind(from, to, now(), now() - site.cache.personKeep, now() - site.cache.listCountsKeep),
       env.DB.prepare('SELECT MAX(rowid) AS hi FROM cache'),
     ]);
     const hi = top.results[0]?.hi ?? 0;
@@ -123,12 +146,16 @@ export async function edgePut(key: string, value: unknown, ttl: number): Promise
   }
 }
 
-/** Returns the edge-cached value for `key`, or runs `load`, keeps its result for `ttl` seconds and returns it. Failures aren't kept. */
-export async function edgeCached<T>(key: string, ttl: number, load: () => Promise<T>, keep: (value: T) => boolean = () => true): Promise<T> {
-  const hit = ttl > 0 ? await edgeGet<T>(key) : null;
+/**
+ * Returns the edge-cached value for `key`, or runs `load`, keeps its result for `ttl` seconds and returns it.
+ * `ttl` can depend on the value (called with null: could anything be cached at all?). Failures aren't kept.
+ */
+export async function edgeCached<T>(key: string, ttl: number | ((value: T | null) => number), load: () => Promise<T>, keep: (value: T) => boolean = () => true): Promise<T> {
+  const seconds = typeof ttl === 'number' ? () => ttl : ttl;
+  const hit = seconds(null) > 0 ? await edgeGet<T>(key) : null;
   if (hit !== null) return hit;
   const value = await load();
-  if (keep(value)) await edgePut(key, value, ttl);
+  if (keep(value)) await edgePut(key, value, seconds(value));
   return value;
 }
 
@@ -136,7 +163,7 @@ export async function edgeCached<T>(key: string, ttl: number, load: () => Promis
  * How long D1 read results that every visitor shares (lists, the home page
  * sections, status counts, sitemap files) stay in the edge cache: `site.cache.reads`,
  * or the READ_CACHE_SECONDS var (the tests set 0, which also turns off the
- * D1-cached list genre counts, so they see writes at once).
+ * D1-cached list counts, so they see writes at once).
  * Without it every page view ran full-table queries and D1 answered
  * "D1 DB is overloaded" (Dec 21 2026 outage).
  */

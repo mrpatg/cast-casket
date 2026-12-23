@@ -16,6 +16,7 @@
  */
 import { site } from '../config/site';
 import { tokens } from '../config/tokens';
+import { inDemand } from './demand';
 import { escapeHtml as esc } from './email';
 import { formatDate, formatSavedDate } from './format';
 import { savedTallies, type ListTitle } from './lists';
@@ -222,6 +223,20 @@ async function personEmbed(id: number): Promise<Embed> {
     checkedAt: new Date().toISOString(),
   };
   return finish(base, personTier(p));
+}
+
+/**
+ * What the single JSON endpoint answers when the edge cache is empty. Embeds
+ * and badges on other sites don't use it (they have the batch, the iframe and
+ * the images), but crawlers do, so a title few people open is answered from
+ * its saved tally, up to `site.embed.jsonReuse` old, without asking TMDB or
+ * Wikidata. Null when there's nothing to reuse. `checkedAt` says how old it is.
+ */
+export async function savedEmbed(kind: EmbedKind, id: number): Promise<Embed | null> {
+  if (kind === 'person') return null;
+  const saved = (await savedTallies([`${kind}:${id}`])).get(`${kind}:${id}`);
+  if (!saved || Date.now() - Date.parse(saved.checkedAt) > site.embed.jsonReuse * 1000) return null;
+  return (await inDemand(kind, id)) ? null : fromSaved(saved);
 }
 
 /** The embed for a movie, show or person. Throws UpstreamError (404) for unknown ids. */

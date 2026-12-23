@@ -7,6 +7,7 @@
  * with the titles they were in (`death_credit`). Saving never throws and
  * runs after the response (waitUntil), so it never slows a page down.
  */
+import { waitUntil } from 'cloudflare:workers';
 import { and, desc, asc, eq, gte, inArray, isNotNull, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { GENRES, genre, genreCountsOf, genreIds, genreSlugs, type Genre, type GenreCount } from '../config/genres';
@@ -15,7 +16,7 @@ import type { TitlePage } from './titles';
 import { slugify } from './http';
 import { site } from '../config/site';
 import { latestPlausibleDeath } from './people';
-import { cached, edgeCached, readCacheSeconds, setMany } from './cache';
+import { claim, edgeCached, getManyAged, LIST_COUNTS, readCacheSeconds, setMany } from './cache';
 
 const { title, death, deathCredit, personIndex } = schema;
 
@@ -239,7 +240,7 @@ export interface ListQuery {
 }
 export interface ListResult<T> {
   items: T[];
-  /** Set when the total or the genre counts couldn't be worked out (a query failed); such results aren't cached. */
+  /** Set when the total and genre counts aren't known (still being counted, or that failed); such results are cached only briefly. */
   partial?: boolean;
   /** Genres among everything matching the other filters (not the genre one), most first: what a genre picker should offer. */
   genres: GenreCount[];
@@ -250,13 +251,22 @@ export interface ListResult<T> {
 /** Does the saved title have this genre? */
 const hasGenre = (g: Genre) => or(...genreIds(g).map((id) => like(title.genreIds, `%|${id}|%`)))!;
 
-/** One row: how many rows have each genre (`has` says whether a row has it). */
-const genreColumns = (has: (g: Genre) => SQL) =>
-  // Each needs its own alias: D1 names columns by their SQL text, and genres with the same shape would collide.
-  Object.fromEntries(GENRES.map((g, i) => [g.slug, sql<number>`coalesce(sum(case when ${has(g)} then 1 else 0 end), 0)`.as(`genre_${i}`)]));
+/** How many results a list has with its filters (the genre one aside), and how many of them have each genre (by slug). */
+interface ListCounts {
+  total: number;
+  genres: Record<string, number>;
+}
 
-const genreRow = (row: Record<string, unknown> | undefined, keep: string | null) =>
-  genreCountsOf(new Map(GENRES.map((g) => [g.slug, Number(row?.[g.slug] ?? 0)])), keep);
+/** Adds up rows that each stand for `n` results with these genres ("|18|35|"; several titles' may be joined together). */
+function countGenres(rows: { genreIds: string | null; n: number }[]): ListCounts {
+  const out: ListCounts = { total: 0, genres: {} };
+  for (const r of rows) {
+    out.total += r.n;
+    const ids = new Set(parseGenreIds(r.genreIds));
+    for (const g of GENRES) if (genreIds(g).some((id) => ids.has(id))) out.genres[g.slug] = (out.genres[g.slug] ?? 0) + r.n;
+  }
+  return out;
+}
 
 /** SQL conditions for the filters on saved titles. */
 function titleConditions(f: Filters): SQL[] {
@@ -276,7 +286,7 @@ export const LIST_ERROR_KEY = 'diag:list-error';
 export interface ListError {
   at: string;
   list: string;
-  /** Which query failed: "batch" (items and total at once), "items", "count" or "genres". */
+  /** Which query failed: "items" or "counts". */
   step: string;
   message: string;
 }
@@ -294,73 +304,95 @@ async function noteListError(list: string, step: string, err: unknown): Promise<
 }
 
 /**
- * A list's queries: the page of items and the total in one D1 batch (if it
- * fails, each runs on its own, so a bad count can't empty the list: only the
- * items are required), and the genre counts, which scan every matching row,
- * kept in D1 for `site.cache.listGenres` (shared by every page of the list and
- * every data center). `itemsOnly` skips the total and genres. Every failure is
- * logged and kept for the owner's site report; a result missing its total or
- * genres is `partial`.
+ * A list's counts (total and genres), which read every matching row, half a
+ * million on the big lists. Kept in D1 (`list-counts:`, shared by every page,
+ * genre and data center) and worked out again after `site.cache.listCounts`,
+ * by one request at a time: it claims the entry for `listCountsRetry`, and
+ * until it's done everyone else gets the old counts, or none (null) if there
+ * never were any. So a count that fails is tried again minutes later, not by
+ * every request: on Dec 23 2026 expired counts were recounted on each one,
+ * which overloaded D1, so no recount ever finished and the lists stayed down.
  */
-async function listQueries<A, B, C>(
-  list: string,
-  q: ListQuery,
-  queries: { batch: () => Promise<[A, B]>; items: () => Promise<A>; count: () => Promise<B>; genres: () => Promise<C>; genresKey: string },
-): Promise<{ items: A; count: B | null; genres: C | null; partial: boolean }> {
-  if (q.itemsOnly) return { items: await queries.items(), count: null, genres: null, partial: false };
-  // READ_CACHE_SECONDS=0 (tests) turns this cache off too.
-  const genresP = (readCacheSeconds() ? cached(`list-genres:${list}:${queries.genresKey}`, site.cache.listGenres, queries.genres) : queries.genres()).then(
-    (v) => ({ ok: true as const, v }),
-    (err: unknown) => ({ ok: false as const, err }),
-  );
-  let items: A;
-  let count: B | null = null;
-  try {
-    [items, count] = await queries.batch();
-  } catch (err) {
-    await noteListError(list, 'batch', err);
-    const [a, b] = await Promise.allSettled([queries.items(), queries.count()]);
-    if (b.status === 'rejected') await noteListError(list, 'count', b.reason);
-    if (a.status === 'rejected') {
-      await noteListError(list, 'items', a.reason);
-      throw a.reason;
+async function listCounts(list: string, key: string, count: () => Promise<ListCounts>): Promise<ListCounts | null> {
+  const recount = async (): Promise<ListCounts | null> => {
+    try {
+      return await count();
+    } catch (err) {
+      await noteListError(list, 'counts', err);
+      return null;
     }
-    items = a.value;
-    count = b.status === 'fulfilled' ? b.value : null;
-  }
-  const g = await genresP;
-  if (!g.ok) await noteListError(list, 'genres', g.err);
-  const genres = g.ok ? g.v : null;
-  return { items, count, genres, partial: count === null || genres === null };
+  };
+  // READ_CACHE_SECONDS=0 (tests) turns this cache off too.
+  if (!readCacheSeconds()) return recount();
+  const cacheKey = `${LIST_COUNTS}${list}:${key}`;
+  const row = (await getManyAged<ListCounts | null>([cacheKey], site.cache.listCountsKeep)).get(cacheKey);
+  if (row && row.expiresAt > now()) return row.value;
+  if (!(await claim(cacheKey, site.cache.listCountsRetry))) return row?.value ?? null;
+  const fresh = recount().then(async (value) => {
+    if (value) await setMany([{ key: cacheKey, value, ttl: site.cache.listCounts }]);
+    return value;
+  });
+  if (!row?.value) return fresh;
+  waitUntil(fresh);
+  return row.value;
 }
 
-/** Filters as a stable cache key part (genre left out when `withGenre` is false). */
-const filtersKey = (f: Filters, withGenre = true) =>
-  JSON.stringify(Object.entries(withGenre ? f : { ...f, genre: null }).filter(([, v]) => v !== null && v !== undefined).sort(([a], [b]) => a.localeCompare(b)));
+/**
+ * The page of items, then the counts. Only the items are required: without
+ * counts the result is `partial`. `itemsOnly` skips the counts. Every failure
+ * is logged and kept for the owner's site report.
+ */
+async function listQueries<A>(
+  list: string,
+  q: ListQuery,
+  queries: { items: () => Promise<A>; counts: () => Promise<ListCounts>; countsKey: string },
+): Promise<{ items: A; counts: ListCounts | null }> {
+  let items: A;
+  try {
+    items = await queries.items();
+  } catch (err) {
+    await noteListError(list, 'items', err);
+    throw err;
+  }
+  return { items, counts: q.itemsOnly ? null : await listCounts(list, queries.countsKey, queries.counts) };
+}
 
-/** One page of saved titles plus the total count, in one round trip. */
+/** What a list says about its counts, for the chosen genre. */
+function countFields(counts: ListCounts | null, f: Filters, q: ListQuery, shown: number): Pick<ListResult<unknown>, 'total' | 'genres' | 'partial'> {
+  const offset = q.offset ?? 0;
+  return {
+    // Counts can be a few hours old, so never fewer than what's on the page.
+    total: Math.max(counts ? (f.genre ? (counts.genres[f.genre] ?? 0) : counts.total) : 0, shown ? offset + shown : 0),
+    genres: genreCountsOf(new Map(GENRES.map((g) => [g.slug, counts?.genres[g.slug] ?? 0])), f.genre),
+    ...(!counts && !q.itemsOnly && { partial: true }),
+  };
+}
+
+/** Filters as a stable cache key part. */
+const filtersKey = (f: Filters) =>
+  JSON.stringify(Object.entries(f).filter(([, v]) => v !== null && v !== undefined).sort(([a], [b]) => a.localeCompare(b)));
+
+/** One page of saved titles, with the total and genre counts. */
 async function pagedTitles(list: string, base: SQL[], order: SQL[], q: ListQuery, defaultLimit: number): Promise<ListResult<ListTitle>> {
   const db = getDb();
   const f = q.filters ?? NO_FILTERS;
   const where = and(...base, ...titleConditions(f));
-  const itemsQ = () => db.select().from(title).where(where).orderBy(...order).limit(q.limit ?? defaultLimit).offset(q.offset ?? 0);
-  const countQ = () => db.select({ n: sql<number>`count(*)` }).from(title).where(where);
   // Genres among everything the other filters match, so a picker only offers genres that have results.
-  const genresQ = () => db.select(genreColumns(hasGenre)).from(title).where(and(...base, ...titleConditions({ ...f, genre: null })));
-  const r = await listQueries(list, q, {
-    batch: () => db.batch([itemsQ(), countQ()]),
-    items: () => itemsQ().all(),
-    count: () => countQ().all(),
-    genres: () => genresQ().all(),
-    genresKey: filtersKey(f, false),
+  const noGenre = { ...f, genre: null };
+  const { items, counts } = await listQueries(list, q, {
+    items: () => db.select().from(title).where(where).orderBy(...order).limit(q.limit ?? defaultLimit).offset(q.offset ?? 0).all(),
+    counts: async () =>
+      countGenres(
+        await db
+          .select({ genreIds: title.genreIds, n: sql<number>`count(*)`.mapWith(Number) })
+          .from(title)
+          .where(and(...base, ...titleConditions(noGenre)))
+          .groupBy(title.genreIds)
+          .all(),
+      ),
+    countsKey: filtersKey(noGenre),
   });
-  const shown = (q.offset ?? 0) + r.items.length;
-  return {
-    items: r.items.map(toListTitle),
-    total: r.count ? Number(r.count[0]?.n ?? 0) : shown,
-    genres: genreRow(r.genres?.[0], f.genre),
-    ...(r.partial && { partial: true }),
-  };
+  return { items: items.map(toListTitle), ...countFields(counts, f, q, items.length) };
 }
 
 /** Titles whose latest cast death is most recent. */
@@ -400,22 +432,21 @@ export async function recentDeaths(q: ListQuery = {}): Promise<ListResult<ListDe
   const recent = and(gte(death.died, since), lte(death.died, latestPlausibleDeath()))!;
   const where = and(recent, ...(titleConds.length ? [inTitle(titleConds)] : []));
   const kindConds = titleConditions({ ...NO_FILTERS, kind: f.kind });
-  const peopleQ = () => db.select().from(death).where(where).orderBy(desc(death.died), asc(death.name)).limit(q.limit ?? 40).offset(q.offset ?? 0);
-  const countQ = () => db.select({ n: sql<number>`count(*)` }).from(death).where(where);
-  const genresQ = () => db.select(genreColumns((g) => inTitle([...kindConds, hasGenre(g)]))).from(death).where(recent);
-  const r = await listQueries('recent-deaths', q, {
-    batch: () => db.batch([peopleQ(), countQ()]),
-    items: () => peopleQ().all(),
-    count: () => countQ().all(),
-    genres: () => genresQ().all(),
-    // The two-year window moves daily.
-    genresKey: `${since}:${filtersKey({ ...NO_FILTERS, kind: f.kind })}`,
+  const { items: people, counts } = await listQueries('recent-deaths', q, {
+    items: () => db.select().from(death).where(where).orderBy(desc(death.died), asc(death.name)).limit(q.limit ?? 40).offset(q.offset ?? 0).all(),
+    // One row per person with the genres of all their titles (of that kind) joined together.
+    counts: async () => {
+      const genres = db.select({ genreIds: sql<string | null>`group_concat(${title.genreIds}, '')`.as('genre_ids') }).from(death);
+      const joined = kindConds.length
+        ? genres.innerJoin(deathCredit, eq(deathCredit.personId, death.personId)).innerJoin(title, eq(title.key, deathCredit.titleKey))
+        : genres.leftJoin(deathCredit, eq(deathCredit.personId, death.personId)).leftJoin(title, eq(title.key, deathCredit.titleKey));
+      const rows = await joined.where(and(recent, ...kindConds)).groupBy(death.personId).all();
+      return countGenres(rows.map((r) => ({ genreIds: r.genreIds, n: 1 })));
+    },
+    countsKey: filtersKey({ ...NO_FILTERS, kind: f.kind }),
   });
-  const people = r.items;
-  const total = r.count ? Number(r.count[0]?.n ?? 0) : (q.offset ?? 0) + people.length;
-  const genres = genreRow(r.genres?.[0], f.genre);
-  const partial = r.partial ? { partial: true as const } : {};
-  if (!people.length) return { items: [], total, genres, ...partial };
+  const fields = countFields(counts, f, q, people.length);
+  if (!people.length) return { items: [], ...fields };
   const credits = await db
     .select({
       personId: deathCredit.personId,
@@ -457,7 +488,7 @@ export async function recentDeaths(q: ListQuery = {}): Promise<ListResult<ListDe
       credits: { movies: mine.filter((c) => c.kind !== 'tv').length, shows: mine.filter((c) => c.kind === 'tv').length },
     };
   });
-  return { items, total, genres, ...partial };
+  return { items, ...fields };
 }
 
 /** Which filters each list takes (recent-deaths: genre and kind only). */
@@ -466,7 +497,7 @@ export const listFilters = (name: ListName): (keyof Filters)[] =>
 
 /**
  * A list as every visitor sees it, from the edge cache for `readCacheSeconds()`
- * (lists change at most a few times an hour). Partial results aren't kept.
+ * (lists change at most a few times an hour); a partial result for a minute.
  */
 export function list(name: 'recent-deaths', q?: ListQuery): Promise<ListResult<ListDeath>>;
 export function list(name: Exclude<ListName, 'recent-deaths'>, q?: ListQuery): Promise<ListResult<ListTitle>>;
@@ -474,7 +505,8 @@ export function list(name: ListName, q?: ListQuery): Promise<ListResult<ListTitl
 export function list(name: ListName, q: ListQuery = {}): Promise<ListResult<ListTitle> | ListResult<ListDeath>> {
   const f = q.filters ?? NO_FILTERS;
   const key = `list:${name}:${filtersKey(f)}:${q.limit ?? ''}:${q.offset ?? 0}:${q.itemsOnly ? 'items' : 'all'}`;
-  return edgeCached(key, readCacheSeconds(), () => listUncached(name, q), (r) => !r.partial);
+  const ttl = readCacheSeconds();
+  return edgeCached(key, (r) => (r?.partial ? Math.min(ttl, 60) : ttl), () => listUncached(name, q));
 }
 
 function listUncached(name: ListName, q: ListQuery): Promise<ListResult<ListTitle> | ListResult<ListDeath>> {

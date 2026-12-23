@@ -2,14 +2,14 @@
 /** /widgets/{movie|tv|person}/{id}: previews of the live card and badges for one title or person, with the code to paste. */
 import Layout from '../../../layouts/Layout.astro';
 import ErrorState from '../../../components/ErrorState.astro';
-import { embedData, everyText, isEmbedKind, TIER_REASONS, WIDGET_HEIGHT, WIDGET_WIDTH, type Embed } from '../../../lib/embed';
+import { cachedEmbed, everyText, isEmbedKind, TIER_REASONS, WIDGET_HEIGHT, WIDGET_WIDTH, type Embed } from '../../../lib/embed';
 import { parseId } from '../../../lib/http';
 import { load, type Loaded } from '../../../lib/page-load';
 
 const kind = Astro.params.kind;
 const id = parseId(Astro.params.id);
 const result: Loaded<Embed> =
-  isEmbedKind(kind) && id ? await load(() => embedData(kind, id)) : { ok: false, status: 404, title: 'Nothing here', message: 'Embeds are for movies, shows and people.' };
+  isEmbedKind(kind) && id ? await load(() => cachedEmbed(Astro.url.origin, kind, id)) : { ok: false, status: 404, title: 'Nothing here', message: 'Embeds are for movies, shows and people.' };
 if (!result.ok) Astro.response.status = result.status;
 const e = result.ok ? result.data : null;
 const what = e ? (e.kind === 'person' ? 'person' : e.kind === 'tv' ? 'show' : 'movie') : '';
@@ -67,7 +67,7 @@ const boxes = e
         ))}
       </div>
       <p class="mt-6 text-sm text-muted">
-        Developers: the same data is JSON at <a class="text-primary underline" href={`/api/v1/embed/${e.kind}/${e.id}`}>/api/v1/embed/{e.kind}/{e.id}</a>, with the refresh tier and when it's next checked.
+        Developers: the same data is JSON at <code>/api/v1/embed/{e.kind}/{e.id}</code>, with the refresh tier and when it's next checked.
       </p>
     </article>
   ) : (

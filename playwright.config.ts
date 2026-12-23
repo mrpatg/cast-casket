@@ -40,7 +40,7 @@ export default defineConfig({
     // The same build with the live rule for what gets saved (tests/demand.spec.ts); started after the build above.
     {
       command: 'node scripts/test-server.mjs',
-      env: { ...(process.env as Record<string, string>), TEST_PORT: DEMAND_PORT, TEST_STATE: '.wrangler/test-state-demand', SAVE_MIN_VIEWS: '' },
+      env: { ...(process.env as Record<string, string>), TEST_PORT: DEMAND_PORT, TEST_STATE: '.wrangler/test-state-demand', SAVE_MIN_VIEWS: '', READ_CACHE_SECONDS: '1' },
       url: `http://localhost:${DEMAND_PORT}/health`,
       reuseExistingServer: false,
       timeout: 120_000,

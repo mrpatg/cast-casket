@@ -40,7 +40,8 @@ export const NO_COMMUNITY: Community = { followers: 0, picks: 0, titleFollowers:
 
 const today = () => new Date().toISOString().slice(0, 10);
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400 * 1000).toISOString().slice(0, 10);
-const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|whatsapp|discord|telegram|headless|lighthouse|curl|wget|python|httpclient/i;
+/** User agents that say they're bots or tools. */
+export const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|embedly|whatsapp|discord|telegram|headless|lighthouse|curl|wget|python|httpclient/i;
 
 function later(task: Promise<unknown>) {
   const safe = task.catch((err) => console.error('community write failed', err));

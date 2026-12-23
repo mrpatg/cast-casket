@@ -8,7 +8,7 @@
  */
 import { env } from 'cloudflare:workers';
 import { edgeCached } from './cache';
-import { count } from './usage';
+import { countLookup } from './paths';
 
 export const TMDB_IMAGE = 'https://image.tmdb.org/t/p';
 /** TMDB_IMAGE_URL exists only so tests can serve fake posters. */
@@ -52,7 +52,7 @@ export async function tmdb<T>(path: string, params: Record<string, string | numb
     const bearer = key.startsWith('eyJ');
     if (!bearer) query.set('api_key', key);
     let res: Response;
-    count('tmdb');
+    countLookup('tmdb');
     try {
       res = await fetch(`${baseUrl()}${path}?${query}`, {
         headers: { accept: 'application/json', ...(bearer ? { authorization: `Bearer ${key}` } : {}) },

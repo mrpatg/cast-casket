@@ -1290,6 +1290,10 @@ const adminSchemas: Record<string, Schema> = {
         'Null without CF_ZONE_ID.',
       ),
       site: nullable(obj({ pageViews: nullable(counts('Human page views by kind.')), users: int(), newUsers: int(), newFollows: int(), newPickLists: int() })),
+      paths: arr(
+        obj({ date: date(), path: str(), browsers: int(), bots: int(), tmdb: int(), wikidata: int() }),
+        'Requests that reached the site and the lookups they caused, by kind of page, for the last 7 days of the period. Estimated from a sample.',
+      ),
     }),
     warnings: arr(str()),
   }),

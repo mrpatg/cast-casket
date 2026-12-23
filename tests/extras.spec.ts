@@ -139,6 +139,11 @@ test('owner usage and cost report: token only, Cloudflare usage priced, own coun
   expect(r.totals).toMatchObject({ usageUsd: 10.8, fixedUsd: 5.87, estimatedUsd: 16.67 });
   expect(r.totals.projectedUsd).toBeGreaterThanOrEqual(r.totals.estimatedUsd);
 
+  // Which kinds of pages requests went to, and the lookups they caused (src/lib/paths.ts).
+  const moviePaths = r.traffic.paths.filter((x: { path: string }) => x.path === 'api-movie' || x.path === 'movie');
+  expect(moviePaths.reduce((n: number, x: { browsers: number; bots: number }) => n + x.browsers + x.bots, 0)).toBeGreaterThan(0);
+  expect(moviePaths.reduce((n: number, x: { tmdb: number }) => n + x.tmdb, 0)).toBeGreaterThan(0);
+
   // Storage comes from D1 itself; limits compare usage with the plan.
   expect(r.storage, JSON.stringify(r.warnings)).not.toBeNull();
   // The live size, not the fake Cloudflare figures (2 MB latest, 9 MB peak).
