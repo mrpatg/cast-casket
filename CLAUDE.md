@@ -56,6 +56,7 @@ src/
   lib/watch.ts          # where to watch (TMDB watch providers = JustWatch data): one cached call per title, country from CF-IPCountry (pages) or ?region= (API), default US
   lib/accent.ts         # page accent color from a poster/photo (resvg shrink → dominant hue), cached; .accented in global.css
   lib/usage.ts          # owner usage + cost report (/api/v1/admin/usage): own counters, Cloudflare GraphQL, site.costs prices
+  lib/paths.ts          # requests and TMDB/Wikidata lookups by kind of page (sampled), for the usage report's traffic.paths
   lib/projection.ts     # month-end projection from recent days and storage GB-months, for the usage report
   lib/user-metrics.ts   # owner user metrics (/api/v1/admin/users): aggregates only, no personal data
   lib/content-checks.ts # weekly content checks (table content_check), /admin/content, /api/v1/admin/content; checklist in docs/content-checks.md
@@ -99,7 +100,11 @@ src/
   Shared D1 reads that scan big tables (lists via `list()`, the home page
   sections, status counts, sitemap files) sit in the edge cache for
   `site.cache.reads` (`readCacheSeconds()`; tests set `READ_CACHE_SECONDS=0`),
-  and list genre counts in D1 for `site.cache.listGenres`. The home page asks
+  and each list's total and genre counts in D1 for `site.cache.listCounts`.
+  Counting reads every matching title, so one request at a time recounts
+  (`claim()`), everyone else gets the old counts, and a failed count waits
+  `listCountsRetry`: anything this heavy must never be retried per request (it
+  kept the lists down on Dec 23 2026). The home page asks
   for `itemsOnly`. Uncached, they overloaded D1 on Dec 21 2026 ("D1 DB is
   overloaded", /health 503): never run a full-table query per page view.
 - **Saved on demand** (`lib/demand.ts`). Crawlers open every page about once, so
@@ -207,7 +212,10 @@ src/
   edge cache for its refresh tier, one copy for every format (`site.embed.tiers`: news 1 h, watch 6 h, active
   1 day, settled 7 days), so views cost nothing past one build per tier per data
   center. Titles read the saved tally and are looked up again only when it's
-  older than the tier. The per-IP limit applies only on a cache miss. Clicks come
+  older than the tier. The single JSON endpoint, which crawlers use and embeds don't, reuses a saved
+  tally up to `site.embed.jsonReuse` old for titles not in demand (`savedEmbed()`), without putting it
+  in the shared edge copy. Cloudflare challenges `/widgets/{kind}/{id}` and robots.txt lists it; never
+  challenge `/embed/`, `/badge/` or `/api/`, which can't answer one. The per-IP limit applies only on a cache miss. Clicks come
   back `?ref=embed` (source `embed`, channel `referral`).
 - **Link previews.** `Layout.astro` writes Open Graph and Twitter tags into
   the server HTML on every page (crawlers don't run scripts). Title pages use
@@ -273,7 +281,11 @@ src/
   copy is by hand, monthly: follow the doc and add an entry to `src/config/content-reviews.ts`.
 - **Usage and cost.** Every outside call that costs or is limited goes
   through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og), which adds
-  up in memory and writes every few seconds. Projections use recent full days
+  up in memory and writes every few seconds. TMDB and Wikidata go through
+  `countLookup()` (`lib/paths.ts`), which also counts them under the kind of
+  page being served; the middleware counts requests the same way, one in
+  `site.pathSample`. A new top-level route needs its name in `PAGES` or `API`
+  there, or it counts as "other". Projections use recent full days
   (`lib/projection.ts`). The
   report is owner only (`ADMIN_TOKEN` bearer, 404 otherwise) and keeps the
   same `version: 1` shape on every site for a central dashboard: costs,

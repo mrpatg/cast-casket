@@ -56,8 +56,12 @@ export const site = {
      * (src/lib/cache.ts readCacheSeconds()).
      */
     reads: 60 * 5,
-    /** Genre counts for list pickers, kept in D1 (shared by every data center and page of a list). */
-    listGenres: 60 * 60,
+    /** Each list's total and genre counts, kept in D1 (shared by every data center, page and genre of a list): counting reads every matching title. */
+    listCounts: 60 * 60 * 6,
+    /** One request recounts at a time; if it fails, the next try is this much later, and the old counts are used until then. */
+    listCountsRetry: 60 * 10,
+    /** How long old counts stay usable after they expire. */
+    listCountsKeep: 60 * 60 * 24 * 30,
   },
   /**
    * What gets saved in D1 (src/lib/demand.ts): a movie, show or person with at
@@ -66,6 +70,8 @@ export const site = {
    * `minViews` as traffic grows.
    */
   saving: { minViews: 3, days: 7 },
+  /** One request or lookup in this many is counted by kind of page (src/lib/paths.ts), standing for all of them. */
+  pathSample: 10,
   /**
    * Filtered search (src/lib/titles.ts): TMDB can't filter search results by
    * genre, so a filtered search reads more pages (cached 6 hours) until this
@@ -186,6 +192,8 @@ export const site = {
     watchYears: 40,
     browserMaxAge: 60 * 60,
     batchLookups: 5,
+    /** The single JSON endpoint answers from a saved tally up to this old (seconds) when few people open the title. */
+    jsonReuse: 60 * 60 * 24 * 7,
   },
   /**
    * Content checks (src/lib/content-checks.ts, docs/content-checks.md,

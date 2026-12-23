@@ -35,7 +35,10 @@ const vars = {
   LINK_CHECK_URL: `${MOCK}/link`,
   WIKIDATA_SPARQL_URL: `${MOCK}/sparql`,
   // No edge caching of shared D1 reads, so tests see writes at once (src/lib/cache.ts readCacheSeconds()).
-  READ_CACHE_SECONDS: '0',
+  // The second server keeps them a second, which also turns on saved list counts (tests/list-counts.spec.ts).
+  READ_CACHE_SECONDS: process.env.READ_CACHE_SECONDS ?? '0',
+  // Count every request by kind of page (src/lib/paths.ts), not a sample.
+  PATH_SAMPLE: '1',
   // Save every title at once (src/lib/demand.ts), unless the environment says otherwise (tests/demand.spec.ts).
   SAVE_MIN_VIEWS: process.env.SAVE_MIN_VIEWS ?? '0',
 };
