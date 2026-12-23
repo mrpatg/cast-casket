@@ -19,6 +19,7 @@ import { listJobs, type JobAction, type JobView } from './jobs';
 import { growthReport, type GrowthReport } from './growth';
 import { collectionCounts } from './collections';
 import { getOne } from './cache';
+import { contentReport, type ContentReport } from './content-checks';
 import { LIST_ERROR_KEY, type ListError } from './lists';
 
 export type CheckStatus = 'ok' | 'warn' | 'fail';
@@ -144,7 +145,7 @@ async function jobsSection(): Promise<NonNullable<SiteReport['jobs']>> {
 
 type CollectionCounts = Awaited<ReturnType<typeof collectionCounts>>;
 
-function metricsOf(users: UserReport | null, usage: UsageReport | null, status: SiteStatus | null, collections: CollectionCounts | null, growth: GrowthReport | null): SiteReport['metrics'] {
+function metricsOf(users: UserReport | null, usage: UsageReport | null, status: SiteStatus | null, collections: CollectionCounts | null, growth: GrowthReport | null, content: ContentReport | null): SiteReport['metrics'] {
   const m: SiteReport['metrics'] = [];
   const add = (id: string, label: string, value: number | null | undefined, group: string, window: SiteReport['metrics'][number]['window'] = 'total', unit = 'count') =>
     m.push({ id, label, value: value ?? null, unit, window, group });
@@ -174,10 +175,13 @@ function metricsOf(users: UserReport | null, usage: UsageReport | null, status: 
   add('growth.share-visits.30d', 'Arrivals from shared links, last 30 days', growth?.shares.visits30d, 'Growth', '30d');
   add('growth.sitemap.urls', 'URLs in the sitemap', growth?.sitemap.urls.total, 'Growth');
   add('growth.reports.open', 'Open mistake reports', growth?.reports.open, 'Growth');
+  // Content checks (lib/content-checks.ts), as of the last weekly run.
+  add('content.accuracy', 'Sampled people whose alive/dead status matches Wikidata', content?.accuracy, 'Content', 'total', 'percent');
+  add('content.problems', 'Content checks with a problem', content?.lastRunAt ? content.problems : null, 'Content');
   return m;
 }
 
-function seriesOf(users: UserReport | null, usage: UsageReport | null, growth: GrowthReport | null): SiteReport['series'] {
+function seriesOf(users: UserReport | null, usage: UsageReport | null, growth: GrowthReport | null, content: ContentReport | null): SiteReport['series'] {
   const out: SiteReport['series'] = [];
   if (usage) {
     out.push({ id: 'traffic.requests', label: 'Worker requests', unit: 'count', points: usage.traffic.daily.map((d) => ({ date: d.date, value: d.requests })) });
@@ -185,6 +189,10 @@ function seriesOf(users: UserReport | null, usage: UsageReport | null, growth: G
   }
   if (users) out.push({ id: 'users.signups', label: 'New accounts', unit: 'count', points: users.signups.daily.map((d) => ({ date: d.date, value: d.signups })) });
   if (growth) out.push({ id: 'growth.visits', label: 'Arrivals', unit: 'count', points: growth.visits.daily.map((d) => ({ date: d.date, value: d.visits })) });
+  if (content?.history.length) {
+    out.push({ id: 'content.accuracy', label: 'Alive/dead accuracy (sampled)', unit: 'percent', points: content.history.map((h) => ({ date: h.day, value: h.accuracy })) });
+    out.push({ id: 'content.problems', label: 'Content checks with a problem', unit: 'count', points: content.history.map((h) => ({ date: h.day, value: h.problems })) });
+  }
   return out;
 }
 
@@ -200,13 +208,14 @@ async function settle<T>(what: string, load: () => Promise<T>, warnings: string[
 
 export async function siteReport(): Promise<SiteReport> {
   const warnings: string[] = [];
-  const [status, usage, users, jobs, collections, growth] = await Promise.all([
+  const [status, usage, users, jobs, collections, growth, content] = await Promise.all([
     settle('status', siteStatus, warnings),
     settle('usage and costs', () => usageReport(), warnings),
     settle('user metrics', userReport, warnings),
     settle('background jobs', jobsSection, warnings),
     settle('collections', collectionCounts, warnings),
     settle('growth', () => growthReport(), warnings),
+    settle('content checks', contentReport, warnings),
   ]);
   const account = await accountKey((env as unknown as { CF_ACCOUNT_ID?: string }).CF_ACCOUNT_ID);
   const onAccount = (provider: string) => (provider === 'cloudflare' && account ? { account } : {});
@@ -233,6 +242,17 @@ export async function siteReport(): Promise<SiteReport> {
     detail: listFailing ? `${listError.list} (${listError.step}): ${listError.message}` : 'No list query failures in the last day',
     ...(listError ? { observedAt: listError.at } : {}),
   });
+  if (content?.lastRunAt) {
+    const bad = content.checks.filter((c) => c.status === 'problem');
+    checks.push({
+      id: 'content',
+      label: 'Content checks',
+      status: bad.length ? 'warn' : 'ok',
+      critical: false,
+      detail: bad.length ? bad.map((c) => `${c.label}: ${c.detail}`).join(' ') : 'Nothing wrong at the last check',
+      observedAt: content.lastRunAt,
+    });
+  }
   if (jobs && jobs.summary.failed > 0) checks.push({ id: 'jobs', label: 'Background jobs', status: 'warn', critical: false, detail: `${jobs.summary.failed} failed` });
   const overall: SiteReport['status'] = checks.some((c) => c.critical && c.status === 'fail') ? 'down' : checks.every((c) => c.status === 'ok') ? 'ok' : 'degraded';
 
@@ -264,14 +284,15 @@ export async function siteReport(): Promise<SiteReport> {
       : null,
     limits: (usage?.limits ?? []).map(({ key, ...rest }) => ({ id: key, ...rest })),
     limitStatus: usage?.limitStatus ?? 'ok',
-    metrics: metricsOf(users, usage, status, collections, growth),
-    series: seriesOf(users, usage, growth),
+    metrics: metricsOf(users, usage, status, collections, growth, content),
+    series: seriesOf(users, usage, growth, content),
     jobs,
     links: [
       { rel: 'home', label: site.name, url: site.url },
       { rel: 'status', label: 'Status page', url: `${site.url}/status` },
       { rel: 'admin', label: 'Background jobs', url: `${site.url}/admin/jobs` },
       { rel: 'admin', label: 'Special collections', url: `${site.url}/admin/collections` },
+      { rel: 'admin', label: 'Content checks', url: `${site.url}/admin/content` },
       { rel: 'sitemap', label: 'Sitemap', url: `${site.url}/sitemap.xml` },
       { rel: 'docs', label: 'API docs', url: `${site.url}/api` },
       { rel: 'repository', label: 'GitHub', url: REPOSITORY },

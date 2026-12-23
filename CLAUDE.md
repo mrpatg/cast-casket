@@ -58,6 +58,7 @@ src/
   lib/usage.ts          # owner usage + cost report (/api/v1/admin/usage): own counters, Cloudflare GraphQL, site.costs prices
   lib/projection.ts     # month-end projection from recent days and storage GB-months, for the usage report
   lib/user-metrics.ts   # owner user metrics (/api/v1/admin/users): aggregates only, no personal data
+  lib/content-checks.ts # weekly content checks (table content_check), /admin/content, /api/v1/admin/content; checklist in docs/content-checks.md
   lib/status.ts         # /status and /api/v1/status: services, last cron run (recorded by worker.ts), counts
   scripts/account.ts    # star and "+ Pick" buttons on every page; talks only to /api/v1/me/*
   scripts/browse.ts     # filter bars, two-ended slider and "Show more" without a page load (fetches the page's own HTML)
@@ -262,6 +263,14 @@ src/
   metrics, series, jobs, links. Read with `ADMIN_READ_TOKEN`; reads D1 and the
   cached usage report only. Keep metric and check ids stable (the dashboard's
   history follows them) and the output valid against the spec.
+- **Content checks** (`lib/content-checks.ts`, `docs/content-checks.md`, `/admin/content`).
+  Every `site.contentChecks.everyDays` the cron job checks that what the site says is
+  still true (sampled people vs Wikidata, impossible dates, home examples, contact
+  address, outside links, the daily changes job) and keeps one row per check, forever.
+  Primary key or index reads only, never a table scan. A new problem emails
+  `ADMIN_EMAILS` once. "skipped" means it couldn't be checked, never a pass. Results are owner only. A new
+  outside link in a page goes in `site.contentChecks.links` (a test checks). Reading the
+  copy is by hand, monthly: follow the doc and add an entry to `src/config/content-reviews.ts`.
 - **Usage and cost.** Every outside call that costs or is limited goes
   through `count()` in `lib/usage.ts` (tmdb, wikidata, email, og), which adds
   up in memory and writes every few seconds. Projections use recent full days
@@ -314,7 +323,7 @@ src/
   `npx wrangler secret put <NAME>` in production. Without
   `BETTER_AUTH_SECRET` the site works and accounts are off. Never commit it.
   Without `RESEND_API_KEY` emails are skipped. `TMDB_BASE_URL`,
-  `TMDB_IMAGE_URL`, `TMDB_EXPORT_URL`, `WIKIDATA_SPARQL_URL`, `RESEND_BASE_URL` and `CF_GRAPHQL_URL` exist only so tests can point at fakes.
+  `TMDB_IMAGE_URL`, `TMDB_EXPORT_URL`, `WIKIDATA_SPARQL_URL`, `RESEND_BASE_URL`, `CF_GRAPHQL_URL`, `DNS_JSON_URL` and `LINK_CHECK_URL` exist only so tests can point at fakes.
 - **Tests** (`tests/*.spec.ts`; the fake also takes Resend emails, read back at `/__emails`): `npm test` builds, starts the site on
   an empty D1 and a fake TMDB/Wikidata (`scripts/mock-upstream.mjs`, data in
   `tests/fixtures/data.mjs`, all made-up people), and checks pages, API,

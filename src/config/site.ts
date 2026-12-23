@@ -187,6 +187,28 @@ export const site = {
     browserMaxAge: 60 * 60,
     batchLookups: 5,
   },
+  /**
+   * Content checks (src/lib/content-checks.ts, docs/content-checks.md,
+   * /admin/content), run by the cron job every `everyDays` days. `sample`
+   * saved people are compared with Wikidata (one query); under
+   * `accuracyTarget` percent is a problem. The read-through by hand
+   * (src/config/content-reviews.ts) is overdue after `reviewDays`. `links`
+   * are the outside pages the site links to; add new ones here.
+   */
+  contentChecks: {
+    everyDays: 7,
+    sample: 60,
+    accuracyTarget: 95,
+    reviewDays: 45,
+    links: [
+      'https://www.themoviedb.org/',
+      'https://www.wikidata.org/',
+      'https://www.justwatch.com/',
+      'https://resend.com/legal/privacy-policy',
+      'https://patrickgodbey.com',
+      'https://github.com/mrpatg/cast-casket',
+    ],
+  },
   /** Who made it: shown in the footer and on /about. */
   creator: {
     name: 'Patrick Godbey',
@@ -244,6 +266,8 @@ export const site = {
   },
   email: {
     from: 'CastCasket <hello@castcasket.com>',
+    /** Where the privacy and terms pages tell people to write. */
+    contact: 'hello@castcasket.com',
     replyTo: '',
   },
   /** Public site address, for the sitemap and structured data. */

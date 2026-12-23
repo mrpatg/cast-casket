@@ -1,0 +1,116 @@
+---
+/**
+ * /admin/content — the owner's view of the content checks
+ * (src/lib/content-checks.ts): the last run, accuracy and problems over
+ * time, and the read-throughs by hand. Signed-in owner only; 404 for
+ * everyone else. "Run now" calls POST /api/v1/admin/content.
+ */
+import Layout from '../../layouts/Layout.astro';
+import TrendChart from '../../components/TrendChart.astro';
+import { site } from '../../config/site';
+import { isAdmin } from '../../lib/admin';
+import { looksSignedIn } from '../../lib/auth';
+import { contentReport } from '../../lib/content-checks';
+import { formatDate } from '../../lib/format';
+
+if (!looksSignedIn(Astro.request) && !Astro.request.headers.get('authorization')) return Astro.rewrite('/404');
+if (!(await isAdmin(Astro.request))) return Astro.rewrite('/404');
+Astro.response.headers.set('cache-control', 'private, no-store');
+
+const r = await contentReport();
+const repo = site.creator.github;
+const label = { ok: '✓ OK', problem: '✕ Problem', skipped: '– Not checked' };
+const tone = { ok: 'text-alive', problem: 'text-danger', skipped: 'text-muted' };
+const rates = r.history.flatMap((h) => (h.accuracy === null ? [] : [h.accuracy]));
+const floor = Math.min(90, Math.floor(Math.min(100, ...rates) / 10) * 10);
+---
+
+<Layout title="Content checks" noindex>
+  <section class="mx-auto max-w-4xl pt-8" data-content-page>
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary">Admin</p>
+    <div class="mt-1 flex flex-wrap items-center justify-between gap-3">
+      <h1 class="font-display text-3xl">Content checks</h1>
+      <button type="button" class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50" data-run-now>Run now</button>
+    </div>
+    <p class="mt-1 text-sm text-muted">
+      Is what the site says still true? Checked every {r.everyDays} days. {r.lastRunAt ? `Last run ${formatDate(r.lastRunAt.slice(0, 10))} at ${r.lastRunAt.slice(11, 16)} UTC.` : 'Not run yet.'} Only you can see this. Same data:{' '}
+      <a class="text-primary hover:underline" href="/api/v1/admin/content">/api/v1/admin/content</a>.
+    </p>
+    <p class="mt-2 text-sm text-danger" data-run-error hidden></p>
+
+    <ul class="mt-6 divide-y divide-line rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+      {r.checks.map((c) => (
+        <li class="px-5 py-3" data-check={c.id} data-check-status={c.status}>
+          <div class="flex items-baseline justify-between gap-3">
+            <span class="font-semibold">{c.label}</span>
+            <span class={`whitespace-nowrap text-sm font-semibold ${tone[c.status]}`}>{label[c.status]}</span>
+          </div>
+          <p class="text-sm">{c.detail}</p>
+          <p class="text-xs text-muted">{c.about}</p>
+          {c.items.length > 0 && (
+            <ul class="mt-2 list-disc space-y-1 pl-5 text-sm">
+              {c.items.map((i) => <li class="break-words">{i.url ? <a class="text-primary hover:underline" href={i.url}>{i.text}</a> : i.text}</li>)}
+            </ul>
+          )}
+        </li>
+      ))}
+    </ul>
+
+    {r.history.length > 0 && (
+      <>
+        <h2 class="mt-10 font-display text-xl">Over time</h2>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2">
+          <TrendChart title="People matching Wikidata" points={r.history.map((h) => ({ day: h.day, value: h.accuracy }))} min={floor} max={100} unit="%" />
+          <TrendChart title="Checks with a problem" points={r.history.map((h) => ({ day: h.day, value: h.problems }))} min={0} max={7} />
+        </div>
+        <details class="mt-3 text-sm">
+          <summary class="cursor-pointer text-muted">Every run as a table</summary>
+          <div class="mt-2 overflow-x-auto rounded-3xl bg-surface shadow-soft ring-1 ring-line">
+            <table class="w-full text-left">
+              <thead class="text-muted"><tr><th class="px-4 py-2 font-semibold">Day</th><th class="px-4 py-2 font-semibold">Matching</th><th class="px-4 py-2 font-semibold">People compared</th><th class="px-4 py-2 font-semibold">Problems</th><th class="px-4 py-2 font-semibold">Not checked</th></tr></thead>
+              <tbody class="divide-y divide-line">
+                {[...r.history].reverse().map((h) => <tr><td class="px-4 py-2">{formatDate(h.day)}</td><td class="px-4 py-2">{h.accuracy === null ? '—' : `${h.accuracy}%`}</td><td class="px-4 py-2">{h.sampled}</td><td class="px-4 py-2">{h.problems}</td><td class="px-4 py-2">{h.skipped}</td></tr>)}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      </>
+    )}
+
+    <h2 class="mt-10 font-display text-xl">Read-throughs</h2>
+    <p class="mt-1 text-sm text-muted">Claims, prices and policies, read by hand about once a month.</p>
+    <ul class="mt-3 space-y-3">
+      {r.reviews.map((v) => (
+        <li class="rounded-3xl bg-surface p-5 text-sm shadow-soft ring-1 ring-line" data-review>
+          <p class="font-semibold">{formatDate(v.date)}</p>
+          <p class="mt-1">{v.summary}</p>
+          <p class="mt-1 text-muted">
+            {v.pr && <a class="text-primary hover:underline" href={`${repo}/pull/${v.pr}`}>PR {v.pr}</a>}
+            {v.issues.map((i) => <> · <a class="text-primary hover:underline" href={`${repo}/issues/${i}`}>Issue {i}</a></>)}
+          </p>
+        </li>
+      ))}
+    </ul>
+  </section>
+</Layout>
+
+<script>
+  const button = document.querySelector<HTMLButtonElement>('[data-run-now]');
+  const error = document.querySelector<HTMLElement>('[data-run-error]');
+  button?.addEventListener('click', async () => {
+    button.disabled = true;
+    button.textContent = 'Checking…';
+    try {
+      const res = await fetch('/api/v1/admin/content', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', credentials: 'same-origin' });
+      if (!res.ok) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error ?? `Failed (${res.status})`);
+      location.reload();
+    } catch (err) {
+      button.disabled = false;
+      button.textContent = 'Run now';
+      if (error) {
+        error.textContent = (err as Error).message;
+        error.hidden = false;
+      }
+    }
+  });
+</script>
