@@ -306,6 +306,8 @@ test('pick lists can be followed (page and API) but never picked', async ({ page
   await follow.click();
   await expect(follow).toHaveAttribute('aria-pressed', 'false');
   await expect(follow.locator('[data-follow-count]')).toHaveText('0');
+  // The button changes at once; this comes when the server has answered.
+  await expect(page.getByText('Unfollowed.')).toBeVisible();
   await page.goto('/account?tab=picks');
   await expect(page.locator('[data-followed-picks]')).toHaveCount(0);
 
