@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "754e27b8-3752-4498-8fb0-8bbf4934022d",
+  "id": "15fa4dfb-bcbb-406d-b306-6b517bc8c473",
   "prevId": "edad16e2-bef1-4c0f-a603-defed65db251",
   "tables": {
     "account": {
@@ -1867,6 +1867,16 @@
           ],
           "isUnique": false
         },
+        "title_most_gone": {
+          "name": "title_most_gone",
+          "columns": [
+            "\"percent_dead\" desc",
+            "\"dead\" desc",
+            "key"
+          ],
+          "isUnique": false,
+          "where": "\"title\".\"alive\" + \"title\".\"dead\" >= 8"
+        },
         "title_last_standing": {
           "name": "title_last_standing",
           "columns": [
@@ -2118,6 +2128,16 @@
   },
   "internal": {
     "indexes": {
+      "title_most_gone": {
+        "columns": {
+          "\"percent_dead\" desc": {
+            "isExpression": true
+          },
+          "\"dead\" desc": {
+            "isExpression": true
+          }
+        }
+      },
       "title_last_standing": {
         "columns": {
           "\"dead\" desc": {

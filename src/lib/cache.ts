@@ -4,7 +4,7 @@
  * an expiry. A broken or missing database never breaks a lookup: reads then
  * miss and writes are skipped.
  */
-import { env } from 'cloudflare:workers';
+import { env, waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
 
 const now = () => Math.floor(Date.now() / 1000);
@@ -52,7 +52,7 @@ export async function setMany(entries: { key: string; value: unknown; ttl: numbe
   }
 }
 
-/** Key prefix of the lists' counts (src/lib/lists.ts listCounts()). */
+/** Key prefix of the lists' counts (src/lib/lists.ts). */
 export const LIST_COUNTS = 'list-counts:';
 
 /**
@@ -75,6 +75,45 @@ export async function claim(key: string, seconds: number): Promise<boolean> {
   }
 }
 
+/** Key prefix of the other answers cachedHeavy() keeps. */
+const HEAVY = 'heavy:';
+/** Held (claim()) while any cachedHeavy() answer is being worked out. */
+const HEAVY_RUNNING = 'heavy-running';
+
+/**
+ * Answers that read a whole big table (list counts, sitemap pages, table
+ * sizes). Kept in D1 for `ttl` and then worked out again by one request at a
+ * time, one answer at a time across the site; until that's done everyone else
+ * gets the old answer, or null if there never was one. One that fails (`load`
+ * throws) is tried again after `site.cache.heavyRetry`, not by every request:
+ * on Dec 23 2026 expired list counts were recounted on each one, which
+ * overloaded D1, so no recount ever finished and the lists stayed down, and
+ * on Dec 24 four recounts at once took D1 down for a few seconds.
+ * READ_CACHE_SECONDS=0 (tests) works it out every time.
+ */
+export async function cachedHeavy<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T | null> {
+  const run = async (): Promise<T | null> => {
+    try {
+      return await load();
+    } catch (err) {
+      console.error('heavy query failed', key, err);
+      return null;
+    }
+  };
+  if (!readCacheSeconds()) return run();
+  const cacheKey = key.startsWith(LIST_COUNTS) ? key : HEAVY + key;
+  const row = (await getManyAged<T | null>([cacheKey], site.cache.heavyKeep)).get(cacheKey);
+  if (row && row.expiresAt > now()) return row.value;
+  if (!(await claim(HEAVY_RUNNING, 60)) || !(await claim(cacheKey, site.cache.heavyRetry))) return row?.value ?? null;
+  const fresh = run().then(async (value) => {
+    await setMany([...(value === null ? [] : [{ key: cacheKey, value, ttl }]), { key: HEAVY_RUNNING, value: null, ttl: 0 }]);
+    return value;
+  });
+  if (!row || row.value === null) return fresh;
+  waitUntil(fresh);
+  return row.value;
+}
+
 /**
  * Deletes expired rows so the table doesn't grow forever, a slice at a time.
  * There's no index on expires_at (it would add a written row to every cache
@@ -84,14 +123,14 @@ export async function claim(key: string, seconds: number): Promise<boolean> {
  * runs it every run (src/worker.ts). A single DELETE over the whole table
  * stopped finishing once the cache passed about two million rows, so expired
  * rows piled up. Person records stay `site.cache.personKeep` past their expiry:
- * src/lib/people.ts reuses them. List counts stay `site.cache.listCountsKeep`, for listCounts() in src/lib/lists.ts. Returns the number of rows deleted; never throws.
+ * src/lib/people.ts reuses them. Answers of cachedHeavy() stay `site.cache.heavyKeep`. Returns the number of rows deleted; never throws.
  */
 export async function purgeExpired(window: number = site.cache.purgeWindow): Promise<number> {
   try {
     const from = (await getOne<number>(PURGE_CURSOR)) ?? 0;
     const to = from + window;
     const [del, top] = await env.DB.batch<{ hi: number | null }>([
-      env.DB.prepare("DELETE FROM cache WHERE rowid > ?1 AND rowid <= ?2 AND expires_at < CASE WHEN key LIKE 'person:%' THEN ?4 WHEN key LIKE '" + LIST_COUNTS + "%' THEN ?5 ELSE ?3 END").bind(from, to, now(), now() - site.cache.personKeep, now() - site.cache.listCountsKeep),
+      env.DB.prepare("DELETE FROM cache WHERE rowid > ?1 AND rowid <= ?2 AND expires_at < CASE WHEN key LIKE 'person:%' THEN ?4 WHEN key LIKE '" + LIST_COUNTS + "%' OR key LIKE '" + HEAVY + "%' THEN ?5 ELSE ?3 END").bind(from, to, now(), now() - site.cache.personKeep, now() - site.cache.heavyKeep),
       env.DB.prepare('SELECT MAX(rowid) AS hi FROM cache'),
     ]);
     const hi = top.results[0]?.hi ?? 0;

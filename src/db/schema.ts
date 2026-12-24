@@ -54,7 +54,8 @@ export const title = sqliteTable(
     index('title_latest_death').on(t.latestDeathDate),
     index('title_checked').on(t.checkedAt),
     index('title_percent').on(t.percentDead),
-    // The order of two lists (src/lib/lists.ts), over just the titles on them: without these they read the whole table.
+    // The order of three lists (src/lib/lists.ts), over just the titles on them: without these they read the whole table.
+    index('title_most_gone').on(sql`${t.percentDead} desc`, sql`${t.dead} desc`, t.key).where(sql`${t.alive} + ${t.dead} >= 8`),
     index('title_last_standing').on(sql`${t.dead} desc`, t.startYear, t.key).where(sql`${t.lastSurvivorId} is not null`),
     index('title_still_here').on(t.startYear, sql`${t.alive} desc`, t.key).where(sql`${t.dead} = 0 and ${t.alive} >= 5`),
   ],

@@ -1,6 +1,6 @@
 /**
  * A list's total and genre counts are saved, and recounted by one request at a
- * time while everyone else gets the old ones (src/lib/lists.ts listCounts()).
+ * time while everyone else gets the old ones (src/lib/cache.ts cachedHeavy()).
  * Uses the second server: the main one doesn't keep counts, so tests see writes at once.
  */
 import { execSync } from 'node:child_process';
@@ -68,21 +68,40 @@ test("a recount another request has claimed isn't repeated", async ({ request })
 test('only one list is recounted at a time', async ({ request }) => {
   // Another list is being counted: the old counts are served, and this list's turn comes later.
   old(now() - 3600);
-  sql(`INSERT OR REPLACE INTO cache (key, value, expires_at) VALUES ('lists:counting', 'null', ${now() + 60})`);
+  sql(`INSERT OR REPLACE INTO cache (key, value, expires_at) VALUES ('heavy-running', 'null', ${now() + 60})`);
   expect((await mostGone(request)).total).toBe(500);
   expect(saved().expires_at).toBeLessThan(now());
   // Once that's done, this one is counted, and the turn is given back.
-  sql("UPDATE cache SET expires_at = 0 WHERE key = 'lists:counting'");
+  sql("UPDATE cache SET expires_at = 0 WHERE key = 'heavy-running'");
   await mostGone(request);
   await expect.poll(() => JSON.parse(saved().value).total, { timeout: 15_000 }).toBeLessThan(500);
-  expect(sql<{ expires_at: number }>("SELECT expires_at FROM cache WHERE key = 'lists:counting'")[0].expires_at).toBeLessThanOrEqual(now());
+  expect(sql<{ expires_at: number }>("SELECT expires_at FROM cache WHERE key = 'heavy-running'")[0].expires_at).toBeLessThanOrEqual(now());
 });
 
-test('"Last one standing" and "Still here" are read from their own indexes, already in order', () => {
+test('"Most gone", "Last one standing" and "Still here" are read from their own indexes, already in order', () => {
   const plan = (query: string) => sql<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`).map((r) => r.detail).join('; ');
   const standing = plan('SELECT * FROM title WHERE last_survivor_id IS NOT NULL ORDER BY dead DESC, start_year, key LIMIT 30');
   const here = plan('SELECT * FROM title WHERE dead = 0 AND alive >= 5 AND start_year <= 2006 ORDER BY start_year, alive DESC, key LIMIT 30');
+  const gone = plan('SELECT * FROM title WHERE alive + dead >= 8 ORDER BY percent_dead DESC, dead DESC, key LIMIT 30');
+  expect(gone).toContain('USING INDEX title_most_gone');
   expect(standing).toContain('USING INDEX title_last_standing');
   expect(here).toContain('USING INDEX title_still_here');
-  expect(standing + here).not.toContain('TEMP B-TREE');
+  expect(gone + standing + here).not.toContain('TEMP B-TREE');
+});
+
+test('each sitemap file reads only its own rows, and people saved since are in it', async ({ request }) => {
+  const row = (id: number) => `(${id}, 'Sitemap ${id}', 'alive', ${now()})`;
+  sql(`INSERT OR REPLACE INTO person_index (person_id, name, status, checked_at) VALUES ${[990010, 990020, 990030].map(row).join(', ')}`);
+  // Two files, the second starting at 990020.
+  sql(`INSERT OR REPLACE INTO cache (key, value, expires_at) VALUES ('heavy:sitemap:people', '{\\"starts\\":[1,990020],\\"total\\":3}', ${now() + 600})`);
+  sql(`INSERT INTO person_index (person_id, name, status, checked_at) VALUES ${[990015, 990040].map(row).join(', ')}`);
+  try {
+    const ids = async (n: number) => [...(await (await request.get(`/sitemaps/people-${n}.xml`)).text()).matchAll(/person\/(9900\d\d)/g)].map((m) => Number(m[1]));
+    expect(await ids(1)).toEqual([990010, 990015]);
+    expect(await ids(2)).toEqual([990020, 990030, 990040]);
+    expect(await ids(3)).toEqual([]);
+    expect(await (await request.get('/sitemap.xml')).text()).toContain('/sitemaps/people-2.xml</loc>');
+  } finally {
+    sql("DELETE FROM person_index WHERE person_id BETWEEN 990010 AND 990040; DELETE FROM cache WHERE key LIKE 'heavy:sitemap:%'");
+  }
 });

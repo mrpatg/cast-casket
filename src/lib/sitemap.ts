@@ -7,12 +7,12 @@
  * - /sitemaps/people-N.xml: the cast of saved titles whose status is known
  *   (person_index, filled by saveTitle()), the "Is X still alive?" pages
  * Each file holds at most site.sitemap.perFile URLs, in a stable order, so
- * new pages land in the last file. sitemapSummary() feeds the growth report.
+ * new pages land in the last file; where files start is set once a day. sitemapSummary() feeds the growth report.
  */
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { LISTS } from './lists';
-import { edgeCached, readCacheSeconds } from './cache';
+import { cachedHeavy, edgeCached, readCacheSeconds } from './cache';
 import { personPath } from './person';
 import { sitemapCollections } from './collections';
 
@@ -51,32 +51,42 @@ export async function pageEntries(): Promise<SitemapEntry[]> {
   ];
 }
 
-async function count(sql: string): Promise<number> {
-  const r = await env.DB.prepare(sql).first<{ n: number }>();
-  return r?.n ?? 0;
+const TABLES = {
+  titles: { table: 'title', key: 'key', select: 'path, checked_at AS checkedAt' },
+  people: { table: 'person_index', key: 'person_id', select: 'person_id AS id, name, checked_at AS checkedAt' },
+} as const;
+
+/** Where a section's files start (the first key of each) and how many rows it has. */
+interface Bounds {
+  starts: (string | number)[];
+  total: number;
 }
 
-/** How many URLs each section has. */
-export async function sectionCounts(): Promise<Record<SitemapSection, number>> {
-  const [pages, titles, people] = await Promise.all([
-    pageEntries().then((p) => p.length),
-    // Full-table counts: shared from the edge cache (see readCacheSeconds()).
-    edgeCached('sitemap:count:titles', readCacheSeconds(), () => count('SELECT COUNT(*) AS n FROM title')),
-    edgeCached('sitemap:count:people', readCacheSeconds(), () => count('SELECT COUNT(*) AS n FROM person_index')),
-  ]);
-  return { pages, titles, people };
+/**
+ * Worked out once a day, because it reads the whole table: with it, each file
+ * reads only its own rows, not every row before them. Rows saved since fall in
+ * the file their key belongs to.
+ */
+async function bounds(section: 'titles' | 'people'): Promise<Bounds> {
+  const { table, key } = TABLES[section];
+  const b = await cachedHeavy<Bounds>(`sitemap:${section}`, site.cache.sitemap, async () => {
+    const [starts, total] = await env.DB.batch<{ k: string | number; n: number }>([
+      env.DB.prepare(`SELECT k FROM (SELECT ${key} AS k, ROW_NUMBER() OVER (ORDER BY ${key}) AS n FROM ${table}) WHERE (n - 1) % ? = 0`).bind(site.sitemap.perFile),
+      env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`),
+    ]);
+    return { starts: starts.results.map((r) => r.k), total: total.results[0]?.n ?? 0 };
+  });
+  if (!b) throw new Error(`sitemap ${section}: not counted yet`);
+  return b;
 }
-
-const files = (n: number) => Math.max(1, Math.ceil(n / site.sitemap.perFile));
 
 /** The files the index lists, e.g. ["pages.xml", "titles-1.xml", "people-1.xml"]. */
 export async function sitemapFiles(): Promise<string[]> {
-  const c = await sectionCounts();
-  return [
-    'pages.xml',
-    ...Array.from({ length: files(c.titles) }, (_, i) => `titles-${i + 1}.xml`),
-    ...Array.from({ length: files(c.people) }, (_, i) => `people-${i + 1}.xml`),
-  ];
+  // One after the other: only one heavy query runs at a time, and the second would come back empty the first time.
+  const titles = await bounds('titles');
+  const people = await bounds('people');
+  const names = (section: string, b: Bounds) => Array.from({ length: Math.max(1, b.starts.length) }, (_, i) => `${section}-${i + 1}.xml`);
+  return ['pages.xml', ...names('titles', titles), ...names('people', people)];
 }
 
 /** "titles-2.xml" → { section: 'titles', page: 2 }; null for anything else. */
@@ -89,22 +99,22 @@ export function parseFile(file: string): { section: SitemapSection; page: number
 /** One file's entries (empty past the last page). */
 export async function sectionEntries(section: SitemapSection, page: number): Promise<SitemapEntry[]> {
   if (section === 'pages') return pageEntries();
-  // Deep OFFSETs read every row before the page, so crawlers re-reading these files
-  // get the edge-cached copy (see readCacheSeconds()).
+  // Crawlers re-read these files: the edge-cached copy, see readCacheSeconds().
   return edgeCached(`sitemap:${section}:${page}`, readCacheSeconds(), () => savedEntries(section, page));
 }
 
 async function savedEntries(section: 'titles' | 'people', page: number): Promise<SitemapEntry[]> {
-  const per = site.sitemap.perFile;
-  const offset = (page - 1) * per;
-  if (section === 'titles') {
-    const r = await env.DB.prepare('SELECT path, checked_at AS checkedAt FROM title ORDER BY key LIMIT ? OFFSET ?').bind(per, offset).all<{ path: string; checkedAt: number }>();
-    return r.results.map((t) => ({ path: t.path, lastmod: day(t.checkedAt) }));
-  }
-  const r = await env.DB.prepare('SELECT person_id AS id, name, checked_at AS checkedAt FROM person_index ORDER BY person_id LIMIT ? OFFSET ?')
-    .bind(per, offset)
-    .all<{ id: number; name: string; checkedAt: number }>();
-  return r.results.map((p) => ({ path: personPath(p.id, p.name), lastmod: day(p.checkedAt) }));
+  const { table, key, select } = TABLES[section];
+  const { starts } = await bounds(section);
+  if (page > Math.max(1, starts.length)) return [];
+  // The first file has no lower bound and the last no upper one, so rows saved since the bounds were set are in them.
+  const from = page > 1 ? starts[page - 1] : null;
+  const to = starts[page] ?? null;
+  const where = [from !== null && `${key} >= ?`, to !== null && `${key} < ?`].filter(Boolean).join(' AND ');
+  const r = await env.DB.prepare(`SELECT ${select} FROM ${table} ${where && `WHERE ${where}`} ORDER BY ${key} LIMIT ?`)
+    .bind(...[from, to].filter((v) => v !== null), site.sitemap.maxPerFile)
+    .all<{ id: number; name: string; path: string; checkedAt: number }>();
+  return r.results.map((x) => ({ path: section === 'titles' ? x.path : personPath(x.id, x.name), lastmod: day(x.checkedAt) }));
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
@@ -144,23 +154,25 @@ export interface SitemapSummary {
   newTitles7d: number;
 }
 
-/** What the growth report and the site report say about the sitemap. */
+/** What the growth report and the site report say about the sitemap; the numbers from big tables are up to a day old. */
 export async function sitemapSummary(): Promise<SitemapSummary> {
-  const week = Math.floor(Date.now() / 1000) - 7 * 86400;
-  const [counts, list, status, newest] = await Promise.all([
-    sectionCounts(),
-    sitemapFiles(),
-    env.DB.prepare(`SELECT COALESCE(SUM(status = 'alive'), 0) AS alive, COALESCE(SUM(status = 'dead'), 0) AS dead FROM person_index`).first<{ alive: number; dead: number }>(),
-    env.DB.prepare('SELECT MAX(m) AS newest, (SELECT COUNT(*) FROM title WHERE first_seen_at >= ?1) AS fresh FROM (SELECT MAX(checked_at) AS m FROM title UNION ALL SELECT MAX(checked_at) FROM person_index)')
-      .bind(week)
-      .first<{ newest: number | null; fresh: number }>(),
-  ]);
+  const files = await sitemapFiles();
+  const [titles, people] = [await bounds('titles'), await bounds('people')];
+  const pages = (await pageEntries()).length;
+  const status = await cachedHeavy('sitemap:summary', site.cache.sitemap, async () => {
+    const week = Math.floor(Date.now() / 1000) - 7 * 86400;
+    const [status, newest] = await env.DB.batch<{ alive: number; dead: number; newest: number | null; fresh: number }>([
+      env.DB.prepare(`SELECT COALESCE(SUM(status = 'alive'), 0) AS alive, COALESCE(SUM(status = 'dead'), 0) AS dead FROM person_index`),
+      env.DB.prepare('SELECT MAX(m) AS newest, (SELECT COUNT(*) FROM title WHERE first_seen_at >= ?1) AS fresh FROM (SELECT MAX(checked_at) AS m FROM title UNION ALL SELECT MAX(checked_at) FROM person_index)').bind(week),
+    ]);
+    return { alive: status.results[0]?.alive ?? 0, dead: status.results[0]?.dead ?? 0, newest: newest.results[0]?.newest ?? null, fresh: newest.results[0]?.fresh ?? 0 };
+  });
   return {
     url: `${site.url}/sitemap.xml`,
-    files: list,
-    urls: { ...counts, total: counts.pages + counts.titles + counts.people },
+    files,
+    urls: { pages, titles: titles.total, people: people.total, total: pages + titles.total + people.total },
     people: { alive: status?.alive ?? 0, dead: status?.dead ?? 0 },
-    lastUpdated: newest?.newest ? day(newest.newest) : null,
-    newTitles7d: newest?.fresh ?? 0,
+    lastUpdated: status?.newest ? day(status.newest) : null,
+    newTitles7d: status?.fresh ?? 0,
   };
 }

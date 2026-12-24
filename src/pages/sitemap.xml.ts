@@ -3,11 +3,11 @@ import { indexXml, sitemapFiles, sitemapOrigin, xmlResponse } from '../lib/sitem
 
 /** Sitemap index: the pages file, then titles and people in files of site.sitemap.perFile (src/lib/sitemap.ts). */
 export const GET: APIRoute = async ({ url }) => {
-  let list = ['pages.xml', 'titles-1.xml', 'people-1.xml'];
   try {
-    list = await sitemapFiles();
+    return xmlResponse(indexXml(sitemapOrigin(url), await sitemapFiles()));
   } catch (err) {
+    // Not a shorter index: search engines would take the missing files as gone. They come back for this.
     console.error('sitemap index failed', err);
+    return new Response('Try again shortly.', { status: 503, headers: { 'content-type': 'text/plain', 'retry-after': '60' } });
   }
-  return xmlResponse(indexXml(sitemapOrigin(url), list));
 };

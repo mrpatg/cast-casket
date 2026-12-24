@@ -20,7 +20,7 @@ export const changelog: ChangelogEntry[] = [
     date: '2026-12-24',
     pr: 86,
     title: 'Steadier list pages',
-    changes: ['"Last one standing" and "Still here" load with far less work, and opening several lists at once no longer slows the site down.'],
+    changes: ['The list pages and the sitemap load with far less work, and opening several lists at once no longer slows the site down.'],
   },
   {
     date: '2026-12-23',

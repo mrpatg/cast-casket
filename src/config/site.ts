@@ -58,10 +58,14 @@ export const site = {
     reads: 60 * 5,
     /** Each list's total and genre counts, kept in D1 (shared by every data center, page and genre of a list): counting reads every matching title. */
     listCounts: 60 * 60 * 6,
-    /** One request recounts at a time; if it fails, the next try is this much later, and the old counts are used until then. */
-    listCountsRetry: 60 * 10,
-    /** How long old counts stay usable after they expire. */
-    listCountsKeep: 60 * 60 * 24 * 30,
+    /** Where each sitemap file starts and how many URLs there are, and the growth report's sitemap numbers. */
+    sitemap: 60 * 60 * 24,
+    /** Rows per table and the month's page views in the usage report: counting them reads every row. */
+    tableRows: 60 * 60 * 24,
+    /** Answers that read a whole table (src/lib/cache.ts cachedHeavy()) are worked out by one request at a time; one that fails is tried again this much later. */
+    heavyRetry: 60 * 10,
+    /** How long an old answer of that kind stays usable after it expires. */
+    heavyKeep: 60 * 60 * 24 * 30,
   },
   /**
    * What gets saved in D1 (src/lib/demand.ts): a movie, show or person with at
@@ -104,7 +108,7 @@ export const site = {
    * most `perFile` URLs (the protocol allows 50,000). Each saved title adds
    * up to `peoplePerTitle` of its cast (status known) to the people sitemap.
    */
-  sitemap: { perFile: 40_000, peoplePerTitle: 40 },
+  sitemap: { perFile: 40_000, maxPerFile: 50_000, peoplePerTitle: 40 },
   /**
    * Growth report (/api/v1/admin/growth): an account is "activated" when it
    * follows at least `activationFollows` people or titles within

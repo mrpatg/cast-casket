@@ -22,7 +22,7 @@
  */
 import { env, waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
-import { getOne, setMany } from './cache';
+import { cachedHeavy, getOne, setMany } from './cache';
 import { projectTotal, storageGbMonth } from './projection';
 
 type Total = 'tmdb' | 'wikidata' | 'email' | 'og';
@@ -314,14 +314,17 @@ async function cloudflareUsage(p: Period, withTraffic = false): Promise<{ usage:
 /* ---------- Storage ---------- */
 
 async function storage(): Promise<Storage> {
-  const { results: names } = await env.DB.prepare(
+  const { results: names, meta } = await env.DB.prepare(
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%'",
   ).all<{ name: string }>();
   const safe = names.map((n) => n.name).filter((n) => /^\w+$/.test(n));
   if (!safe.length) return { databaseBytes: 0, tables: [] };
-  const res = await env.DB.batch<{ rows: number }>(safe.map((n) => env.DB.prepare(`SELECT COUNT(*) AS rows FROM "${n}"`)));
-  const tables = safe.map((name, i) => ({ name, rows: res[i].results[0]?.rows ?? 0 })).sort((a, b) => b.rows - a.rows);
-  return { databaseBytes: Math.max(0, ...res.map((r) => r.meta.size_after ?? 0)), tables };
+  // Counting reads every row of every table (6 million), so the numbers are up to a day old; the size is live.
+  const tables = await cachedHeavy('usage:tables', site.cache.tableRows, async () => {
+    const res = await env.DB.batch<{ rows: number }>(safe.map((n) => env.DB.prepare(`SELECT COUNT(*) AS rows FROM "${n}"`)));
+    return safe.map((name, i) => ({ name, rows: res[i].results[0]?.rows ?? 0 })).sort((a, b) => b.rows - a.rows);
+  });
+  return { databaseBytes: meta.size_after ?? 0, tables: tables ?? [] };
 }
 
 /* ---------- Site activity ---------- */
@@ -335,11 +338,11 @@ async function activity(p: Period): Promise<NonNullable<Traffic['site']>> {
     env.DB.prepare('SELECT COUNT(*) AS total, SUM(created_at BETWEEN ?1 AND ?2) AS fresh FROM pick_list').bind(from, to),
   ]);
   // Page views are logged per title/person per day (interest_day); older deploys may not have the table yet.
-  const views = await env.DB.prepare('SELECT kind, SUM(views) AS n FROM interest_day WHERE day BETWEEN ? AND ? GROUP BY kind')
-    .bind(p.start, p.end)
-    .all<{ kind: string; n: number }>()
-    .then((r) => Object.fromEntries(r.results.map((x) => [x.kind, x.n ?? 0])))
-    .catch(() => null);
+  // Reads the whole table, so they're up to a day old.
+  const views = await cachedHeavy(`usage:views:${p.month}`, site.cache.tableRows, async () => {
+    const r = await env.DB.prepare('SELECT kind, SUM(views) AS n FROM interest_day WHERE day BETWEEN ? AND ? GROUP BY kind').bind(p.start, p.end).all<{ kind: string; n: number }>();
+    return Object.fromEntries(r.results.map((x) => [x.kind, x.n ?? 0]));
+  });
   return {
     pageViews: views,
     users: users.results[0]?.total ?? 0,
