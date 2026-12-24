@@ -116,6 +116,9 @@ test('embed: Embed buttons and the embed page with code', async ({ page, request
   await expect(page.locator('[data-kinds] li')).toHaveCount(3);
   await expect(page.locator('#dev-widget')).toContainText('<script async src="https://castcasket.com/embed/v1.js"></script>');
   await expect(page.locator('#dev-batch')).toContainText('/api/v1/embed?items=movie:603,person:6384');
+  // Cloudflare challenges /api/v1/embed/{kind}/{id}, so nothing here may send developers to it.
+  await expect(page.locator('#dev-one')).toContainText('/api/v1/embed?items=movie:603');
+  expect(await page.content()).not.toContain('/api/v1/embed/');
   await expect(page.locator('[data-params] tbody tr')).toHaveCount(6);
   await page.locator('[data-copy="dev-markdown"]').click();
   await expect(page.getByText('Code copied.')).toBeVisible();

@@ -7,6 +7,7 @@ import { UpstreamError } from '../../../../../lib/tmdb';
 /**
  * GET /api/v1/embed/{movie|tv|person}/{id} — what a widget or badge shows, its refresh tier
  * and the code to paste (src/lib/embed.ts). Edge-cached for the tier; one copy serves every format.
+ * Cloudflare challenges this address (bots were most of its traffic), so it's for browsers; scripts use ?items=.
  */
 export const GET: APIRoute = async ({ params, url }) => {
   const kind = params.kind;
