@@ -18,6 +18,12 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-24',
+    pr: 87,
+    title: 'Embed data for developers',
+    changes: ['The widgets page and API docs now show the address for embed data that scripts and apps can use. The single-item address is now for browsers only.'],
+  },
+  {
+    date: '2026-12-24',
     pr: 86,
     title: 'Steadier list pages',
     changes: ['The list pages and the sitemap load with far less work, and opening several lists at once no longer slows the site down.'],
