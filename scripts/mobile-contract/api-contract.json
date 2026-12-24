@@ -117,6 +117,10 @@
         "born": "string?",
         "died": "string?",
         "age": "integer?",
+        "ageApproximate": "boolean?",
+        "bornPrecision": "string?",
+        "diedPrecision": "string?",
+        "warnings": "array?",
         "photo": "object?",
         "photo.small": "string?",
         "photo.large": "string?",
@@ -446,6 +450,8 @@
         "people[].status": "string?",
         "people[].age": "integer?",
         "people[].died": "string?",
+        "people[].ageApproximate": "boolean?",
+        "people[].diedPrecision": "string?",
         "people[].photo": "object|string?",
         "people[].photo.small": "string?",
         "people[].photo.large": "string?",
@@ -555,6 +561,8 @@
         "people[].status": "string?",
         "people[].age": "integer?",
         "people[].died": "string?",
+        "people[].ageApproximate": "boolean?",
+        "people[].diedPrecision": "string?",
         "people[].photo": "object|string?",
         "people[].photo.small": "string?",
         "people[].photo.large": "string?",
@@ -668,11 +676,13 @@
         "cast[].died": "string?",
         "cast[].age": "integer?",
         "cast[].ageApproximate": "boolean?",
+        "cast[].diedPrecision": "string?",
         "cast[].photo": "object?",
         "cast[].photo.small": "string?",
         "cast[].photo.large": "string?",
         "castTotal": "integer?",
-        "checkedAt": "string?"
+        "checkedAt": "string?",
+        "warnings": "array?"
       },
       "enums": {
         "kind": [
