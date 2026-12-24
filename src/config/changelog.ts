@@ -18,6 +18,12 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-24',
+    pr: 88,
+    title: 'Android app check covers dates and notices',
+    changes: ['The automatic check that protects the Android app now also covers how exact birth and death dates are, and the notices about missing cast details.'],
+  },
+  {
+    date: '2026-12-24',
     pr: 87,
     title: 'Embed data for developers',
     changes: ['The widgets page and API docs now show the address for embed data that scripts and apps can use. The single-item address is now for browsers only.'],
