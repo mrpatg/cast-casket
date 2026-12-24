@@ -303,11 +303,14 @@ async function noteListError(list: string, step: string, err: unknown): Promise<
   await setMany([{ key: LIST_ERROR_KEY, value: { at: new Date().toISOString(), list, step, message } satisfies ListError, ttl: 7 * 86400 }]);
 }
 
+/** Held (src/lib/cache.ts claim()) while any list is being recounted. */
+const COUNTING = 'lists:counting';
+
 /**
  * A list's counts (total and genres), which read every matching row, half a
  * million on the big lists. Kept in D1 (`list-counts:`, shared by every page,
  * genre and data center) and worked out again after `site.cache.listCounts`,
- * by one request at a time: it claims the entry for `listCountsRetry`, and
+ * by one request at a time, one list at a time: it claims the entry for `listCountsRetry`, and
  * until it's done everyone else gets the old counts, or none (null) if there
  * never were any. So a count that fails is tried again minutes later, not by
  * every request: on Dec 23 2026 expired counts were recounted on each one,
@@ -327,9 +330,10 @@ async function listCounts(list: string, key: string, count: () => Promise<ListCo
   const cacheKey = `${LIST_COUNTS}${list}:${key}`;
   const row = (await getManyAged<ListCounts | null>([cacheKey], site.cache.listCountsKeep)).get(cacheKey);
   if (row && row.expiresAt > now()) return row.value;
-  if (!(await claim(cacheKey, site.cache.listCountsRetry))) return row?.value ?? null;
+  // One recount at a time across all lists too: four at once took D1 down for a few seconds on Dec 24 2026.
+  if (!(await claim(COUNTING, 60)) || !(await claim(cacheKey, site.cache.listCountsRetry))) return row?.value ?? null;
   const fresh = recount().then(async (value) => {
-    if (value) await setMany([{ key: cacheKey, value, ttl: site.cache.listCounts }]);
+    await setMany([...(value ? [{ key: cacheKey, value, ttl: site.cache.listCounts }] : []), { key: COUNTING, value: null, ttl: 0 }]);
     return value;
   });
   if (!row?.value) return fresh;
@@ -413,7 +417,8 @@ export function lastOneStanding(q: ListQuery = {}): Promise<ListResult<ListTitle
 /** Titles at least 20 years old with nobody on record as dead (at least 5 known alive). */
 export function stillHere(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
   const cutoff = new Date().getUTCFullYear() - 20;
-  return pagedTitles('still-here', [eq(title.dead, 0), gte(title.alive, 5), lte(title.startYear, cutoff)], [asc(title.startYear), desc(title.alive), asc(title.key)], q, 30);
+  // Written out, not bound: SQLite only uses the title_still_here index when it can see these match the index's own conditions.
+  return pagedTitles('still-here', [sql`${title.dead} = 0`, sql`${title.alive} >= 5`, lte(title.startYear, cutoff)], [asc(title.startYear), desc(title.alive), asc(title.key)], q, 30);
 }
 
 /**

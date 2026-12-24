@@ -102,7 +102,7 @@ src/
   `site.cache.reads` (`readCacheSeconds()`; tests set `READ_CACHE_SECONDS=0`),
   and each list's total and genre counts in D1 for `site.cache.listCounts`.
   Counting reads every matching title, so one request at a time recounts
-  (`claim()`), everyone else gets the old counts, and a failed count waits
+  (`claim()`, one list at a time too), everyone else gets the old counts, and a failed count waits
   `listCountsRetry`: anything this heavy must never be retried per request (it
   kept the lists down on Dec 23 2026). The home page asks
   for `itemsOnly`. Uncached, they overloaded D1 on Dec 21 2026 ("D1 DB is
@@ -134,6 +134,8 @@ src/
   one per run (`site.refresh`), staying inside the subrequest limit. Lists,
   the home page sections and the sitemap read only D1, never TMDB. Every
   list is also at `/api/v1/lists/{name}`.
+  "Last one standing" and "Still here" have partial indexes in their exact order (`src/db/schema.ts`);
+  their conditions are written out in the query, not bound, or SQLite ignores the index.
 - **Background jobs** (`lib/jobs.ts`, `/admin/jobs`, `/api/v1/admin/jobs`).
   Finite work (the popularity seeder, the TMDB changes job, the genre
   backfill) goes through the

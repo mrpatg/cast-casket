@@ -64,3 +64,25 @@ test("a recount another request has claimed isn't repeated", async ({ request })
   expect(uncounted.genres).toEqual([]);
   expect(saved().value).toBe('null');
 });
+
+test('only one list is recounted at a time', async ({ request }) => {
+  // Another list is being counted: the old counts are served, and this list's turn comes later.
+  old(now() - 3600);
+  sql(`INSERT OR REPLACE INTO cache (key, value, expires_at) VALUES ('lists:counting', 'null', ${now() + 60})`);
+  expect((await mostGone(request)).total).toBe(500);
+  expect(saved().expires_at).toBeLessThan(now());
+  // Once that's done, this one is counted, and the turn is given back.
+  sql("UPDATE cache SET expires_at = 0 WHERE key = 'lists:counting'");
+  await mostGone(request);
+  await expect.poll(() => JSON.parse(saved().value).total, { timeout: 15_000 }).toBeLessThan(500);
+  expect(sql<{ expires_at: number }>("SELECT expires_at FROM cache WHERE key = 'lists:counting'")[0].expires_at).toBeLessThanOrEqual(now());
+});
+
+test('"Last one standing" and "Still here" are read from their own indexes, already in order', () => {
+  const plan = (query: string) => sql<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`).map((r) => r.detail).join('; ');
+  const standing = plan('SELECT * FROM title WHERE last_survivor_id IS NOT NULL ORDER BY dead DESC, start_year, key LIMIT 30');
+  const here = plan('SELECT * FROM title WHERE dead = 0 AND alive >= 5 AND start_year <= 2006 ORDER BY start_year, alive DESC, key LIMIT 30');
+  expect(standing).toContain('USING INDEX title_last_standing');
+  expect(here).toContain('USING INDEX title_still_here');
+  expect(standing + here).not.toContain('TEMP B-TREE');
+});
