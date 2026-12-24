@@ -107,6 +107,26 @@ test('content checks: wrong records, dates and links are found', async ({ reques
   expect(r.history.at(-1)!.skipped).toBeGreaterThan(0);
 });
 
+test('content checks: a skipped check is tried again an hour later, as part of the same run', async ({ request }) => {
+  await request.get(`${MOCK}/__wikidata?fail`);
+  const before = await run(request);
+  expect(find(before, 'accuracy').status).toBe('skipped');
+  await request.get(`${MOCK}/__wikidata`);
+  // Not within the hour: this cron run is recorded, and the check is still skipped.
+  const lastCron = async () => (await (await request.get('/api/v1/status')).json()).lastCronRun?.at;
+  const at = await lastCron();
+  await request.get('/cdn-cgi/handler/scheduled');
+  await expect.poll(lastCron, { timeout: 30_000 }).not.toBe(at);
+  expect(find(await read(request), 'accuracy').status).toBe('skipped');
+  sql("DELETE FROM cache WHERE key = 'content-checks:attempt'");
+  await request.get('/cdn-cgi/handler/scheduled');
+  await expect.poll(async () => find(await read(request), 'accuracy').status, { timeout: 30_000 }).toBe('ok');
+  const after = await read(request);
+  expect(after.accuracy).toBe(100);
+  expect(after.lastRunAt).toBe(before.lastRunAt);
+  expect(after.history).toHaveLength(before.history.length);
+});
+
 test('content checks: shown on the owner page', async ({ browser, request }) => {
   await run(request);
   const context = await browser.newContext({ extraHTTPHeaders: { ...ADMIN, 'cf-connecting-ip': '203.0.113.79' } });
