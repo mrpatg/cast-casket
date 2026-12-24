@@ -17,6 +17,12 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: '2026-12-24',
+    pr: 86,
+    title: 'Steadier list pages',
+    changes: ['The list pages and the sitemap load with far less work, and opening several lists at once no longer slows the site down.'],
+  },
+  {
     date: '2026-12-23',
     pr: 85,
     title: 'The weekly check tries again',

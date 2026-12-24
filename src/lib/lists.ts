@@ -7,7 +7,6 @@
  * with the titles they were in (`death_credit`). Saving never throws and
  * runs after the response (waitUntil), so it never slows a page down.
  */
-import { waitUntil } from 'cloudflare:workers';
 import { and, desc, asc, eq, gte, inArray, isNotNull, like, lte, or, sql, type SQL } from 'drizzle-orm';
 import { getDb, schema } from '../db';
 import { GENRES, genre, genreCountsOf, genreIds, genreSlugs, type Genre, type GenreCount } from '../config/genres';
@@ -16,7 +15,7 @@ import type { TitlePage } from './titles';
 import { slugify } from './http';
 import { site } from '../config/site';
 import { latestPlausibleDeath } from './people';
-import { claim, edgeCached, getManyAged, LIST_COUNTS, readCacheSeconds, setMany } from './cache';
+import { cachedHeavy, edgeCached, LIST_COUNTS, readCacheSeconds, setMany } from './cache';
 
 const { title, death, deathCredit, personIndex } = schema;
 
@@ -303,39 +302,16 @@ async function noteListError(list: string, step: string, err: unknown): Promise<
   await setMany([{ key: LIST_ERROR_KEY, value: { at: new Date().toISOString(), list, step, message } satisfies ListError, ttl: 7 * 86400 }]);
 }
 
-/**
- * A list's counts (total and genres), which read every matching row, half a
- * million on the big lists. Kept in D1 (`list-counts:`, shared by every page,
- * genre and data center) and worked out again after `site.cache.listCounts`,
- * by one request at a time: it claims the entry for `listCountsRetry`, and
- * until it's done everyone else gets the old counts, or none (null) if there
- * never were any. So a count that fails is tried again minutes later, not by
- * every request: on Dec 23 2026 expired counts were recounted on each one,
- * which overloaded D1, so no recount ever finished and the lists stayed down.
- */
-async function listCounts(list: string, key: string, count: () => Promise<ListCounts>): Promise<ListCounts | null> {
-  const recount = async (): Promise<ListCounts | null> => {
+/** A list's counts (total and genres), which read every matching row, half a million on the big lists: see cachedHeavy() in src/lib/cache.ts. */
+const listCounts = (list: string, key: string, count: () => Promise<ListCounts>): Promise<ListCounts | null> =>
+  cachedHeavy(`${LIST_COUNTS}${list}:${key}`, site.cache.listCounts, async () => {
     try {
       return await count();
     } catch (err) {
       await noteListError(list, 'counts', err);
-      return null;
+      throw err;
     }
-  };
-  // READ_CACHE_SECONDS=0 (tests) turns this cache off too.
-  if (!readCacheSeconds()) return recount();
-  const cacheKey = `${LIST_COUNTS}${list}:${key}`;
-  const row = (await getManyAged<ListCounts | null>([cacheKey], site.cache.listCountsKeep)).get(cacheKey);
-  if (row && row.expiresAt > now()) return row.value;
-  if (!(await claim(cacheKey, site.cache.listCountsRetry))) return row?.value ?? null;
-  const fresh = recount().then(async (value) => {
-    if (value) await setMany([{ key: cacheKey, value, ttl: site.cache.listCounts }]);
-    return value;
   });
-  if (!row?.value) return fresh;
-  waitUntil(fresh);
-  return row.value;
-}
 
 /**
  * The page of items, then the counts. Only the items are required: without
@@ -400,9 +376,13 @@ export function recentLosses(q: ListQuery = {}): Promise<ListResult<ListTitle>> 
   return pagedTitles('recent-losses', [lte(title.latestDeathDate, latestPlausibleDeath())], [desc(title.latestDeathDate), desc(title.castTotal), asc(title.key)], q, 30);
 }
 
-/** Highest share of the cast dead, among titles with at least 8 cast members whose status is known. */
+/**
+ * Highest share of the cast dead, among titles with at least 8 cast members whose status is known.
+ * The conditions of this list and the next two are written out, not bound: SQLite only uses
+ * their index (src/db/schema.ts) when it can see that they match the index's own.
+ */
 export function mostGone(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
-  return pagedTitles('most-gone', [isNotNull(title.percentDead), gte(sql`${title.alive} + ${title.dead}`, 8)], [desc(title.percentDead), desc(title.dead), asc(title.key)], q, 30);
+  return pagedTitles('most-gone', [sql`${title.alive} + ${title.dead} >= 8`], [desc(title.percentDead), desc(title.dead), asc(title.key)], q, 30);
 }
 
 /** Titles with exactly one cast member left alive, most of the cast gone first. */
@@ -413,7 +393,7 @@ export function lastOneStanding(q: ListQuery = {}): Promise<ListResult<ListTitle
 /** Titles at least 20 years old with nobody on record as dead (at least 5 known alive). */
 export function stillHere(q: ListQuery = {}): Promise<ListResult<ListTitle>> {
   const cutoff = new Date().getUTCFullYear() - 20;
-  return pagedTitles('still-here', [eq(title.dead, 0), gte(title.alive, 5), lte(title.startYear, cutoff)], [asc(title.startYear), desc(title.alive), asc(title.key)], q, 30);
+  return pagedTitles('still-here', [sql`${title.dead} = 0`, sql`${title.alive} >= 5`, lte(title.startYear, cutoff)], [asc(title.startYear), desc(title.alive), asc(title.key)], q, 30);
 }
 
 /**

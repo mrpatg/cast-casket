@@ -1,0 +1,3 @@
+CREATE INDEX `title_most_gone` ON `title` ("percent_dead" desc,"dead" desc,`key`) WHERE "title"."alive" + "title"."dead" >= 8;--> statement-breakpoint
+CREATE INDEX `title_last_standing` ON `title` ("dead" desc,`start_year`,`key`) WHERE "title"."last_survivor_id" is not null;--> statement-breakpoint
+CREATE INDEX `title_still_here` ON `title` (`start_year`,"alive" desc,`key`) WHERE "title"."dead" = 0 and "title"."alive" >= 5;

@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 /**
@@ -49,7 +50,15 @@ export const title = sqliteTable(
     checkedAt: integer('checked_at').notNull(),
     firstSeenAt: integer('first_seen_at').notNull(),
   },
-  (t) => [index('title_latest_death').on(t.latestDeathDate), index('title_checked').on(t.checkedAt), index('title_percent').on(t.percentDead)],
+  (t) => [
+    index('title_latest_death').on(t.latestDeathDate),
+    index('title_checked').on(t.checkedAt),
+    index('title_percent').on(t.percentDead),
+    // The order of three lists (src/lib/lists.ts), over just the titles on them: without these they read the whole table.
+    index('title_most_gone').on(sql`${t.percentDead} desc`, sql`${t.dead} desc`, t.key).where(sql`${t.alive} + ${t.dead} >= 8`),
+    index('title_last_standing').on(sql`${t.dead} desc`, t.startYear, t.key).where(sql`${t.lastSurvivorId} is not null`),
+    index('title_still_here').on(t.startYear, sql`${t.alive} desc`, t.key).where(sql`${t.dead} = 0 and ${t.alive} >= 5`),
+  ],
 );
 
 /** Cast members on record as dead, for "Recent cast deaths". */
