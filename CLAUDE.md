@@ -216,8 +216,9 @@ src/
   center. Titles read the saved tally and are looked up again only when it's
   older than the tier. The single JSON endpoint, which crawlers use and embeds don't, reuses a saved
   tally up to `site.embed.jsonReuse` old for titles not in demand (`savedEmbed()`), without putting it
-  in the shared edge copy. Cloudflare challenges `/widgets/{kind}/{id}` and robots.txt lists it; never
-  challenge `/embed/`, `/badge/` or `/api/`, which can't answer one. The per-IP limit applies only on a cache miss. Clicks come
+  in the shared edge copy. Cloudflare challenges `/widgets/{kind}/{id}` (robots.txt lists it) and
+  that JSON endpoint (`/api/v1/embed/…`, bots were most of its traffic), so scripts can't use it: the docs point to
+  `/api/v1/embed?items=`. Never challenge that one, `/embed/`, `/badge/` or the rest of `/api/`, which can't answer one. The per-IP limit applies only on a cache miss. Clicks come
   back `?ref=embed` (source `embed`, channel `referral`).
 - **Link previews.** `Layout.astro` writes Open Graph and Twitter tags into
   the server HTML on every page (crawlers don't run scripts). Title pages use

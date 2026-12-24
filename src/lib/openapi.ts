@@ -660,7 +660,7 @@ const paths: Record<string, Record<string, Schema>> = {
   [`${V1}/embed/{kind}/{id}`]: {
     get: {
       tags: ['Embeds'], summary: 'What a badge or embedded card shows, with the code to paste', operationId: 'getEmbed',
-      description: `Same data as \`/embed/{kind}/{id}\` and \`/badge/{kind}/{id}.svg\`. Each is kept for its refresh tier (${Object.entries(site.embed.tiers).map(([k, v]) => `${k} ${v / 3600} h`).join(', ')}), so this answers from the edge cache most of the time; \`refresh.nextCheck\` says when it's worked out again.`,
+      description: `Same data as \`/embed/{kind}/{id}\` and \`/badge/{kind}/{id}.svg\`. Each is kept for its refresh tier (${Object.entries(site.embed.tiers).map(([k, v]) => `${k} ${v / 3600} h`).join(', ')}), so this answers from the edge cache most of the time; \`refresh.nextCheck\` says when it's worked out again. For a look in the browser only: a check that scripts and apps can't pass guards this address, so call \`${V1}/embed?items={kind}:{id}\` instead, whose \`embed\` is the same object.`,
       parameters: [pathParam('kind', 'What to embed.', oneOf(['movie', 'tv', 'person'])), pathParam('id', 'TMDB id.')],
       responses: { '200': ok(ref('Embed')), ...lookupErrors },
     },
