@@ -200,7 +200,7 @@ export async function edgeCached<T>(key: string, ttl: number | ((value: T | null
 
 /**
  * How long D1 read results that every visitor shares (lists, the home page
- * sections, status counts, sitemap files) stay in the edge cache: `site.cache.reads`,
+ * sections, status counts) stay in the edge cache: `site.cache.reads`,
  * or the READ_CACHE_SECONDS var (the tests set 0, which also turns off the
  * D1-cached list counts, so they see writes at once).
  * Without it every page view ran full-table queries and D1 answered

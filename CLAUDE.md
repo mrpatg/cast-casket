@@ -98,8 +98,9 @@ src/
   table (`site.cache.purgeWindow` rowids, cursor in `cache:purge-cursor`);
   never one DELETE over the whole table. Never cache failures.
   Shared D1 reads that scan big tables (lists via `list()`, the home page
-  sections, status counts, sitemap files) sit in the edge cache for
-  `site.cache.reads` (`readCacheSeconds()`; tests set `READ_CACHE_SECONDS=0`),
+  sections, status counts) sit in the edge cache for
+  `site.cache.reads` (`readCacheSeconds()`; tests set `READ_CACHE_SECONDS=0`), sitemap files
+  for a day (`site.cache.sitemap`: 40,000 rows each, and crawlers re-read them all day),
   and answers that read a whole table (each list's total and genre counts, where
   sitemap files start, rows per table) in D1 through `cachedHeavy()`: one request
   works one out at a time, across the site, everyone else gets the old answer, and a
