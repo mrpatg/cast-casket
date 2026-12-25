@@ -101,6 +101,10 @@ test('each sitemap file reads only its own rows, and people saved since are in i
     expect(await ids(2)).toEqual([990020, 990030, 990040]);
     expect(await ids(3)).toEqual([]);
     expect(await (await request.get('/sitemap.xml')).text()).toContain('/sitemaps/people-2.xml</loc>');
+    // A file is kept a day, not the second this server keeps other reads, so crawlers don't re-read its rows; an empty one isn't.
+    sql(`DELETE FROM person_index WHERE person_id = 990040; UPDATE cache SET value = '{\\"starts\\":[1,990020,990030],\\"total\\":3}' WHERE key = 'heavy:sitemap:people'`);
+    await expect.poll(() => ids(3), { timeout: 15_000 }).toEqual([990030]);
+    expect(await ids(2)).toEqual([990020, 990030, 990040]);
   } finally {
     sql("DELETE FROM person_index WHERE person_id BETWEEN 990010 AND 990040; DELETE FROM cache WHERE key LIKE 'heavy:sitemap:%'");
   }

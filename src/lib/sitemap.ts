@@ -99,8 +99,11 @@ export function parseFile(file: string): { section: SitemapSection; page: number
 /** One file's entries (empty past the last page). */
 export async function sectionEntries(section: SitemapSection, page: number): Promise<SitemapEntry[]> {
   if (section === 'pages') return pageEntries();
-  // Crawlers re-read these files: the edge-cached copy, see readCacheSeconds().
-  return edgeCached(`sitemap:${section}:${page}`, readCacheSeconds(), () => savedEntries(section, page));
+  // Crawlers re-read these files all day, and each reads up to 40,000 rows (over a second of D1's time, which
+  // everything else waits for): one copy a day per data center. An empty one, past the last file, is kept
+  // only briefly, so a file that starts tomorrow isn't missing for a day. Tests turn it off (readCacheSeconds()).
+  const short = readCacheSeconds();
+  return edgeCached(`sitemap:${section}:${page}`, (e) => (short && (!e || e.length) ? site.cache.sitemap : short), () => savedEntries(section, page));
 }
 
 async function savedEntries(section: 'titles' | 'people', page: number): Promise<SitemapEntry[]> {

@@ -51,14 +51,13 @@ export const site = {
      */
     purgeWindow: 25_000,
     /**
-     * Shared D1 reads (lists, home page sections, status counts, sitemap
-     * files) are kept this long in the edge cache, per data center
+     * Shared D1 reads (lists, home page sections, status counts) are kept this long in the edge cache, per data center
      * (src/lib/cache.ts readCacheSeconds()).
      */
     reads: 60 * 5,
     /** Each list's total and genre counts, kept in D1 (shared by every data center, page and genre of a list): counting reads every matching title. */
     listCounts: 60 * 60 * 6,
-    /** Where each sitemap file starts and how many URLs there are, and the growth report's sitemap numbers. */
+    /** Sitemap files (edge cache, per data center); where each starts and how many URLs there are, and the growth report's sitemap numbers (D1). */
     sitemap: 60 * 60 * 24,
     /** Rows per table and the month's page views in the usage report: counting them reads every row. */
     tableRows: 60 * 60 * 24,
