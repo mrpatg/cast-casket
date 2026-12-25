@@ -294,6 +294,8 @@ test('footer: links grouped by topic, theme switch lives there (not the header)'
   ] as const) {
     for (const href of hrefs) await expect(footer.getByRole('navigation', { name: group }).locator(`a[href="${href}"]`)).toBeVisible();
   }
+  await expect(footer.getByRole('link', { name: 'View on GitHub' })).toHaveAttribute('href', 'https://github.com/mrpatg/cast-casket');
+  await expect(footer.getByRole('link', { name: 'Android app Beta' })).toHaveAttribute('href', 'https://github.com/mrpatg/castcasket-mobile');
   const dark = footer.locator('[data-footer-theme]').getByRole('button', { name: 'Dark' });
   await dark.click();
   await expect(page).toHaveURL(/\/about$/);

@@ -218,6 +218,7 @@ export const site = {
       'https://resend.com/legal/privacy-policy',
       'https://patrickgodbey.com',
       'https://github.com/mrpatg/cast-casket',
+      'https://github.com/mrpatg/castcasket-mobile',
     ],
   },
   /** Who made it: shown in the footer and on /about. */
@@ -225,6 +226,12 @@ export const site = {
     name: 'Patrick Godbey',
     url: 'https://patrickgodbey.com',
     github: 'https://github.com/mrpatg/cast-casket',
+  },
+  /** The Android app: the beta badge in the footer links to its repo. */
+  mobileApp: {
+    label: 'Android app',
+    stage: 'Beta',
+    url: 'https://github.com/mrpatg/castcasket-mobile',
   },
   /**
    * Outgoing email (Resend, src/lib/email.ts). The sender's domain must be

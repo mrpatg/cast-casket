@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="156" height="28" viewBox="0 0 156 28" role="img" aria-label="Android app: beta">
+  <title>Android app: beta</title>
+  <clipPath id="r"><rect width="156" height="28" rx="14" /></clipPath>
+  <g clip-path="url(#r)">
+    <path fill="#1e1a1d" d="M0 0h106v28H0z" />
+    <path fill="#8a3b2e" d="M106 0h50v28h-50z" />
+  </g>
+  <g fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"><rect x="13" y="7" width="8" height="14" rx="1.75" /><path d="M16.25 18.5h1.5" /></g>
+  <g fill="#fff" font-family="'Open Sans',Verdana,'DejaVu Sans',sans-serif" font-size="11" font-weight="600">
+    <text x="28" y="18" textLength="69" lengthAdjust="spacingAndGlyphs">Android app</text>
+    <text x="117" y="18" textLength="26" lengthAdjust="spacingAndGlyphs">Beta</text>
+  </g>
+</svg>

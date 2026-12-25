@@ -18,6 +18,12 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     date: '2026-12-25',
+    pr: 91,
+    title: 'Links to the code and the Android app',
+    changes: ['The bottom of every page now has a button to the code on GitHub and a badge for the Android app, which is in beta.'],
+  },
+  {
+    date: '2026-12-25',
     pr: 89,
     title: 'Lighter sitemap',
     changes: ['Search engines reading the sitemap all day no longer keep the database busy. New titles can take a day longer to appear in it.'],

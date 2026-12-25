@@ -101,9 +101,22 @@ const signedIn = looksSignedIn(Astro.request);
     <footer class="border-t border-line bg-surface/40" data-footer>
       <div class="mx-auto max-w-6xl px-4 py-8 text-sm text-muted">
         <div class="grid grid-cols-2 gap-x-6 gap-y-8 lg:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))]">
-          <p class="col-span-2 max-w-sm text-ink lg:col-span-1">
-            Made by <a class="font-semibold text-primary hover:underline" href={site.creator.url} rel="author">{site.creator.name}</a>, for everyone who's ever paused a rerun to ask “wait, are they still alive?”
-          </p>
+          <div class="col-span-2 max-w-sm lg:col-span-1">
+            <p class="text-ink">
+              Made by <a class="font-semibold text-primary hover:underline" href={site.creator.url} rel="author">{site.creator.name}</a>, for everyone who's ever paused a rerun to ask “wait, are they still alive?”
+            </p>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <a class="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1.5 text-xs font-semibold text-ink ring-1 ring-line hover:ring-primary" href={site.creator.github} rel="noopener" data-footer-github>
+                <svg class="size-4" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" /></svg>
+                View on GitHub
+              </a>
+              <a class="inline-flex items-center gap-2 rounded-full bg-surface px-3 py-1.5 text-xs font-semibold text-ink ring-1 ring-line hover:ring-primary" href={site.mobileApp.url} rel="noopener" data-footer-app>
+                <svg class="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><rect x="4" y="1.25" width="8" height="13.5" rx="1.75" /><path d="M7.25 12.25h1.5" /></svg>
+                {site.mobileApp.label}
+                <span class="rounded-full bg-primary px-1.5 py-0.5 text-[0.65rem] uppercase leading-none tracking-wide text-primary-foreground">{site.mobileApp.stage}</span>
+              </a>
+            </div>
+          </div>
           <nav aria-label="Explore">
             <p class="text-xs font-semibold uppercase tracking-widest text-ink">Explore</p>
             <ul class="mt-2 grid gap-1.5">
@@ -119,7 +132,6 @@ const signedIn = looksSignedIn(Astro.request);
               <li><a class="hover:text-ink hover:underline" href="/api">API</a></li>
               <li><a class="hover:text-ink hover:underline" href="/widgets">Embeds</a></li>
               <li><a class="hover:text-ink hover:underline" href="/status">Status</a></li>
-              <li><a class="hover:text-ink hover:underline" href={site.creator.github} rel="noopener">GitHub</a></li>
             </ul>
           </nav>
           <nav aria-label="Legal">

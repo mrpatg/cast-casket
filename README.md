@@ -11,6 +11,8 @@
 Look up any movie or show and see which of its cast are alive and who has passed.<br>
 <a href="https://castcasket.com">castcasket.com</a> · <a href="https://castcasket.com/api">API</a> · <a href="https://castcasket.com/widgets">Embeds</a> · <a href="https://castcasket.com/changelog">Changelog</a> · <a href="brand/">Brand kit</a></p>
 
+<p align="center"><a href="https://github.com/mrpatg/castcasket-mobile"><img src="brand/badges/android-app-beta.svg" height="28" alt="Android app: beta"></a></p>
+
 ![A CastCasket movie page in dark mode: the verdict, the share of the cast that has died, and the main cast](brand/screenshots/movie-page-dark.jpg)
 
 ## What it is
@@ -29,7 +31,8 @@ Down to the season and the episode (guest stars included).
   one standing".
 - **Free accounts:** follow people and titles, get an email when someone you
   follow dies, and share "picks" (a lineup of up to 20 cast members).
-- **Open:** a JSON API at `/api/v1` serves the same data to the Android app:
+- **Open:** a JSON API at `/api/v1` serves the same data to the
+  [Android app](https://github.com/mrpatg/castcasket-mobile) (in beta):
   OpenAPI 3.1 at `/openapi.json`, readable at `/api` (see also
   [docs/api.md](docs/api.md)). Embeddable cards for other sites at `/widgets`.
 
