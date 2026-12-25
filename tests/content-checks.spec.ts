@@ -153,5 +153,5 @@ test('content checks: every outside link on the site is on the list', () => {
   const linked = files.flatMap((f) => [...readFileSync(f, 'utf8').matchAll(/<a\b[^>]*?href="(https:\/\/[^"]+)"/g)].map((m) => m[1]));
   expect(linked.length).toBeGreaterThan(0);
   expect([...new Set(linked)].filter((l) => !site.contentChecks.links.includes(l))).toEqual([]);
-  expect(site.contentChecks.links).toEqual(expect.arrayContaining([site.creator.url, site.creator.github]));
+  expect(site.contentChecks.links).toEqual(expect.arrayContaining([site.creator.url, site.creator.github, site.mobileApp.url]));
 });
