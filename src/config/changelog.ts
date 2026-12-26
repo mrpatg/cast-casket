@@ -17,6 +17,12 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: '2026-12-26',
+    pr: 92,
+    title: 'Clearer record of list problems',
+    changes: ['When a list page fails to load, the site now keeps the exact reason, so it can be fixed sooner.'],
+  },
+  {
     date: '2026-12-25',
     pr: 91,
     title: 'Links to the code and the Android app',
