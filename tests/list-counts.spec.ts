@@ -89,6 +89,19 @@ test('"Most gone", "Last one standing" and "Still here" are read from their own 
   expect(gone + standing + here).not.toContain('TEMP B-TREE');
 });
 
+test("a failed list keeps the database's own reason for the owner", async ({ request }) => {
+  sql("DELETE FROM cache WHERE key = 'diag:list-error'; ALTER TABLE title RENAME TO title_away");
+  try {
+    expect((await request.get('/api/v1/lists/recent-losses?limit=77')).status()).toBe(500);
+  } finally {
+    sql('ALTER TABLE title_away RENAME TO title');
+  }
+  const error = JSON.parse(sql<{ value: string }>("SELECT value FROM cache WHERE key = 'diag:list-error'")[0].value);
+  sql("DELETE FROM cache WHERE key = 'diag:list-error'");
+  expect(error).toMatchObject({ list: 'recent-losses', step: 'items' });
+  expect(error.message).toMatch(/^D1_ERROR: no such table/);
+});
+
 test('each sitemap file reads only its own rows, and people saved since are in it', async ({ request }) => {
   const row = (id: number) => `(${id}, 'Sitemap ${id}', 'alive', ${now()})`;
   sql(`INSERT OR REPLACE INTO person_index (person_id, name, status, checked_at) VALUES ${[990010, 990020, 990030].map(row).join(', ')}`);

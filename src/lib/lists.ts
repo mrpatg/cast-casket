@@ -290,10 +290,11 @@ export interface ListError {
   message: string;
 }
 
+/** The database's own reason first: the failed query that Drizzle puts in its message is long enough to push it past the cut. */
 const errorText = (err: unknown): string => {
   const e = err as { message?: string; cause?: { message?: string } } | null;
   const cause = e?.cause?.message ?? (e?.cause ? String(e.cause) : '');
-  return [e?.message ?? String(err), cause].filter(Boolean).join(' / ').slice(0, 500);
+  return [cause, e?.message ?? String(err)].filter(Boolean).join(' / ').slice(0, 500);
 };
 
 async function noteListError(list: string, step: string, err: unknown): Promise<void> {
