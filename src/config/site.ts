@@ -96,6 +96,12 @@ export const site = {
     overview: { chars: 240, lines: 3 },
     note: { chars: 120, lines: 1 },
   },
+  /**
+   * "The cast through the years" on movie and show pages (src/lib/through-years.ts):
+   * shown only `minYears` after the release and with dates for `minCounted` of the
+   * cast. `people`: top-billed cast in the then-and-now list; `faces`: photos in the timeline.
+   */
+  throughYears: { minCounted: 5, minYears: 5, people: 8, faces: 16 },
   /** Most cast members listed for a whole TV series (aggregate credits can run to thousands). */
   maxSeriesCast: 150,
   /** Cast members missing from Wikidata are looked up one by one on TMDB, up to this many per title. */
