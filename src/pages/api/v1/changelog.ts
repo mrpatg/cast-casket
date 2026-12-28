@@ -4,7 +4,7 @@ import { changelog } from '../../../config/changelog';
 import { site } from '../../../config/site';
 import { build, shortCommit } from '../../../lib/build-info';
 
-/** GET /api/v1/changelog — the running build and every change, newest first (src/config/changelog.ts). */
+/** GET /api/v1/changelog — the running build and every change, newest first (src/config/changelog/). */
 export const GET: APIRoute = () =>
   json({
     build: { version: shortCommit, built: build.builtAt || null },
