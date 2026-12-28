@@ -148,6 +148,10 @@ test('openapi: public responses match the schemas', async ({ request }) => {
   for (const name of ['recent-losses', 'recent-deaths', 'most-gone', 'last-one-standing', 'still-here', 'nope']) {
     await matches(doc, '/api/v1/lists/{name}', 'get', await request.get(`/api/v1/lists/${name}`));
   }
+  await matches(doc, '/api/v1/deaths', 'get', await request.get('/api/v1/deaths'));
+  await matches(doc, '/api/v1/deaths/{year}', 'get', await request.get('/api/v1/deaths/2010?sort=date&limit=5'));
+  await matches(doc, '/api/v1/deaths/{year}', 'get', await request.get('/api/v1/deaths/2010?month=13'));
+  await matches(doc, '/api/v1/deaths/{year}', 'get', await request.get('/api/v1/deaths/1949'));
   await matches(doc, '/api/v1/changelog', 'get', await request.get('/api/v1/changelog'));
   await matches(doc, '/api/v1/status', 'get', await request.get('/api/v1/status'));
   await matches(doc, '/health', 'get', await request.get('/health'));

@@ -145,6 +145,15 @@ export const site = {
     dailyChanges: true,
   },
   /**
+   * Year in review (/deaths/{year}, src/lib/years.ts): one page per year from
+   * `first`. A page is offered to search engines and the sitemap once it has
+   * `minPeople` and the best-known title has been looked up for `readyShare` of them.
+   * `counts` and `pastTitles`: seconds the per-year counts, and a past year's
+   * "lost the most cast" titles, are kept in D1 (the current year's: a day).
+   * `lookups`: people looked up at once by the best-known job.
+   */
+  years: { first: 1950, minPeople: 20, readyShare: 0.9, counts: 60 * 60 * 6, pastTitles: 60 * 60 * 24 * 30, lookups: 6 },
+  /**
    * Public profiles (/u/{handle}, src/lib/profile.ts). Favorite titles are
    * read from saved tallies; up to `titleLookups` unsaved ones are looked up
    * per view (they're saved, so the next view reads D1). At most `pickLists`

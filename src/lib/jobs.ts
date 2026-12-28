@@ -17,6 +17,7 @@
  */
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
+import { lookUpMonth, monthsToLookUp } from './best-known';
 import { savedKeys, saveTitle, setGenres } from './lists';
 import { buildMovie, buildTv } from './titles';
 import { tmdb, UpstreamError, type TmdbMovie, type TmdbTv } from './tmdb';
@@ -96,6 +97,11 @@ async function lookUpAndSave(ref: string): Promise<Outcome> {
     throw err;
   }
 }
+
+/** Item refs are written into SQL as they are, so they must look like "movie:603" or "deaths:2026-07". */
+const checkRef = (ref: string) => {
+  if (!/^((movie|tv):\d+|deaths:\d{4}-\d{2})$/.test(ref)) throw new Error(`Bad item ${ref}`);
+};
 
 /* ---------- Seeder: most popular titles from TMDB's daily export ---------- */
 
@@ -313,7 +319,25 @@ const genres: JobType = {
   },
 };
 
-export const JOB_TYPES: Record<string, JobType> = { seed, changes, genres };
+/* ---------- Best known for: what the year in review pages rank people by ---------- */
+
+const bestKnown: JobType = {
+  label: 'Best-known titles',
+  description:
+    "Looks up how well known each person who died is, and the title they're best known for (one TMDB call each), for the year in review pages. An item is one month of deaths, newest first, so a run makes a few hundred calls. Queued by itself while anyone is missing.",
+  priority: 8,
+  defaultBatchSize: 2,
+  params: {},
+  parse: () => ({}),
+  async load() {
+    return { items: (await monthsToLookUp()).map((m) => `deaths:${m}`), finished: true };
+  },
+  async process(ref) {
+    return (await lookUpMonth(ref.slice('deaths:'.length))) ? 'done' : 'skipped';
+  },
+};
+
+export const JOB_TYPES: Record<string, JobType> = { seed, changes, genres, 'best-known': bestKnown };
 
 /* ---------- Queue operations ---------- */
 
@@ -501,7 +525,7 @@ async function appendItems(jobId: number, startSeq: number, items: string[]) {
   for (let i = 0; i < items.length; i += INSERT_ROWS) {
     const part = items.slice(i, i + INSERT_ROWS);
     // Refs are built from integers ("movie:603"), so they're safe to inline; check anyway.
-    for (const ref of part) parseRef(ref);
+    for (const ref of part) checkRef(ref);
     const values = part.map((ref, j) => `(${jobId}, ${startSeq + i + j}, '${ref}')`).join(',');
     stmts.push(env.DB.prepare(`INSERT OR IGNORE INTO job_item (job_id, seq, ref) VALUES ${values}`));
   }
@@ -657,6 +681,18 @@ export async function queueGenreBackfill(): Promise<number | null> {
     return (await enqueueJob({ type: 'genres' }, 'cron')).id;
   } catch (err) {
     console.error('jobs: queueing the genre backfill failed', err);
+    return null;
+  }
+}
+
+/** Queues the best-known lookups (hourly cron run) when someone who died hasn't been looked up and no such job is open. Never throws. */
+export async function queueBestKnown(): Promise<number | null> {
+  try {
+    const open = await env.DB.prepare("SELECT id FROM job WHERE type = 'best-known' AND status IN ('queued','running','paused') LIMIT 1").first();
+    if (open || !(await monthsToLookUp(1)).length) return null;
+    return (await enqueueJob({ type: 'best-known' }, 'cron')).id;
+  } catch (err) {
+    console.error('jobs: queueing the best-known lookups failed', err);
     return null;
   }
 }

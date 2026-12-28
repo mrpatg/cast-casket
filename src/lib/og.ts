@@ -256,6 +256,30 @@ export async function profileImage(p: ProfileCard): Promise<Uint8Array> {
   return png(frame(inner, x));
 }
 
+export interface YearCard {
+  year: number;
+  /** e.g. "1,706 people so far". */
+  line: string;
+  /** Best known first. */
+  people: { name: string; photo: string | null }[];
+}
+
+/** A year in review (/og/deaths/2026.png): the year, how many died and the best-known faces. */
+export async function yearImage(y: YearCard): Promise<Uint8Array> {
+  const x = 104;
+  const w = TEXT_RIGHT - x;
+  const W = 116;
+  const H = 174;
+  const faces = (await Promise.all(y.people.slice(0, 12).map((p) => dataUrl(p.photo)))).filter((f): f is string => !!f).slice(0, Math.floor((w + 14) / (W + 14)));
+  const inner = [
+    text(x, 226, `${y.year} in review`, 68, { weight: 700 }),
+    text(x, 274, wrap(y.line, 30, 400, w, 1)[0], 30, { color: COLORS.muted }),
+    ...faces.map((src, i) => photo(src, x + i * (W + 14), 306, W, H, 14, `face${i}`)),
+    text(x, 520, wrap(y.people.slice(0, 4).map((p) => p.name).join(', '), 26, 700, w, 1)[0] ?? '', 26, { weight: 700, color: COLORS.dead }),
+  ].join('');
+  return png(frame(inner, x));
+}
+
 /** The site-wide card (/og/site/default.png): name, question and tagline. */
 export async function siteImage(): Promise<Uint8Array> {
   const x = 104;

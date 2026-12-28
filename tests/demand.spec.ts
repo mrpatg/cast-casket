@@ -42,13 +42,15 @@ test('bots and one-off visits save nothing, and still get the full page', async 
 });
 
 test("people looked up for a page that isn't saved are kept in the edge cache", async ({ request }) => {
+  // Person 7 comes from TMDB; the jobs on the other server may have asked for them too.
+  const person7 = async () => ((await (await request.get(`${MOCK}/__calls`)).json()) as Record<string, number>)['/person/7'];
   const before = await sparql(request);
+  const callsBefore = await person7();
   const again = await (await request.get('/api/v1/movie/9001', { headers: BOT })).json();
   expect(again.stats).toMatchObject({ total: 12, dead: 5 });
   // Only the people Wikidata and TMDB have nothing on may be asked about again.
   expect((await sparql(request)) - before).toBeLessThanOrEqual(1);
-  const calls = (await (await request.get(`${MOCK}/__calls`)).json()) as Record<string, number>;
-  expect(calls['/person/7']).toBeLessThanOrEqual(2);
+  expect(await person7()).toBe(callsBefore);
 });
 
 test('after 3 real views in a week the next visit saves the title', async ({ request }) => {

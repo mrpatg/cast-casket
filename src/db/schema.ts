@@ -75,8 +75,16 @@ export const death = sqliteTable(
     wikipedia: text('wikipedia'),
     /** Unix seconds when CastCasket first saw them as dead. */
     firstSeenAt: integer('first_seen_at').notNull(),
+    /** How well known their acting is, from TMDB votes (src/lib/best-known.ts); 0 = no acting credits; null until looked up. */
+    fame: integer('fame'),
+    /** JSON {kind, id, title, year, role}: the title they're best known for. */
+    knownFor: text('known_for'),
   },
-  (t) => [index('death_died').on(t.died)],
+  (t) => [
+    index('death_died').on(t.died),
+    // Only the people still to be looked up, so finding them never reads the whole table.
+    index('death_fame_missing').on(t.died).where(sql`${t.fame} is null`),
+  ],
 );
 
 /** Which saved titles each dead person appeared in. */
