@@ -45,6 +45,8 @@ src/
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
   lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList(), follow others' lists (table pick_follow)
   lib/collections.ts    # special collections (tables collection, collection_item): owner-curated, drafts, schedule, featured on home, archive; /collections, /api/v1/admin/collections
+  lib/years.ts          # year in review: /deaths, /deaths/{year}, /api/v1/deaths (who died, by month, age, best-known title), from table `death`
+  lib/best-known.ts     # death.fame and death.known_for: how well known someone is and their best-known title, from TMDB credits ("best-known" job)
   lib/tally.ts          # per-user alive/dead tally (header score, account page), cached; dropped on follow/pick changes (tally-key.ts)
   lib/profile.ts        # opt-in public profiles (/u/{handle}, table profile): settings, headline death stats over follows and picks
   lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
@@ -137,6 +139,14 @@ src/
   list is also at `/api/v1/lists/{name}`.
   "Most gone", "Last one standing" and "Still here" have partial indexes in their exact order (`src/db/schema.ts`);
   their conditions are written out in the query, not bound, or SQLite ignores the index.
+- **Year in review** (`lib/years.ts`, `/deaths/{year}`, from `site.years.first`). One permanent
+  page per year; never change its address, other sites link to it. A year's rows (an index range
+  of `death`) sit in the edge cache; the per-year counts and the titles that lost the most cast go
+  through `cachedHeavy()`. People are ranked by `death.fame` (TMDB votes × size of part,
+  `lib/best-known.ts`), looked up once per person by the `best-known` job: an item is a month of
+  deaths, newest first, queued hourly while anyone is missing (partial index `death_fame_missing`).
+  A year is `ready` (indexable, in the sitemap, shows its best known) with `minPeople` and
+  `readyShare` of them looked up. The home page pins the year in December and January.
 - **Background jobs** (`lib/jobs.ts`, `/admin/jobs`, `/api/v1/admin/jobs`).
   Finite work (the popularity seeder, the TMDB changes job, the genre
   backfill) goes through the

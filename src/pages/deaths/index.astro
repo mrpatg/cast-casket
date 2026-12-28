@@ -1,0 +1,39 @@
+---
+/** /deaths: every year in review, newest first (src/lib/years.ts). */
+import Layout from '../../layouts/Layout.astro';
+import { yearCounts, type YearCount } from '../../lib/years';
+
+let years: YearCount[] = [];
+try {
+  years = await yearCounts();
+} catch (err) {
+  console.error('year counts failed', err);
+}
+const decades = [...new Set(years.map((y) => Math.floor(y.year / 10) * 10))];
+---
+
+<Layout title="Year in review: movie and TV deaths by year" description="Who died each year from the casts of movies and TV shows: the best-known names, month by month and by age.">
+  <section class="pt-8">
+    <h1 class="font-display text-3xl">Year in review</h1>
+    <p class="mt-2 max-w-prose text-muted">The movie and TV people who died each year: the best-known names, month by month and by age.</p>
+    {years.length === 0 && <p class="mt-6 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line" data-empty>The years are being counted. Please try again in a minute.</p>}
+    {decades.map((d) => (
+      <>
+        <h2 class="mt-8 font-display text-xl">{d}s</h2>
+        <ul class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {years.filter((y) => Math.floor(y.year / 10) * 10 === d).map((y) => (
+            <li>
+              <a href={y.path} class="block h-full rounded-2xl bg-surface p-4 shadow-soft ring-1 ring-line hover:ring-primary" data-year={y.year}>
+                <span class="flex items-baseline justify-between gap-3">
+                  <span class="font-display text-lg">{y.year}</span>
+                  <span class="text-sm text-muted">{y.total.toLocaleString('en-US')} {y.total === 1 ? 'person' : 'people'}{!y.complete && ' so far'}</span>
+                </span>
+                {y.top.length > 0 && <span class="mt-1 line-clamp-2 text-sm text-muted">{y.top.join(', ')}</span>}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </>
+    ))}
+  </section>
+</Layout>

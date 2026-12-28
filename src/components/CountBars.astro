@@ -1,0 +1,37 @@
+---
+/** Counts by group as horizontal bars, each row a link to the people in it. One color: the length is the number. */
+interface Props {
+  title: string;
+  rows: { label: string; count: number; href: string }[];
+  /** e.g. "7 with no known age aren't shown." */
+  note?: string;
+}
+const { title, rows, note } = Astro.props;
+const max = Math.max(1, ...rows.map((r) => r.count));
+const total = rows.reduce((n, r) => n + r.count, 0);
+---
+
+<div class="rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line" data-count-bars={title}>
+  <h2 class="font-display text-xl">{title}</h2>
+  <ul class="mt-3">
+    {rows.map((r) => {
+      const inner = (
+        <>
+          <span class="w-24 shrink-0 text-muted">{r.label}</span>
+          <span class="flex-1" aria-hidden="true"><span class="block h-3 rounded-r bg-dead group-hover:opacity-80" style={`width: ${(r.count / max) * 100}%`}></span></span>
+          <span class="w-12 shrink-0 text-right tabular-nums">{r.count.toLocaleString('en-US')}</span>
+        </>
+      );
+      return (
+        <li>
+          {r.count ? (
+            <a href={r.href} class="group -mx-2 flex items-center gap-2 rounded-lg px-2 py-1 text-sm hover:bg-primary-soft" title={`${r.label}: ${r.count.toLocaleString('en-US')} (${Math.round((r.count / total) * 100)}%)`}>{inner}</a>
+          ) : (
+            <span class="flex items-center gap-2 py-1 text-sm">{inner}</span>
+          )}
+        </li>
+      );
+    })}
+  </ul>
+  {note && <p class="mt-2 text-xs text-muted">{note}</p>}
+</div>

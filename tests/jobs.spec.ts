@@ -74,7 +74,7 @@ test('jobs API: owner only, JSON only, checks its input', async ({ request }) =>
   expect(res.status()).toBe(200);
   expect(res.headers()['cache-control']).toContain('no-store');
   const o = await res.json();
-  expect(o.types.map((t: { type: string }) => t.type).sort()).toEqual(['changes', 'genres', 'seed']);
+  expect(o.types.map((t: { type: string }) => t.type).sort()).toEqual(['best-known', 'changes', 'genres', 'seed']);
   expect(o.limits).toMatchObject({ cronEveryMinutes: 10, maxItemsPerRun: 20 });
 
   expect((await request.post('/api/v1/admin/jobs', { headers: { ...ADMIN, 'content-type': 'text/plain' }, data: 'type=seed' })).status()).toBe(415);

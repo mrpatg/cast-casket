@@ -15,6 +15,7 @@ import { LISTS } from './lists';
 import { cachedHeavy, edgeCached, readCacheSeconds } from './cache';
 import { personPath } from './person';
 import { sitemapCollections } from './collections';
+import { yearCounts } from './years';
 
 export type SitemapSection = 'pages' | 'titles' | 'people';
 
@@ -34,10 +35,19 @@ export async function pageEntries(): Promise<SitemapEntry[]> {
   } catch (err) {
     console.error('sitemap collections failed', err);
   }
+  let years: SitemapEntry[] = [];
+  try {
+    years = (await yearCounts()).filter((y) => y.ready).map((y) => ({ path: y.path }));
+  } catch (err) {
+    console.error('sitemap years failed', err);
+  }
   return [
     { path: '/' },
     { path: '/lists' },
     ...Object.keys(LISTS).map((k) => ({ path: `/lists/${k}` })),
+    // Year in review (src/lib/years.ts): the index and every year whose best-known people are in.
+    { path: '/deaths' },
+    ...years,
     // Collections (src/lib/collections.ts): the index page and every public one.
     { path: '/collections' },
     ...collections,

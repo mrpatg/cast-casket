@@ -1,4 +1,5 @@
 ---
+import { parseYear, yearPath } from '../../lib/years';
 import Layout from '../../layouts/Layout.astro';
 import ErrorState from '../../components/ErrorState.astro';
 import FavButton from '../../components/FavButton.astro';
@@ -51,6 +52,7 @@ const creditsHref = (page: number) =>
   `${p?.path}?${filterQuery({ genre: creditFilters.genre, kind: creditFilters.kind }, { sort: sort === 'popular' ? null : sort, page })}#credits`;
 const sortLabels: Record<CreditSort, string> = { popular: 'Best known', newest: 'Newest', oldest: 'Oldest' };
 const approx = p?.ageApproximate ? 'about ' : '';
+const diedYear = p?.status === 'dead' && p.died ? parseYear(p.died.slice(0, 4)) : null;
 const statusLine = !p
   ? ''
   : p.status === 'dead'
@@ -105,6 +107,7 @@ const ld = p && {
             <h1 class="mt-2 font-display text-3xl sm:text-5xl">{p.status === 'dead' && <span class="text-dead">† </span>}{p.name}</h1>
             <p class="mt-1 font-semibold">{statusLine}</p>
             <p class="mt-3" data-person-answer><strong>{question}</strong> {answerText}</p>
+            {diedYear && <p class="mt-1 text-sm"><a href={yearPath(diedYear)} class="font-semibold text-primary hover:underline" data-year-link>Who else died in {diedYear}</a></p>}
             <dl class="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm" data-community>
               <div><dt class="sr-only">Followers</dt><dd><strong data-followers>{p.community.followers.toLocaleString('en-US')}</strong> following</dd></div>
               <div><dt class="sr-only">Picks</dt><dd>in <strong>{plural(p.community.picks, 'pick list')}</strong></dd></div>
