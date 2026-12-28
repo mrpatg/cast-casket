@@ -15,6 +15,7 @@ import { LISTS } from './lists';
 import { cachedHeavy, edgeCached, readCacheSeconds } from './cache';
 import { personPath } from './person';
 import { sitemapCollections } from './collections';
+import { sitemapPosts } from './posts';
 import { yearCounts } from './years';
 
 export type SitemapSection = 'pages' | 'titles' | 'people';
@@ -30,10 +31,16 @@ const day = (unixSeconds: number) => new Date(unixSeconds * 1000).toISOString().
 /** Public pages that aren't titles or people. */
 export async function pageEntries(): Promise<SitemapEntry[]> {
   let collections: SitemapEntry[] = [];
+  let posts: SitemapEntry[] = [];
   try {
     collections = await sitemapCollections();
   } catch (err) {
     console.error('sitemap collections failed', err);
+  }
+  try {
+    posts = await sitemapPosts();
+  } catch (err) {
+    console.error('sitemap posts failed', err);
   }
   let years: SitemapEntry[] = [];
   try {
@@ -51,6 +58,9 @@ export async function pageEntries(): Promise<SitemapEntry[]> {
     // Collections (src/lib/collections.ts): the index page and every public one.
     { path: '/collections' },
     ...collections,
+    // Blog (src/lib/posts.ts): the index and every live post.
+    { path: '/blog' },
+    ...posts,
     { path: '/about' },
     { path: '/widgets' },
     { path: '/status' },

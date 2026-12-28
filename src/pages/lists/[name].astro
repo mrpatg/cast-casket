@@ -1,4 +1,5 @@
 ---
+import AboutPosts from '../../components/AboutPosts.astro';
 import Layout from '../../layouts/Layout.astro';
 import TitleTile from '../../components/TitleTile.astro';
 import DeathRow from '../../components/DeathRow.astro';
@@ -52,6 +53,7 @@ const filtered = hasFilters(filters);
         )}
         <MoreLink href={info.hasMore ? pageHref(paging.page + 1) : null} note={total > items.length || paging.page > 1 ? `Showing ${shown.toLocaleString('en-US')} of ${total.toLocaleString('en-US')}` : undefined} />
       </div>
+      {paging.page === 1 && !filtered && <AboutPosts kind="list" ref={name ?? ""} class="mt-10" />}
       <nav class="mt-10 flex flex-wrap gap-2 text-sm" aria-label="Other lists">
         {others.map(([k, v]) => <a href={`/lists/${k}`} class="rounded-lg bg-surface px-3 py-1.5 ring-1 ring-line hover:bg-primary-soft">{v.short}</a>)}
       </nav>

@@ -18,6 +18,7 @@ import { userReport, type UserReport } from './user-metrics';
 import { listJobs, type JobAction, type JobView } from './jobs';
 import { growthReport, type GrowthReport } from './growth';
 import { collectionCounts } from './collections';
+import { postCounts } from './posts';
 import { getOne } from './cache';
 import { contentReport, type ContentReport } from './content-checks';
 import { LIST_ERROR_KEY, type ListError } from './lists';
@@ -144,8 +145,9 @@ async function jobsSection(): Promise<NonNullable<SiteReport['jobs']>> {
 }
 
 type CollectionCounts = Awaited<ReturnType<typeof collectionCounts>>;
+type PostCounts = Awaited<ReturnType<typeof postCounts>>;
 
-function metricsOf(users: UserReport | null, usage: UsageReport | null, status: SiteStatus | null, collections: CollectionCounts | null, growth: GrowthReport | null, content: ContentReport | null): SiteReport['metrics'] {
+function metricsOf(users: UserReport | null, usage: UsageReport | null, status: SiteStatus | null, collections: CollectionCounts | null, growth: GrowthReport | null, content: ContentReport | null, posts: PostCounts | null = null): SiteReport['metrics'] {
   const m: SiteReport['metrics'] = [];
   const add = (id: string, label: string, value: number | null | undefined, group: string, window: SiteReport['metrics'][number]['window'] = 'total', unit = 'count') =>
     m.push({ id, label, value: value ?? null, unit, window, group });
@@ -162,6 +164,9 @@ function metricsOf(users: UserReport | null, usage: UsageReport | null, status: 
   add('collections.scheduled', 'Scheduled collections', collections?.scheduled, 'Collections');
   add('collections.drafts', 'Draft collections', collections?.draft, 'Collections');
   add('collections.public', 'Public collections (live and archive)', collections?.public, 'Collections');
+  add('posts.live', 'Live blog posts', posts?.live, 'Blog');
+  add('posts.scheduled', 'Scheduled blog posts', posts?.scheduled, 'Blog');
+  add('posts.drafts', 'Draft blog posts (waiting for you)', posts?.draft, 'Blog');
   const views = usage?.traffic.site?.pageViews;
   add('traffic.page-views.month', 'Page views this month', views ? Object.values(views).reduce((a, b) => a + b, 0) : null, 'Traffic', 'month');
   add('traffic.visitors.month', 'Visitors this month (daily uniques, summed)', usage?.traffic.edge?.uniqueVisitors, 'Traffic', 'month');
@@ -208,7 +213,7 @@ async function settle<T>(what: string, load: () => Promise<T>, warnings: string[
 
 export async function siteReport(): Promise<SiteReport> {
   const warnings: string[] = [];
-  const [status, usage, users, jobs, collections, growth, content] = await Promise.all([
+  const [status, usage, users, jobs, collections, growth, content, posts] = await Promise.all([
     settle('status', siteStatus, warnings),
     settle('usage and costs', () => usageReport(), warnings),
     settle('user metrics', userReport, warnings),
@@ -216,6 +221,7 @@ export async function siteReport(): Promise<SiteReport> {
     settle('collections', collectionCounts, warnings),
     settle('growth', () => growthReport(), warnings),
     settle('content checks', contentReport, warnings),
+    settle('blog posts', postCounts, warnings),
   ]);
   const account = await accountKey((env as unknown as { CF_ACCOUNT_ID?: string }).CF_ACCOUNT_ID);
   const onAccount = (provider: string) => (provider === 'cloudflare' && account ? { account } : {});
@@ -284,13 +290,15 @@ export async function siteReport(): Promise<SiteReport> {
       : null,
     limits: (usage?.limits ?? []).map(({ key, ...rest }) => ({ id: key, ...rest })),
     limitStatus: usage?.limitStatus ?? 'ok',
-    metrics: metricsOf(users, usage, status, collections, growth, content),
+    metrics: metricsOf(users, usage, status, collections, growth, content, posts),
     series: seriesOf(users, usage, growth, content),
     jobs,
     links: [
       { rel: 'home', label: site.name, url: site.url },
       { rel: 'status', label: 'Status page', url: `${site.url}/status` },
       { rel: 'admin', label: 'Background jobs', url: `${site.url}/admin/jobs` },
+      { rel: 'admin', label: 'Admin', url: `${site.url}/admin` },
+      { rel: 'admin', label: 'Blog posts', url: `${site.url}/admin/posts` },
       { rel: 'admin', label: 'Special collections', url: `${site.url}/admin/collections` },
       { rel: 'admin', label: 'Content checks', url: `${site.url}/admin/content` },
       { rel: 'sitemap', label: 'Sitemap', url: `${site.url}/sitemap.xml` },

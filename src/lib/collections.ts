@@ -223,6 +223,14 @@ export async function listCollections(q: { view?: 'live' | 'archive'; page?: num
   return { view, items: await summaries(rows), page, limit, total, totalPages, hasMore: page < totalPages };
 }
 
+/** Public collections by slug (for blog post embeds). D1 only. */
+export async function collectionSummariesBySlug(slugs: string[]): Promise<Map<string, CollectionSummary>> {
+  if (!slugs.length) return new Map();
+  const t = now();
+  const rows = (await getDb().select().from(collection).where(inArray(collection.slug, slugs.slice(0, 40))).all()).filter((r) => isPublic(r, t));
+  return new Map((await summaries(rows)).map((s) => [s.slug, s]));
+}
+
 /** Featured live collections for the home page (D1 only). Never throws. */
 export async function featuredCollections(limit = site.collections.homeMax): Promise<CollectionSummary[]> {
   try {

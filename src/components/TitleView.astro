@@ -7,6 +7,7 @@ import StatsPanel from './StatsPanel.astro';
 import CastList from './CastList.astro';
 import FavButton from './FavButton.astro';
 import WatchStrip from './WatchStrip.astro';
+import AboutPosts from './AboutPosts.astro';
 import CastYears from './CastYears.astro';
 import { accentStyle } from '../lib/accent';
 import { personPath } from '../lib/person';
@@ -177,6 +178,8 @@ const caption = (c: (typeof mainCast)[number]) =>
 )}
 
 {page.throughYears && <CastYears page={page} years={page.throughYears} />}
+
+<AboutPosts kind={page.kind === 'movie' ? 'movie' : 'tv'} ref={page.show?.id ?? page.id} />
 
 <CastList page={page} />
 </div>

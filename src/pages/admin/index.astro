@@ -1,0 +1,91 @@
+---
+/**
+ * /admin — the owner's home: blog posts, special collections, background
+ * jobs and content checks, with what needs attention, plus the owner reports
+ * a dashboard reads. Signed-in owner only (isAdmin); 404 for everyone else.
+ * Every page here is driven by the same /api/v1/admin/* endpoints.
+ */
+import Layout from '../../layouts/Layout.astro';
+import { isAdmin } from '../../lib/admin';
+import { looksSignedIn } from '../../lib/auth';
+import { postCounts } from '../../lib/posts';
+import { collectionCounts } from '../../lib/collections';
+
+if (!looksSignedIn(Astro.request) && !Astro.request.headers.get('authorization')) return Astro.rewrite('/404');
+if (!(await isAdmin(Astro.request))) return Astro.rewrite('/404');
+Astro.response.headers.set('cache-control', 'private, no-store');
+
+const safe = async <T,>(f: () => Promise<T>): Promise<T | null> => {
+  try {
+    return await f();
+  } catch (err) {
+    console.error('admin hub section failed', err);
+    return null;
+  }
+};
+const [posts, collections] = await Promise.all([safe(postCounts), safe(collectionCounts)]);
+const when = (iso: string | null) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : null);
+const card = 'block rounded-3xl bg-surface p-5 shadow-soft ring-1 ring-line hover:ring-primary';
+const reports = [
+  { href: '/api/v1/admin/report', label: 'Site report', note: 'Checks, costs, limits and metrics in one call (for the dashboard)' },
+  { href: '/api/v1/admin/usage', label: 'Usage and cost', note: 'Requests, outside calls, storage and plan limits' },
+  { href: '/api/v1/admin/growth', label: 'Growth', note: 'Where visitors come from, sign-ups, activation' },
+  { href: '/api/v1/admin/users', label: 'Users', note: 'Account totals (no personal data)' },
+  { href: '/api/v1/admin/reports', label: 'Mistake reports', note: 'What visitors reported' },
+  { href: '/api#admin', label: 'Owner API docs', note: 'Every /api/v1/admin endpoint' },
+];
+---
+
+<Layout title="Admin" noindex>
+  <section class="mx-auto max-w-4xl pt-8" data-admin-hub>
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary">Admin</p>
+    <h1 class="mt-1 font-display text-3xl">Run the site</h1>
+    <p class="mt-1 text-sm text-muted">Write and schedule posts, put together collections, and keep an eye on the background work. Only you can see these pages.</p>
+
+    <ul class="mt-6 grid gap-3 sm:grid-cols-2">
+      <li>
+        <a href="/admin/posts" class={card} data-hub="posts">
+          <span class="font-display text-xl">Blog posts</span>
+          <span class="mt-1 block text-sm text-muted">Write commentary about movies, shows, people and lists, with their cards embedded.</span>
+          {posts && (
+            <span class="mt-3 block text-sm">
+              {posts.live} live · {posts.scheduled} scheduled · <strong data-hub-drafts>{posts.draft} {posts.draft === 1 ? 'draft' : 'drafts'}</strong>
+              {when(posts.nextAt) && <span class="block text-muted">Next goes live {when(posts.nextAt)}</span>}
+            </span>
+          )}
+        </a>
+      </li>
+      <li>
+        <a href="/admin/collections" class={card} data-hub="collections">
+          <span class="font-display text-xl">Collections</span>
+          <span class="mt-1 block text-sm text-muted">Hand-picked lineups, scheduled and featured on the home page.</span>
+          {collections && (
+            <span class="mt-3 block text-sm">
+              {collections.live} live · {collections.scheduled} scheduled · {collections.draft} drafts · {collections.featuredLive} on home
+              {when(collections.nextChangeAt) && <span class="block text-muted">Next change {when(collections.nextChangeAt)}</span>}
+            </span>
+          )}
+        </a>
+      </li>
+      <li>
+        <a href="/admin/jobs" class={card} data-hub="jobs">
+          <span class="font-display text-xl">Background jobs</span>
+          <span class="mt-1 block text-sm text-muted">The seeder, TMDB changes and genre backfill: progress, errors, pause and retry.</span>
+        </a>
+      </li>
+      <li>
+        <a href="/admin/content" class={card} data-hub="content">
+          <span class="font-display text-xl">Content checks</span>
+          <span class="mt-1 block text-sm text-muted">Weekly checks that what the site says is still true.</span>
+        </a>
+      </li>
+    </ul>
+
+    <h2 class="mt-10 font-display text-xl">Reports</h2>
+    <ul class="mt-3 grid gap-2 sm:grid-cols-2">
+      {reports.map((r) => (
+        <li><a href={r.href} class="block rounded-2xl bg-surface px-4 py-3 ring-1 ring-line hover:bg-primary-soft"><span class="font-semibold">{r.label}</span><span class="block text-sm text-muted">{r.note}</span></a></li>
+      ))}
+    </ul>
+  </section>
+</Layout>

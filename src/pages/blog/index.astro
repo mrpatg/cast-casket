@@ -1,0 +1,43 @@
+---
+/**
+ * /blog — live blog posts, newest first ("Show more" pages with ?page=).
+ * Reads D1 only. Commentary lives here; the facts stay on the movie, show,
+ * person, list and collection pages each post links to.
+ */
+import Layout from '../../layouts/Layout.astro';
+import PostCard from '../../components/PostCard.astro';
+import MoreLink from '../../components/MoreLink.astro';
+import { listPosts, type PostPage } from '../../lib/posts';
+import { site } from '../../config/site';
+
+const page = Math.max(1, Math.floor(Number(Astro.url.searchParams.get('page')) || 1));
+let posts: PostPage | null = null;
+try {
+  posts = await listPosts({ page, limit: site.posts.perPage });
+} catch (err) {
+  console.error('blog page failed', err);
+  Astro.response.status = 500;
+}
+const more = posts?.hasMore ? `/blog?page=${page + 1}` : null;
+---
+
+<Layout title="Blog" description={`Stories from ${site.name}: the casts we've lost, the last ones standing, and what the numbers say about the movies and shows we love.`} noindex={page > 1 || !posts}>
+  <link rel="alternate" type="application/rss+xml" title={`${site.name} blog`} href="/blog/rss.xml" slot="head" />
+  <section class="pt-8" data-blog-page data-browse>
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 class="font-display text-3xl">Blog</h1>
+        <p class="mt-1 max-w-prose text-muted">Stories about the casts we've lost, the last ones standing, and what the numbers say.</p>
+      </div>
+      <a href="/blog/rss.xml" class="text-sm font-semibold text-primary hover:underline" data-rss-link>RSS feed</a>
+    </div>
+    {posts && posts.items.length > 0 ? (
+      <div data-browse-results>
+        <ul class="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-items data-blog-posts>{posts.items.map((p) => <PostCard item={p} />)}</ul>
+        <MoreLink href={more} note={posts.total > posts.items.length ? `Showing ${Math.min(posts.total, page * posts.limit)} of ${posts.total}` : undefined} />
+      </div>
+    ) : (
+      <p class="mt-6 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line" data-no-posts>{posts ? 'No posts yet. Check back soon.' : "The blog didn't load. Please try again."}</p>
+    )}
+  </section>
+</Layout>

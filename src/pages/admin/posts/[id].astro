@@ -1,0 +1,375 @@
+---
+/**
+ * /admin/posts/{id} and /admin/posts/new — the post editor: title, slug,
+ * summary, byline, publish time, cover and an owner-only note; the Markdown
+ * body with an Insert bar (site search for movies, shows and people, plus
+ * lists and collections) that drops in {{movie:603}} cards or links; a live
+ * preview; and save, publish or schedule, back to draft, archive and delete.
+ * "Import" reads a Markdown file with front matter (title, slug, summary,
+ * publish, author, note). Signed-in owner only (isAdmin); 404 for everyone
+ * else. Everything goes through /api/v1/admin/posts, the same API a dashboard uses.
+ */
+import Layout from '../../../layouts/Layout.astro';
+import { isAdmin } from '../../../lib/admin';
+import { looksSignedIn } from '../../../lib/auth';
+import { adminPost, type AdminPostDetail } from '../../../lib/posts';
+import { collectionsOverview } from '../../../lib/collections';
+import { LISTS } from '../../../lib/lists';
+import { site } from '../../../config/site';
+
+if (!looksSignedIn(Astro.request) && !Astro.request.headers.get('authorization')) return Astro.rewrite('/404');
+if (!(await isAdmin(Astro.request))) return Astro.rewrite('/404');
+Astro.response.headers.set('cache-control', 'private, no-store');
+
+const raw = Astro.params.id ?? '';
+const isNew = raw === 'new';
+let p: AdminPostDetail | null = null;
+if (!isNew) {
+  try {
+    p = /^\d+$/.test(raw) ? await adminPost(Number(raw)) : null;
+  } catch {
+    p = null;
+  }
+  if (!p) return Astro.rewrite('/404');
+}
+let collections: { slug: string; name: string }[] = [];
+try {
+  collections = (await collectionsOverview()).collections.filter((c) => c.public || c.state === 'scheduled').map((c) => ({ slug: c.slug, name: c.name }));
+} catch (err) {
+  console.error('editor collections failed', err);
+}
+const local = (iso: string | null) => (iso ? iso.slice(0, 16) : '');
+const input = 'rounded-lg bg-canvas px-2 py-1.5 ring-1 ring-line';
+const btn = 'rounded-xl px-3 py-2 text-sm font-semibold ring-1 ring-line hover:bg-canvas disabled:opacity-50';
+const tone: Record<string, string> = {
+  live: 'bg-alive text-canvas',
+  scheduled: 'bg-primary text-primary-foreground',
+  draft: 'bg-canvas text-ink ring-1 ring-line',
+  archived: 'bg-canvas text-muted ring-1 ring-line',
+};
+const example = `Write in Markdown. A line with only a shortcode embeds a card:
+
+{{movie:603}}
+{{person:31 A caption under the card}}
+
+Links work too: [The Matrix](movie:603), [the list](list:last-one-standing).`;
+---
+
+<Layout title={p ? `Edit: ${p.title}` : 'New post'} noindex>
+  <section class="mx-auto max-w-6xl pt-8" data-post-editor data-id={p?.id ?? ''}>
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary"><a href="/admin" class="hover:underline">Admin</a> / <a href="/admin/posts" class="hover:underline">Blog posts</a></p>
+    <div class="mt-1 flex flex-wrap items-center gap-3">
+      <h1 class="font-display text-3xl">{p ? 'Edit post' : 'New post'}</h1>
+      {p && <span class={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone[p.state]}`} data-state-badge>{p.state}</span>}
+      {p && <a href={p.path} class="text-sm font-semibold text-primary hover:underline" data-view-link>{p.public ? 'View post' : 'Preview page'}</a>}
+    </div>
+    {p?.problems.map((x) => <p class="mt-2 text-sm text-danger" data-problem>{x}</p>)}
+
+    <form class="mt-5 grid gap-6 lg:grid-cols-2" data-editor-form>
+      <div class="space-y-3">
+        <label class="flex flex-col text-sm"><span class="text-muted">Title</span><input name="title" value={p?.title ?? ''} maxlength="140" required class={`${input} text-base font-semibold`} /></label>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="flex flex-col text-sm"><span class="text-muted">Slug {isNew && '(optional: from the title)'}</span><input name="slug" value={p?.slug ?? ''} maxlength="90" class={input} placeholder="stars-we-lost-in-2026" /></label>
+          <label class="flex flex-col text-sm"><span class="text-muted">Byline (empty: {site.name})</span><input name="author" value={p?.author && p.author !== site.name ? p.author : ''} maxlength="80" class={input} /></label>
+        </div>
+        <label class="flex flex-col text-sm"><span class="text-muted">Summary (under the title, on cards and in search results)</span><textarea name="summary" rows="2" maxlength="320" class={input}>{p?.summary ?? ''}</textarea></label>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <label class="flex flex-col text-sm"><span class="text-muted">Publish at (UTC; empty: when published)</span><input name="publishAt" type="datetime-local" value={local(p?.publishAt ?? null)} class={input} /></label>
+          <label class="flex flex-col text-sm">
+            <span class="text-muted">Cover</span>
+            <select name="cover" class={input} data-cover>
+              <option value="">First one with an image</option>
+              {p?.coverChoices.map((c) => {
+                const m = p!.mentions.find((x) => `${x.kind}:${x.ref}` === c);
+                return <option value={c} selected={p!.cover?.ref === c}>{m ? `${m.name}${m.year ? ` (${m.year})` : ''}` : c}</option>;
+              })}
+            </select>
+          </label>
+        </div>
+
+        <div class="rounded-2xl bg-surface p-3 ring-1 ring-line" data-insert>
+          <p class="text-sm font-semibold">Insert</p>
+          <div class="mt-2 flex gap-2">
+            <input type="search" placeholder="Find a movie, show or person" class={`${input} min-w-0 flex-1`} data-insert-search aria-label="Find a movie, show or person to insert" />
+          </div>
+          <ul class="mt-2 grid max-h-64 gap-1 overflow-y-auto text-sm" data-insert-results></ul>
+          <div class="mt-2 flex flex-wrap gap-2 text-sm">
+            <select class={input} data-insert-list aria-label="Insert a list">
+              <option value="">A list…</option>
+              {Object.entries(LISTS).map(([k, v]) => <option value={`list:${k}`}>{v.short}</option>)}
+            </select>
+            {collections.length > 0 && (
+              <select class={input} data-insert-collection aria-label="Insert a collection">
+                <option value="">A collection…</option>
+                {collections.map((c) => <option value={`collection:${c.slug}`}>{c.name}</option>)}
+              </select>
+            )}
+            <label class="ml-auto flex items-center gap-1.5 text-muted"><input type="checkbox" data-insert-as-link /> as a link</label>
+          </div>
+        </div>
+
+        <label class="flex flex-col text-sm">
+          <span class="flex items-center justify-between text-muted">
+            <span>Body (Markdown)</span>
+            <span><span data-words>{p ? `${p.words} words` : ''}</span> · <label class="cursor-pointer font-semibold text-primary hover:underline">Import .md<input type="file" accept=".md,.markdown,text/markdown,text/plain" class="sr-only" data-import /></label></span>
+          </span>
+          <textarea name="body" rows="22" class={`${input} font-mono text-xs leading-relaxed`} placeholder={example} data-body>{p?.body ?? ''}</textarea>
+        </label>
+        <label class="flex flex-col text-sm"><span class="text-muted">Note (only you see it: sources, why this topic)</span><textarea name="note" rows="2" maxlength="2000" class={input}>{p?.note ?? ''}</textarea></label>
+
+        <div class="flex flex-wrap gap-2" data-buttons>
+          <button class={btn} name="do" value="save" data-save>{p && p.published ? 'Save changes' : 'Save draft'}</button>
+          {(!p || !p.published) && <button class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50" name="do" value="publish" data-publish>Publish or schedule</button>}
+          {p && p.published && p.state !== 'archived' && <button type="button" class={btn} data-action="unpublish">Back to draft</button>}
+          {p && (p.state !== 'archived' ? <button type="button" class={btn} data-action="archive">Archive</button> : <button type="button" class={btn} data-action="unarchive">Unarchive</button>)}
+          {p && <button type="button" class={`${btn} text-danger`} data-delete>Delete</button>}
+        </div>
+        <p class="text-sm text-muted">Publish or schedule: live now if "Publish at" is empty or past, otherwise scheduled for then.</p>
+        <p class="text-sm text-danger" data-form-error hidden></p>
+        <p class="text-sm text-alive" data-form-ok hidden></p>
+      </div>
+
+      <div class="lg:sticky lg:top-4 lg:self-start">
+        <div class="flex items-center justify-between">
+          <p class="text-sm font-semibold">Preview</p>
+          <p class="text-xs text-muted" data-preview-status></p>
+        </div>
+        <div class="mt-2 max-h-[80vh] overflow-y-auto rounded-3xl bg-surface p-5 ring-1 ring-line">
+          <img src={p?.cover?.small ?? ''} alt="" class="aspect-video w-full rounded-2xl object-cover" hidden={!p?.cover?.wide} data-preview-cover />
+          <h2 class="mt-3 font-display text-2xl leading-tight" data-preview-title>{p?.title ?? ''}</h2>
+          <p class="mt-2 text-muted" data-preview-summary>{p?.summary ?? ''}</p>
+          <div class="post-body mt-4" data-preview-body set:html={p?.html ?? '<p class="text-muted">The preview shows here as you type.</p>'} />
+          <p class="mt-4 text-xs text-muted">Cards show as links here. The post page draws them as cards, with alive and dead status.</p>
+        </div>
+      </div>
+    </form>
+  </section>
+</Layout>
+
+<script>
+  type Detail = { id: number; path: string };
+  const root = document.querySelector<HTMLElement>('[data-post-editor]');
+  if (root) {
+    const id = root.dataset.id ? Number(root.dataset.id) : null;
+    const form = root.querySelector<HTMLFormElement>('[data-editor-form]')!;
+    const body = form.querySelector<HTMLTextAreaElement>('[data-body]')!;
+    const errorEl = form.querySelector<HTMLElement>('[data-form-error]')!;
+    const okEl = form.querySelector<HTMLElement>('[data-form-ok]')!;
+    const status = root.querySelector<HTMLElement>('[data-preview-status]')!;
+    const call = async (method: string, path: string, data?: unknown) => {
+      const res = await fetch(path, { method, headers: data === undefined ? {} : { 'content-type': 'application/json' }, body: data === undefined ? undefined : JSON.stringify(data), credentials: 'same-origin' });
+      const out = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) throw new Error(out.error ?? `Failed (${res.status})`);
+      return out;
+    };
+    const showError = (err: unknown) => {
+      okEl.hidden = true;
+      errorEl.textContent = (err as Error).message;
+      errorEl.hidden = false;
+    };
+    const utc = (v: FormDataEntryValue | null) => (v ? `${String(v)}:00Z` : null);
+    const fields = () => {
+      const f = new FormData(form);
+      const slug = String(f.get('slug') ?? '').trim();
+      return {
+        title: f.get('title'),
+        ...(slug ? { slug } : {}),
+        summary: f.get('summary'),
+        author: f.get('author'),
+        publishAt: utc(f.get('publishAt')),
+        // Sent only when picked here, so a cover kept from before can change with the body.
+        ...(coverTouched ? { cover: String(f.get('cover') ?? '') || null } : {}),
+        note: f.get('note'),
+        body: body.value,
+      };
+    };
+    let dirty = false;
+    let coverTouched = false;
+    form.querySelector('[data-cover]')?.addEventListener('change', () => (coverTouched = true));
+
+    // Live preview: renders through the API without saving.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let seq = 0;
+    const preview = async () => {
+      const mine = ++seq;
+      status.textContent = 'Updating…';
+      try {
+        const f = fields();
+        const out = (await call('POST', '/api/v1/admin/posts/preview', { body: body.value, ...('cover' in f ? { cover: f.cover } : {}), ...(id ? { id } : {}) })) as { html: string; words: number; cover: { small: string; wide: boolean } | null };
+        if (mine !== seq) return;
+        root.querySelector<HTMLElement>('[data-preview-body]')!.innerHTML = out.html || '<p class="text-muted">Nothing yet.</p>';
+        const cover = root.querySelector<HTMLImageElement>('[data-preview-cover]')!;
+        cover.hidden = !out.cover?.wide;
+        if (out.cover?.wide) cover.src = out.cover.small;
+        root.querySelector<HTMLElement>('[data-words]')!.textContent = `${out.words} words`;
+        status.textContent = '';
+      } catch (err) {
+        if (mine === seq) status.textContent = (err as Error).message;
+      }
+    };
+    const schedule = () => {
+      dirty = true;
+      clearTimeout(timer);
+      timer = setTimeout(preview, 700);
+    };
+    body.addEventListener('input', schedule);
+    form.querySelector('[data-cover]')?.addEventListener('change', schedule);
+    form.querySelector<HTMLInputElement>('[name=title]')!.addEventListener('input', (e) => {
+      dirty = true;
+      root.querySelector<HTMLElement>('[data-preview-title]')!.textContent = (e.target as HTMLInputElement).value;
+    });
+    form.querySelector<HTMLTextAreaElement>('[name=summary]')!.addEventListener('input', (e) => {
+      dirty = true;
+      root.querySelector<HTMLElement>('[data-preview-summary]')!.textContent = (e.target as HTMLTextAreaElement).value;
+    });
+    form.addEventListener('change', () => (dirty = true));
+    addEventListener('beforeunload', (e) => {
+      if (dirty) e.preventDefault();
+    });
+
+    // Insert: a card on its own line, or a link at the cursor.
+    const asLink = root.querySelector<HTMLInputElement>('[data-insert-as-link]')!;
+    const insert = (ref: string, name: string) => {
+      const start = body.selectionStart ?? body.value.length;
+      const end = body.selectionEnd ?? start;
+      let text: string;
+      if (asLink.checked) {
+        const chosen = body.value.slice(start, end);
+        text = `[${chosen || name}](${ref})`;
+      } else {
+        const before = body.value.slice(0, start);
+        const lead = before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+        text = `${lead}{{${ref}}}\n\n`;
+      }
+      body.setRangeText(text, start, end, 'end');
+      body.focus();
+      schedule();
+    };
+    const results = root.querySelector<HTMLElement>('[data-insert-results]')!;
+    const search = root.querySelector<HTMLInputElement>('[data-insert-search]')!;
+    let searchTimer: ReturnType<typeof setTimeout> | undefined;
+    search.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      const q = search.value.trim();
+      if (q.length < 2) return results.replaceChildren();
+      searchTimer = setTimeout(async () => {
+        try {
+          const res = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}`);
+          const data = (await res.json()) as { results?: { kind: string; id: number; title: string; year: number | null; poster: string | null }[]; people?: { id: number; name: string; photo: string | null; knownFor: string[] }[] };
+          if (search.value.trim() !== q) return;
+          const rows = [
+            ...(data.people ?? []).slice(0, 5).map((p) => ({ ref: `person:${p.id}`, name: p.name, label: `${p.name}`, note: ['Person', ...p.knownFor.slice(0, 2)].join(' · '), img: p.photo })),
+            ...(data.results ?? []).slice(0, 8).map((t) => ({ ref: `${t.kind}:${t.id}`, name: t.title, label: `${t.title}${t.year ? ` (${t.year})` : ''}`, note: t.kind === 'movie' ? 'Movie' : 'Show', img: t.poster })),
+          ];
+          const h = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+          results.innerHTML = rows
+            .map(
+              (r, i) =>
+                `<li><button type="button" data-insert-ref="${h(r.ref)}" data-i="${i}" class="flex w-full items-center gap-2 rounded-lg px-2 py-1 text-left hover:bg-primary-soft">` +
+                (r.img ? `<img src="${h(r.img)}" alt="" class="h-9 w-6 shrink-0 rounded object-cover" />` : '') +
+                `<span class="min-w-0"><span class="block truncate font-semibold">${h(r.label)}</span><span class="block truncate text-xs text-muted">${h(r.note)} · ${h(r.ref)}</span></span></button></li>`,
+            )
+            .join('');
+          results.querySelectorAll<HTMLElement>('[data-insert-ref]').forEach((b) => {
+            const r = rows[Number(b.dataset.i)];
+            b.addEventListener('click', () => insert(r.ref, r.name));
+          });
+          if (!rows.length) results.textContent = 'Nothing found.';
+        } catch {
+          results.textContent = 'Search failed. Try again.';
+        }
+      }, 300);
+    });
+    root.querySelectorAll<HTMLElement>('[data-insert-list], [data-insert-collection]').forEach((el) => {
+      const sel = el as unknown as HTMLSelectElement;
+      sel.addEventListener('change', () => {
+        if (!sel.value) return;
+        insert(sel.value, sel.selectedOptions[0]?.textContent ?? sel.value);
+        sel.value = '';
+      });
+    });
+
+    // Import a Markdown file: front matter fills the fields, the rest is the body.
+    root.querySelector<HTMLInputElement>('[data-import]')?.addEventListener('change', async (e) => {
+      const file = (e.target as HTMLInputElement).files?.[0];
+      if (!file) return;
+      const text = await file.text();
+      const m = /^\uFEFF?---[ \t]*\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/.exec(text);
+      const set = (name: string, value: string) => {
+        const el = form.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name=${name}]`);
+        if (el) el.value = value;
+      };
+      if (m) {
+        for (const line of m[1].split(/\r?\n/)) {
+          const kv = /^\s*([A-Za-z]+)\s*:\s*(.*?)\s*$/.exec(line);
+          if (!kv) continue;
+          let v = kv[2];
+          if (/^".*"$|^'.*'$/.test(v)) v = v.slice(1, -1).replace(/\\"/g, '"');
+          const k = kv[1].toLowerCase();
+          if (k === 'title' || k === 'slug' || k === 'summary' || k === 'author' || k === 'note') set(k, v);
+          if (k === 'publish' || k === 'publishat') {
+            const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T00:00` : v.replace(/Z$/, '').slice(0, 16);
+            set('publishAt', d);
+          }
+        }
+      }
+      body.value = m ? text.slice(m[0].length).replace(/^\s*\n/, '') : text;
+      form.querySelector<HTMLInputElement>('[name=title]')!.dispatchEvent(new Event('input'));
+      form.querySelector<HTMLTextAreaElement>('[name=summary]')!.dispatchEvent(new Event('input'));
+      schedule();
+    });
+
+    // Save, publish or schedule.
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      errorEl.hidden = true;
+      const publish = ((e as SubmitEvent).submitter as HTMLButtonElement | null)?.value === 'publish';
+      const buttons = form.querySelectorAll<HTMLButtonElement>('[data-buttons] button');
+      buttons.forEach((b) => (b.disabled = true));
+      try {
+        const data = fields();
+        const out = (id
+          ? await call('PATCH', `/api/v1/admin/posts/${id}`, { ...data, ...(publish ? { action: 'publish' } : {}) })
+          : await call('POST', '/api/v1/admin/posts', { ...data, publish })) as Detail;
+        dirty = false;
+        location.href = `/admin/posts/${out.id}?saved=1`;
+      } catch (err) {
+        showError(err);
+        buttons.forEach((b) => (b.disabled = false));
+      }
+    });
+    root.querySelectorAll<HTMLButtonElement>('[data-action]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        b.disabled = true;
+        try {
+          await call('PATCH', `/api/v1/admin/posts/${id}`, { action: b.dataset.action });
+          dirty = false;
+          location.reload();
+        } catch (err) {
+          showError(err);
+          b.disabled = false;
+        }
+      }),
+    );
+    const del = root.querySelector<HTMLButtonElement>('[data-delete]');
+    del?.addEventListener('click', async () => {
+      if (del.dataset.confirm !== 'yes') {
+        del.dataset.confirm = 'yes';
+        del.textContent = 'Click again to delete for good';
+        return;
+      }
+      try {
+        await call('DELETE', `/api/v1/admin/posts/${id}`);
+        dirty = false;
+        location.href = '/admin/posts';
+      } catch (err) {
+        showError(err);
+      }
+    });
+    if (new URLSearchParams(location.search).has('saved')) {
+      okEl.textContent = 'Saved.';
+      okEl.hidden = false;
+      history.replaceState(null, '', location.pathname);
+    }
+  }
+</script>

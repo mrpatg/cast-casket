@@ -34,6 +34,8 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /deaths/{year}?month={1-12}&age={group}&sort={known\|date}&page={n}&limit={n}` | The year in review: `total`, `medianAge`, `months` (all 12, each with `count` and `top`), `ages`, `best` (the 12 best-known people), `titles` (casts that lost the most) and `people` (everyone, paged; the filters apply only here). People are `{ id, name, path, died, diedPrecision, age, photo, knownFor }`. `ready: false` means the best-known titles are still being looked up. Age groups: `under-50`, `50-64`, `65-79`, `80-89`, `90-plus`. Years start at 1950. See `src/lib/years.ts` |
 | `GET /collections?view={live\|archive}&page={n}&limit={n}` | `{ view, items, page, limit, total, totalPages, hasMore }`: special collections (hand-picked by the site owner). `live` (default) is what's live now, featured first; `archive` is ended or archived ones, most recent first. Items are `CollectionSummary`: `{ slug, name, description, path, url, state, featured, startsAt, endsAt, counts: { people, movies, shows, total }, images, updatedAt }` |
 | `GET /collections/{slug}` | `Collection`: the summary plus `people` (same shape as pick list people: status, ages, photo, links, `note`, `position`), `titles` (`{ kind, id, name, path, year, poster, note, position, tally }`, `tally` being the saved `ListTitle` or null), `stats` (people), `titleStats` (across the titles' casts), `headline`. Drafts and scheduled ones are 404. See `src/lib/collections.ts` |
+| `GET /posts?about={ref}&page={n}&limit={n}` | `{ items, about, page, limit, total, totalPages, hasMore }`: live blog posts, newest first. `about` (`movie:603`, `tv:1100`, `person:31`, `list:most-gone`, `collection:holiday-classics`) keeps the posts that mention it. Items are `PostSummary`: `{ slug, title, summary, path, url, author, date, updatedAt, readingMinutes, cover: { ref, small, large, wide } \| null, mentions: [{ kind, ref, name, path, image, year }] }` |
+| `GET /posts/{slug}` | `Post`: the summary plus `state` (`live` or `archived`) and `html` (embedded cards as plain links in `<p class="cc-embed">` with `data-embed`, every link absolute). Drafts and scheduled posts are 404. See `src/lib/posts.ts` |
 | `GET /embed?items=movie:603,person:6384` | Up to 20 embeds in one call (what `/embed/v1.js` uses): `{ items: [{ key, embed, html, pending }] }`. `embed` is the `Embed` below (null for unknown ids), `html` the card markup. At most 5 uncached items are worked out per call; the rest come back `pending: true` to ask again |
 | `GET /embed/{kind}/{id}` | `Embed`: what a [badge or embedded card](#embeds) shows (`name`, `subtitle`, `headline`, `short`, `tone`, `stats` for titles or `person` for people, `note`, `checkedAt`), its `refresh` (`tier`, `seconds`, `nextCheck`) and the code to paste (`embed`: `widget`, `badge`, `card`, `iframe`, `html`, `markdown`). `kind` is `movie`, `tv` or `person`. Edge-cached for its tier. **Browsers only:** Cloudflare asks for a check here, so scripts and apps should use `GET /embed?items={kind}:{id}`, whose `embed` is the same object. See `src/lib/embed.ts` |
 | `GET /genres` | `{ items: [{ slug, name, movie, tv }] }`: every genre filter, with the TMDB movie and TV genre ids it covers |
@@ -240,7 +242,7 @@ didn't exist. Two bearer tokens:
 - `ADMIN_TOKEN`: everything, reads and changes.
 - `ADMIN_READ_TOKEN` (optional): every owner `GET`, nothing else. Changes answer `403`. Give this one to a dashboard.
 
-The jobs and collections endpoints and `/openapi-admin.json` also take a signed-in owner session (a confirmed address in
+The jobs, collections and posts endpoints and `/openapi-admin.json` also take a signed-in owner session (a confirmed address in
 `ADMIN_EMAILS`). Answers are `private, no-store`. A request with a valid token skips the per-IP limit;
 without one, GETs under `/api/v1/` share the limit of 120 a minute (`429`). There is no CORS preflight
 (`OPTIONS` is a `404`): call these from a server. Errors are `{"error": "message"}`: `400` bad input or
@@ -451,3 +453,75 @@ come down (public pages and answers are cached 5 minutes, so a change shows with
 
 The site report adds `collections.live`, `collections.featured`, `collections.scheduled`,
 `collections.drafts` and `collections.public` metrics.
+
+## Owner: blog posts
+
+Commentary about movies, shows, people, lists and collections. The facts stay on those pages; a post tells
+the story and links back. Public at `/blog`, `/blog/{slug}` and `/blog/rss.xml` once live, in the sitemap,
+the newest on the home page ("From the blog"), and as "Written about this" on every movie, show, person,
+list and collection page a live post mentions. Written at `/admin/posts` (signed-in owner: editor with
+live preview, Insert bar and Markdown import) or through these endpoints. Same auth as collections:
+`ADMIN_TOKEN` or a signed-in owner for changes, `ADMIN_READ_TOKEN` for GETs. Code: `src/lib/posts.ts`.
+
+| State | When | Public? |
+| --- | --- | --- |
+| `draft` | not published | no (the owner sees a preview at its page) |
+| `scheduled` | published, `publishAt` ahead | no |
+| `live` | published and due | yes |
+| `archived` | archived by hand | readable at its link (noindex), but off the blog, home page, feed, sitemap and "Written about this" |
+
+The state is worked out on every read, so a scheduled post goes live by itself (public pages and answers are
+cached 5 minutes).
+
+**Writing.** `body` is Markdown. A line that is only a shortcode embeds a card (people with alive/dead status,
+movies and shows with their cast tally):
+
+```
+{{movie:603}}
+{{tv:1100}}
+{{person:31 Sam Malone, the bartender}}   (text after the ref is a caption)
+{{list:last-one-standing}}
+{{collection:holiday-classics}}
+```
+
+Links count as mentions too: `[The Matrix](movie:603)`, `[the list](list:most-gone)`, or a link to a site
+page (`/person/31-…`). Raw HTML is shown as text; headings start at `##` on the page. A body may start
+with front matter, which fills the fields that aren't sent on their own (other keys, such as `status`, are
+ignored):
+
+```
+---
+title: "Clint Eastwood and the Dollars trilogy: who is still with us"
+slug: dollars-trilogy-who-is-still-alive
+summary: "..."
+publish: 2026-12-31
+---
+```
+
+Names and images come from TMDB when saved (at most 40 mentions, 25 new people, movies and shows per call);
+an unknown ref saves nothing and says which. The cover is the first backdrop (or photo) among the mentions,
+or the one named in `cover`.
+
+- `GET /api/v1/admin/posts`: `summary` (count per state, `total`), `upcoming` (scheduled, soonest first),
+  `limits` and `posts` (each `PostSummary` plus `id`, `state`, `published`, `public`, `publishAt`,
+  `publishedAt`, `archivedAt`, `createdAt`, `createdBy`, `note`, `words`, `views` and `problems`).
+- `POST /api/v1/admin/posts`: creates one, a draft unless `"publish": true`:
+  ```json
+  { "title": "The movie stars we lost in 2026", "summary": "Who died this year.",
+    "body": "It was a hard year.\n\n{{person:31}}", "publishAt": "2026-12-31T14:00:00Z",
+    "note": "Drafted from the recent deaths list" }
+  ```
+  `slug` is optional (from the title). Or send only `body` with front matter.
+- `POST /api/v1/admin/posts/preview`: `{ body, cover?, id? }` → `{ title, summary, html, mentions, cover,
+  words, readingMinutes }`, without saving.
+- `GET /api/v1/admin/posts/{id}`: one, with its `body` (Markdown), `html` and `coverChoices`.
+- `PATCH /api/v1/admin/posts/{id}`: any of `title`, `slug`, `summary`, `body`, `cover`, `author`, `note`,
+  `publishAt` (null clears), and `{"action": "publish" | "unpublish" | "archive" | "unarchive"}`. Publish
+  with a `publishAt` ahead schedules it; one already past (or none) means now.
+- `DELETE /api/v1/admin/posts/{id}`: gone for good (archive it to keep the link working).
+
+A draft for approval: `POST` without `publish`. To approve it for a day: `PATCH` with
+`{"action": "publish", "publishAt": "2026-12-31T14:00:00Z"}`.
+
+The site report adds `posts.live`, `posts.scheduled` and `posts.drafts` metrics. `GET /api/v1/me/stats`
+answers `admin: true` for the owner, who gets an Admin link (to `/admin`) in the header menu.

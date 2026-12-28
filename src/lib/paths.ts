@@ -15,8 +15,8 @@ import { site } from '../config/site';
 import { BOT } from './community';
 import { count } from './usage';
 
-const PAGES = ['movie', 'tv', 'person', 'search', 'lists', 'deaths', 'collections', 'picks', 'u', 'widgets', 'embed', 'badge', 'og', 'account', 'admin'];
-const API = ['movie', 'tv', 'person', 'people', 'search', 'lists', 'deaths', 'collections', 'genres', 'picks', 'users', 'me', 'admin', 'status', 'changelog'];
+const PAGES = ['movie', 'tv', 'person', 'search', 'lists', 'deaths', 'collections', 'blog', 'picks', 'u', 'widgets', 'embed', 'badge', 'og', 'account', 'admin'];
+const API = ['movie', 'tv', 'person', 'people', 'search', 'lists', 'deaths', 'collections', 'posts', 'genres', 'picks', 'users', 'me', 'admin', 'status', 'changelog'];
 
 /** The kind of page a path is, e.g. "movie", "api-movie", "embed-json", "sitemap", "other". */
 export function pathKind(pathname: string): string {

@@ -13,7 +13,7 @@ type Tally = Counts & {
   titles: Counts & { count: number; checked: number };
   picks: { lists: number; alive: number; dead: number };
 };
-type Stats = { user: { name: string; image: string | null }; profile: { public: boolean; path: string }; tally: Tally };
+type Stats = { user: { name: string; image: string | null }; profile: { public: boolean; path: string }; tally: Tally; admin?: boolean };
 
 const KEY = 'castcasket:stats';
 const FRESH_MS = 2 * 60 * 1000;
@@ -50,6 +50,8 @@ function countTo(el: HTMLElement, to: number) {
 function render(s: Stats, previous: Stats | null) {
   if (!menu) return;
   const t = s.tally;
+  const admin = menu.querySelector<HTMLElement>('[data-account-admin]');
+  if (admin) admin.hidden = !s.admin;
   const name = menu.querySelector<HTMLElement>('[data-account-name]');
   if (name) name.textContent = s.user.name;
   const avatar = menu.querySelector<HTMLElement>('[data-account-avatar]');
