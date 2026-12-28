@@ -377,5 +377,5 @@ src/
 ## Ideas
 
 - [x] Google sign-in on the website
-- [ ] Google sign-in for the Android app (Android OAuth client, `idToken` sign-in)
+- [x] Google sign-in for the Android app (Android OAuth client, `idToken` sign-in)
 - [ ] Android app on top of `/api/v1`
