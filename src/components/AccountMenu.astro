@@ -60,6 +60,7 @@ const item = 'flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text
           <a class={item} href="/account?tab=picks">Pick lists</a>
           <a class={item} href="/account?tab=settings">Settings and alerts</a>
           <a class={item} href="/account?tab=settings#profile" data-account-profile>Public profile</a>
+          <a class={`${item} font-semibold text-primary`} href="/admin" hidden data-account-admin>Admin</a>
           <div class="mt-1 border-t border-line pt-1">
             <button type="button" class={`${item} text-muted hover:text-ink`} data-sign-out>Sign out</button>
           </div>

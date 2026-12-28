@@ -1,0 +1,39 @@
+---
+/** A blog post on /blog, the home page and "Written about this": cover, title, summary, date and reading time. */
+import type { PostSummary } from '../lib/posts';
+import { clip, formatDate } from '../lib/format';
+interface Props {
+  item: PostSummary;
+  /** Small: one line with a thumbnail ("Written about this"). */
+  compact?: boolean;
+}
+const { item, compact = false } = Astro.props;
+const date = formatDate(item.date.slice(0, 10));
+---
+
+{compact ? (
+  <li>
+    <a href={item.path} class="flex items-center gap-3 rounded-2xl bg-surface p-2 ring-1 ring-line hover:bg-primary-soft" data-post-card={item.slug}>
+      {item.cover ? <img src={item.cover.small} alt="" loading="lazy" class={`h-12 shrink-0 rounded-lg object-cover ${item.cover.wide ? 'w-20' : 'w-9'}`} /> : <span class="h-12 w-20 shrink-0 rounded-lg bg-ink/10"></span>}
+      <span class="min-w-0">
+        <span class="line-clamp-2 text-sm font-semibold">{item.title}</span>
+        <span class="block text-xs text-muted">{date} · {item.readingMinutes} min read</span>
+      </span>
+    </a>
+  </li>
+) : (
+  <li class="h-full">
+    <a href={item.path} class="flex h-full flex-col overflow-hidden rounded-3xl bg-surface shadow-soft ring-1 ring-line hover:ring-primary" data-post-card={item.slug}>
+      {item.cover ? (
+        <img src={item.cover.small} alt="" loading="lazy" width="780" height="439" class={`aspect-video w-full bg-ink/10 object-cover ${item.cover.wide ? '' : 'object-top'}`} />
+      ) : (
+        <span class="block aspect-video w-full bg-primary-soft"></span>
+      )}
+      <span class="flex flex-1 flex-col p-4">
+        <span class="text-xs font-semibold uppercase tracking-widest text-primary">{date} · {item.readingMinutes} min read</span>
+        <span class="mt-1 line-clamp-3 font-display text-lg leading-snug">{item.title}</span>
+        {item.summary && <span class="mt-1 line-clamp-3 text-sm text-muted">{clip(item.summary, 200)}</span>}
+      </span>
+    </a>
+  </li>
+)}

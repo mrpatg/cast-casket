@@ -136,6 +136,21 @@ const collectionSummaryProps: Record<string, Schema> = {
     updatedAt: dateTime(),
 };
 
+const mentionKind = oneOf(['movie', 'tv', 'person', 'list', 'collection']);
+const postSummaryProps: Record<string, Schema> = {
+  slug: str('Used in /blog/{slug}.'),
+  title: str(),
+  summary: nullable(str('One or two sentences: under the title, on cards, the meta description.')),
+  path: str('e.g. /blog/the-stars-we-lost-in-2026'),
+  url: url(),
+  author: str('Byline (the site name unless set).'),
+  date: dateTime('When it went (or goes) live.'),
+  updatedAt: dateTime(),
+  readingMinutes: int(),
+  cover: nullable(ref('PostCover')),
+  mentions: arr(ref('PostMention'), 'What the post embeds or links to, in order of first appearance.'),
+};
+
 const schemas: Record<string, Schema> = {
   Error: obj({ error: str('What went wrong, in plain words.') }, { description: 'Every error has this shape, with a fitting HTTP status.' }),
   LifeStatus: oneOf(['alive', 'dead', 'unknown'], 'dead: a death is on record (`died` is null when only the decade or century is known). alive: a birth date, no death date, age 105 or under. unknown: anything else.'),
@@ -419,6 +434,27 @@ const schemas: Record<string, Schema> = {
   ),
   CollectionState: oneOf(['draft', 'scheduled', 'live', 'ended', 'archived'], 'Worked out from the dates: draft (not published), scheduled (starts later), live, ended (its end date passed; in the archive), archived (by hand). The public API only shows live, ended and archived.'),
   CollectionSummary: obj(collectionSummaryProps),
+  PostState: oneOf(['draft', 'scheduled', 'live', 'archived'], 'Worked out from the fields: draft (not published), scheduled (publishAt still ahead), live, archived (by hand: still readable at its link, but off the blog, the feed and "Written about this"). The public API shows live and archived posts.'),
+  PostMention: obj({
+    kind: mentionKind,
+    ref: str('TMDB id (movie, tv, person) or slug (list, collection), as text. Together with kind it is the ref, e.g. "movie:603".'),
+    name: str(),
+    path: str('The page on this site, e.g. /movie/603-the-matrix.'),
+    image: nullable(url('Poster or photo.')),
+    year: nullable(int('Movies and shows: first year.')),
+  }),
+  PostCover: obj({
+    ref: str('The mention whose image it is, e.g. "movie:603".'),
+    small: url(),
+    large: url(),
+    wide: bool('A backdrop (16:9) rather than a portrait photo or poster.'),
+  }),
+  PostSummary: obj(postSummaryProps),
+  Post: obj({
+    ...postSummaryProps,
+    state: oneOf(['live', 'archived'], 'Archived posts stay readable but are off the blog and the feed.'),
+    html: str('The body as HTML. Embedded cards are plain links in `<p class="cc-embed">` with `data-embed="movie:603"`; every link is absolute.'),
+  }),
   CollectionTitle: obj({
     kind: oneOf(['movie', 'tv']),
     id: tmdbId(),
@@ -754,7 +790,7 @@ const paths: Record<string, Record<string, Schema>> = {
   [`${V1}/me/stats`]: {
     get: {
       tags: ['Account'], summary: 'Header score: name, photo and alive/dead tally', operationId: 'getMyStats', security: signedIn,
-      responses: { '200': ok(obj({ user: obj({ name: str(), image: nullable(url()) }), profile: obj({ public: bool(), path: str() }), tally: ref('MyTally') })), ...meErrors },
+      responses: { '200': ok(obj({ user: obj({ name: str(), image: nullable(url()) }), profile: obj({ public: bool(), path: str() }), tally: ref('MyTally'), admin: bool('True for the site owner (a confirmed ADMIN_EMAILS address): the menu shows an Admin link.') })), ...meErrors },
     },
   },
   [`${V1}/me/favorites`]: {
@@ -823,6 +859,25 @@ const paths: Record<string, Record<string, Schema>> = {
       description: 'Its people with alive/dead status (same rules as cast lists) and its movies and shows with their saved cast tallies. Drafts and scheduled collections are 404. Cached 5 minutes.',
       parameters: [pathParam('slug', 'Collection slug.', { type: 'string' })],
       responses: { '200': ok(ref('Collection')), '404': err('No such public collection.'), '500': err('Something went wrong.') },
+    },
+  },
+  [`${V1}/posts`]: {
+    get: {
+      tags: ['Blog'], summary: 'Blog posts, newest first', operationId: 'listPosts',
+      description: 'Live posts, newest first. `about` keeps the posts that mention one movie, show, person, list or collection (the "Written about this" strip on those pages). Cached 5 minutes.',
+      parameters: [
+        query('about', 'A ref: movie:603, tv:1100, person:31, list:most-gone or collection:holiday-classics.', { type: 'string', example: 'movie:603' }),
+        ...pageParams(12),
+      ],
+      responses: { '200': ok(obj({ items: arr(ref('PostSummary')), about: nullable(str('The ref asked for, normalized.')), ...pageFields })), '400': err('Bad about, page or limit.'), '500': err('Something went wrong.') },
+    },
+  },
+  [`${V1}/posts/{slug}`]: {
+    get: {
+      tags: ['Blog'], summary: 'One blog post', operationId: 'getPost',
+      description: 'Its HTML, cover and what it mentions. Drafts and scheduled posts are 404. Cached 5 minutes. For the web page with cards, open `path`.',
+      parameters: [pathParam('slug', 'Post slug.', { type: 'string' })],
+      responses: { '200': ok(ref('Post')), '404': err('No such public post.'), '500': err('Something went wrong.') },
     },
   },
   [`${V1}/picks/{id}`]: {
@@ -1085,6 +1140,65 @@ adminPaths[`${V1}/admin/collections/{id}/items/{ref}`] = {
   },
 };
 
+const postId = pathParam('id', 'Post id (numeric; stays the same when the slug changes).');
+const postFields = {
+  title: str('Up to 140 characters.'),
+  slug: str('Lowercase letters, digits and hyphens. Default: from the title.'),
+  summary: nullable(str('Up to 320 characters.')),
+  body: str('The post in Markdown. A line that is only `{{movie:603}}` (or tv:, person:, list:, collection:, with an optional caption after the ref) embeds a card; `[text](movie:603)` and links to site pages count as mentions too. Raw HTML is shown as text. It may start with front matter (`---` lines with title, slug, summary, publish, author, note, cover), which fills those fields when they are not sent on their own.'),
+  cover: nullable(str('A mention to use as the cover ("movie:603"); null: the first one with an image.')),
+  author: nullable(str('Byline; null: the site name.')),
+  note: nullable(str('Only the owner sees it (sources, why this topic).')),
+  publishAt: nullable(dateTime('When it goes live once published; null: as soon as it is published. A date (2026-12-31) means midnight UTC.')),
+};
+const postErrors = { '400': err('Bad input (the message says what to fix, e.g. an unknown mention), or invalid JSON.'), '409': err('That slug is taken.'), '415': err('Not JSON.'), ...readOnly };
+adminPaths[`${V1}/admin/posts`] = {
+  get: {
+    tags: ['Admin'], summary: 'Blog posts: every one with its state, schedule, views and problems', operationId: 'adminPosts', security: adminReadSession,
+    description: 'Counts per state, the scheduled posts (soonest first), the limits, and every post (scheduled, drafts, live, archived). States are worked out from the fields on each read: nothing has to run for a scheduled post to go live. Also shown at /admin/posts.',
+    responses: { '200': ok(ref('PostsOverview')), ...adminErrors, ...adminLimited, ...adminFailed },
+  },
+  post: {
+    tags: ['Admin'], summary: 'Create a blog post', operationId: 'adminCreatePost', security: adminSession,
+    description: 'A draft unless `publish` is true (then live, or scheduled when `publishAt` is ahead; a `publishAt` already past means now). New people, movies and shows it mentions are looked up on TMDB (at most 25 per call, 40 mentions in all); a bad mention saves nothing.',
+    requestBody: body(obj({ ...postFields, publish: bool('Publish now (live, or scheduled when publishAt is ahead).') }, { optional: [...Object.keys(postFields).filter((k) => k !== 'body'), 'publish'] }), {
+      title: 'The movie stars we lost in 2026',
+      summary: 'Who died this year, and the casts they leave behind.',
+      body: 'It was a hard year for westerns.\n\n{{person:1}}\n\nSee also [the list](list:recent-deaths).',
+      publishAt: '2026-12-31T14:00:00Z',
+    }),
+    responses: { '200': ok(ref('AdminPostDetail')), ...postErrors, ...adminFailed },
+  },
+};
+adminPaths[`${V1}/admin/posts/preview`] = {
+  post: {
+    tags: ['Admin'], summary: 'Render a post without saving it', operationId: 'adminPreviewPost', security: adminSession,
+    description: 'What the editor preview shows: the HTML, mentions, cover and reading time for a `body` (front matter allowed). Looks up new mentions on TMDB like a save. `id` reuses that post\'s stored mentions. Saves nothing.',
+    requestBody: body(obj({ body: postFields.body, cover: postFields.cover, id: int('An existing post, to reuse its mentions.') }, { optional: ['cover', 'id'] }), { body: '{{movie:9001}}' }),
+    responses: { '200': ok(ref('PostPreview')), ...postErrors, ...adminFailed },
+  },
+};
+adminPaths[`${V1}/admin/posts/{id}`] = {
+  get: {
+    tags: ['Admin'], summary: 'One blog post with its Markdown', operationId: 'adminPost', security: adminReadSession,
+    parameters: [postId],
+    responses: { '200': ok(ref('AdminPostDetail')), '404': err('No such post, or not the owner.'), ...adminLimited, ...adminFailed },
+  },
+  patch: {
+    tags: ['Admin'], summary: 'Change a post, publish, unpublish, archive or unarchive it', operationId: 'adminUpdatePost', security: adminSession,
+    description: 'Any of the fields, and/or an `action`: publish (live, or scheduled by publishAt; a publishAt already past means now), unpublish (back to draft), archive, unarchive. A new `body` is rendered and its mentions looked up again.',
+    parameters: [postId],
+    requestBody: body(obj({ ...postFields, action: oneOf(['publish', 'unpublish', 'archive', 'unarchive']) }, { optional: [...Object.keys(postFields), 'action'] }), { action: 'publish', publishAt: '2026-12-31T14:00:00Z' }),
+    responses: { '200': ok(ref('AdminPostDetail')), ...postErrors, '404': err('No such post, or not the owner.'), ...adminFailed },
+  },
+  delete: {
+    tags: ['Admin'], summary: 'Delete a post for good', operationId: 'adminDeletePost', security: adminSession,
+    description: 'Removes the post, its mentions and its view counts. To take a post down but keep its link working, archive it instead.',
+    parameters: [postId],
+    responses: { '200': ok(obj({ deleted: { type: 'boolean', const: true }, id: int(), slug: str() })), ...readOnly, '404': err('No such post, or not the owner.'), ...adminFailed },
+  },
+};
+
 const counts = (description?: string) => map(num(), description);
 const followed = obj({ kind: ref('FavoriteKind'), id: tmdbId(), name: str(), path: nullable(str()), followers: int() });
 const jobProps: Record<string, Schema> = {
@@ -1126,7 +1240,46 @@ const adminCollectionProps: Record<string, Schema> = {
   problems: arr(str(), 'Things worth fixing, e.g. an empty collection.'),
 };
 
+const adminPostProps: Record<string, Schema> = {
+  ...postSummaryProps,
+  id: int('Stable id for the admin endpoints.'),
+  state: ref('PostState'),
+  published: bool('False while a draft.'),
+  public: bool('Anyone can read it at its link: live, or archived after being published.'),
+  publishAt: nullable(dateTime('Set publish time; null: when published.')),
+  publishedAt: nullable(dateTime('First published.')),
+  archivedAt: nullable(dateTime()),
+  createdAt: dateTime(),
+  createdBy: oneOf(['token', 'session']),
+  note: nullable(str('Owner-only note.')),
+  words: int(),
+  views: obj({ last7d: int(), last30d: int() }, { description: 'Page and API views (people, not bots).' }),
+  problems: arr(str(), 'Things worth fixing, e.g. no summary or no cover.'),
+};
+
 const adminSchemas: Record<string, Schema> = {
+  AdminPost: obj(adminPostProps),
+  AdminPostDetail: obj({
+    ...adminPostProps,
+    body: str('The Markdown as written (front matter removed).'),
+    html: str('Rendered, as the public API serves it.'),
+    coverChoices: arr(str(), 'Mentions with an image, usable as `cover`.'),
+  }),
+  PostsOverview: obj({
+    summary: obj({ draft: int(), scheduled: int(), live: int(), archived: int(), total: int() }),
+    upcoming: arr(obj({ id: int(), slug: str(), title: str(), at: dateTime() }), 'Scheduled posts, soonest first.'),
+    limits: obj({ maxMentions: int(), lookupsPerChange: int('New people, movies and shows looked up on TMDB per save.'), maxBodyChars: int(), homeMax: int('Latest posts on the home page.'), aboutMax: int('Posts in "Written about this".'), perPage: int(), feedMax: int('Posts in the RSS feed.'), cacheSeconds: int('How long public pages and answers are cached, so how late a scheduled post can show.') }),
+    posts: arr(ref('AdminPost'), 'Scheduled first, then drafts, live, archived; newest first within each.'),
+  }),
+  PostPreview: obj({
+    title: nullable(str('From the front matter, if any.')),
+    summary: nullable(str('From the front matter, if any.')),
+    html: str(),
+    mentions: arr(ref('PostMention')),
+    cover: nullable(ref('PostCover')),
+    words: int(),
+    readingMinutes: int(),
+  }),
   AdminCollection: obj(adminCollectionProps),
   AdminCollectionDetail: obj({
     ...adminCollectionProps,
@@ -1389,6 +1542,7 @@ const tags = [
   { name: 'Auth', description: 'Better Auth endpoints the app needs: sign up, sign in, sessions, email confirmation, password reset.' },
   { name: 'Account', description: 'Signed in: you and what you follow ("follow" is a favorite).' },
   { name: 'Pick lists', description: 'Named lineups of up to 20 people, shareable and followable.' },
+  { name: 'Blog', description: 'Posts by the site owner about movies, shows, people, lists and collections, linking to their pages. Also at /blog and /blog/rss.xml.' },
   { name: 'Collections', description: 'Hand-picked special collections of people, movies and shows (made by the site owner), with live, scheduled and archived ones.' },
   { name: 'Profiles', description: 'Opt-in public profiles.' },
   { name: 'Alerts', description: 'Death alert emails.' },

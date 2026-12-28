@@ -159,6 +159,24 @@ export const site = {
     partialTtl: 60 * 5,
   },
   /**
+   * Blog posts (src/lib/posts.ts, /blog): a post mentions (embeds or links)
+   * at most `maxMentions` things; one save looks up at most
+   * `lookupsPerChange` new people, movies and shows on TMDB. The home page
+   * shows the latest `homeMax`; title, person, list and collection pages show
+   * up to `aboutMax` posts that mention them. Public pages and answers are
+   * cached `cacheSeconds`, so a scheduled post shows within that long.
+   */
+  posts: {
+    maxMentions: 40,
+    lookupsPerChange: 25,
+    maxBodyChars: 60000,
+    homeMax: 3,
+    aboutMax: 3,
+    perPage: 12,
+    feedMax: 30,
+    cacheSeconds: 300,
+  },
+  /**
    * Special collections (src/lib/collections.ts, /collections): at most
    * `maxItems` people, movies and shows each; one change looks up at most
    * `lookupsPerChange` new items on TMDB (Workers limit subrequests). The

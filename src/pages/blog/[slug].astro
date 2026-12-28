@@ -1,0 +1,116 @@
+---
+/**
+ * /blog/{slug} — one blog post: title, date, cover, the body with its
+ * embed cards (people with status, titles with their saved tally), and what
+ * it mentions. Drafts and scheduled posts are 404, except to the signed-in
+ * owner, who sees a preview with its state. Archived posts stay readable
+ * (noindex). Public views are counted for the admin API (interest_day, kind "post").
+ */
+import Layout from '../../layouts/Layout.astro';
+import ErrorState from '../../components/ErrorState.astro';
+import PostEmbed from '../../components/PostEmbed.astro';
+import { postView, type PostView } from '../../lib/posts';
+import { recordView } from '../../lib/community';
+import { isAdmin } from '../../lib/admin';
+import { looksSignedIn } from '../../lib/auth';
+import { ldScript } from '../../lib/seo';
+import { formatDate } from '../../lib/format';
+import { site } from '../../config/site';
+import { BACKDROP_SIZE } from '../../lib/og-meta';
+
+const slug = Astro.params.slug ?? '';
+let p: PostView | null = null;
+let failed = false;
+let preview = false;
+try {
+  p = await postView(slug);
+} catch (err) {
+  const status = (err as { status?: number }).status;
+  if (status === 404 && looksSignedIn(Astro.request) && (await isAdmin(Astro.request))) {
+    try {
+      p = await postView(slug, { preview: true });
+      preview = true;
+    } catch {
+      // Not there at all.
+    }
+  } else if (status !== 404) {
+    failed = true;
+    console.error('post page failed', err);
+  }
+}
+if (!p) Astro.response.status = failed ? 500 : 404;
+if (!p || preview) Astro.response.headers.set('cache-control', 'private, no-store');
+if (p && !preview) recordView('post', p.id, Astro.request);
+
+const archived = p?.state === 'archived';
+const ld = p && !preview && !archived
+  ? {
+      '@context': 'https://schema.org',
+      '@type': 'BlogPosting',
+      headline: p.title,
+      ...(p.summary ? { description: p.summary } : {}),
+      url: p.url,
+      mainEntityOfPage: p.url,
+      datePublished: p.date,
+      dateModified: p.updatedAt,
+      ...(p.cover ? { image: p.cover.large } : {}),
+      author: { '@type': p.author === site.name ? 'Organization' : 'Person', name: p.author },
+      publisher: { '@type': 'Organization', name: site.name, url: site.url },
+      ...(p.mentions.length
+        ? { about: p.mentions.filter((m) => m.kind !== 'list' && m.kind !== 'collection').slice(0, 20).map((m) => ({ '@type': m.kind === 'person' ? 'Person' : m.kind === 'movie' ? 'Movie' : 'TVSeries', name: m.name, url: `${site.url}${m.path}` })) }
+        : {}),
+    }
+  : null;
+const kindLabel = { movie: 'Movie', tv: 'Show', person: 'Person', list: 'List', collection: 'Collection' } as const;
+---
+
+<Layout
+  title={p ? p.title : 'Post not found'}
+  description={p?.summary ?? undefined}
+  image={p?.cover?.large ?? null}
+  imageSize={p?.cover?.wide ? BACKDROP_SIZE : null}
+  imageWide={p?.cover?.wide ?? false}
+  imageAlt={p?.title}
+  ogType={p ? 'article' : undefined}
+  noindex={!p || preview || archived}
+>
+  {ld && <script type="application/ld+json" slot="head" set:html={ldScript(ld)} />}
+  <link rel="alternate" type="application/rss+xml" title={`${site.name} blog`} href="/blog/rss.xml" slot="head" />
+  {p ? (
+    <article class="mx-auto max-w-2xl pt-8" data-post-page={p.slug} data-state={p.state}>
+      {preview && (
+        <p class="mb-4 rounded-2xl bg-primary-soft px-4 py-3 text-sm" data-preview>
+          <strong>Preview ({p.state}).</strong> Only you can see this.
+          {p.state === 'scheduled' && ` Goes live ${formatDate(p.date.slice(0, 10))}.`}
+          {' '}<a class="font-semibold text-primary hover:underline" href={`/admin/posts/${p.id}`}>Edit</a>
+        </p>
+      )}
+      {archived && <p class="mb-4 rounded-2xl bg-surface px-4 py-3 text-sm text-muted ring-1 ring-line" data-archived>This post is in the archive. The pages it links to have the latest numbers.</p>}
+      <p class="text-sm font-semibold uppercase tracking-widest text-primary"><a href="/blog" class="hover:underline">Blog</a></p>
+      <h1 class="mt-1 font-display text-3xl leading-tight sm:text-4xl">{p.title}</h1>
+      {p.summary && <p class="mt-3 text-lg text-muted" data-summary>{p.summary}</p>}
+      <p class="mt-3 text-sm text-muted">
+        <span>{p.author}</span> · <time datetime={p.date}>{formatDate(p.date.slice(0, 10))}</time> · {p.readingMinutes} min read
+      </p>
+      {p.cover?.wide && <img src={p.cover.large} alt="" width="1280" height="720" class="mt-6 aspect-video w-full rounded-3xl bg-ink/10 object-cover shadow-soft" data-cover />}
+
+      <div class="post-body mt-8" data-post-body>
+        {p.segments.map((s) => ('html' in s ? <Fragment set:html={s.html} /> : <PostEmbed embed={s.embed} />))}
+      </div>
+
+      {p.mentions.length > 0 && (
+        <section class="mt-12 border-t border-line pt-6" aria-labelledby="mentions-heading" data-mentions>
+          <h2 id="mentions-heading" class="font-display text-lg">In this post</h2>
+          <ul class="mt-3 flex flex-wrap gap-2 text-sm">
+            {p.mentions.map((m) => (
+              <li><a href={m.path} class="inline-flex items-center gap-1.5 rounded-lg bg-surface px-2.5 py-1 ring-1 ring-line hover:bg-primary-soft"><span class="text-xs text-muted">{kindLabel[m.kind]}</span>{m.name}{m.year ? ` (${m.year})` : ''}</a></li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <p class="mt-10 text-sm"><a href="/blog" class="font-semibold text-primary hover:underline">← All posts</a></p>
+    </article>
+  ) : (
+    <ErrorState title={failed ? 'Something went wrong' : 'Post not found'} message={failed ? "This post didn't load. Please try again." : "There's no post at this link."} />
+  )}
+</Layout>

@@ -4,6 +4,8 @@ import SearchBox from '../components/SearchBox.astro';
 import TitleTile from '../components/TitleTile.astro';
 import DeathRow from '../components/DeathRow.astro';
 import CollectionCard from '../components/CollectionCard.astro';
+import PostCard from '../components/PostCard.astro';
+import { latestPosts, type PostSummary } from '../lib/posts';
 import { featuredCollections, type CollectionSummary } from '../lib/collections';
 import { site } from '../config/site';
 import { homeExamples } from '../config/examples';
@@ -13,6 +15,8 @@ let losses: ListTitle[] = [];
 let deaths: ListDeath[] = [];
 // Featured special collections (src/lib/collections.ts) are pinned above the lists while live.
 const featuredPromise: Promise<CollectionSummary[]> = featuredCollections();
+// The newest blog posts (src/lib/posts.ts), edge cached.
+const postsPromise: Promise<PostSummary[]> = latestPosts();
 try {
   // Items only (no totals or genre counts), from the edge cache: this is the busiest page.
   [losses, deaths] = await Promise.all([
@@ -23,6 +27,7 @@ try {
   console.error('home lists failed', err);
 }
 const featured = await featuredPromise;
+const posts = await postsPromise;
 const examples = homeExamples();
 ---
 
@@ -54,6 +59,16 @@ const examples = homeExamples();
         <a class="text-sm font-semibold text-primary hover:underline" href="/collections">All collections</a>
       </div>
       <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{featured.map((c) => <CollectionCard item={c} large={featured.length === 1} />)}</ul>
+    </section>
+  )}
+
+  {posts.length > 0 && (
+    <section class="mt-16" aria-labelledby="blog-heading" data-home-posts>
+      <div class="flex items-end justify-between gap-3">
+        <h2 id="blog-heading" class="font-display text-xl">From the blog</h2>
+        <a class="text-sm font-semibold text-primary hover:underline" href="/blog">All posts</a>
+      </div>
+      <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{posts.map((p) => <PostCard item={p} />)}</ul>
     </section>
   )}
 

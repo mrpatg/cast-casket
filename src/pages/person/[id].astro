@@ -15,6 +15,7 @@ import InterestChart from '../../components/InterestChart.astro';
 import { accentStyle } from '../../lib/accent';
 import FollowPrompt from '../../components/FollowPrompt.astro';
 import ReportMistake from '../../components/ReportMistake.astro';
+import AboutPosts from '../../components/AboutPosts.astro';
 import { authConfigured, looksSignedIn } from '../../lib/auth';
 
 const id = parseId(Astro.params.id);
@@ -130,6 +131,8 @@ const ld = p && {
           </div>
         </div>
       </section>
+
+      <AboutPosts kind="person" ref={p.id} class="mt-6" />
 
       {(creditItems.length > 0 || browsing) && (
         <section class="mt-4" aria-labelledby="known-for" id="credits" data-browse>

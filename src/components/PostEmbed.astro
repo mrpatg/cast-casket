@@ -1,0 +1,33 @@
+---
+/** One embed card in a blog post ({{movie:603}} and friends): the same tiles the rest of the site uses, with an optional caption. */
+import type { Embed } from '../lib/posts';
+import PersonTile from './PersonTile.astro';
+import TitleTile from './TitleTile.astro';
+import CollectionCard from './CollectionCard.astro';
+interface Props {
+  embed: Embed;
+}
+const { embed } = Astro.props;
+---
+
+<figure class="post-embed" data-embed={embed.ref}>
+  <ul class="grid gap-2">
+    {embed.kind === 'person' && (
+      <PersonTile id={embed.person.id} name={embed.person.name} path={embed.person.path} photo={embed.person.photo?.small ?? null} status={embed.person.status} born={embed.person.born} died={embed.person.died} age={embed.person.age} />
+    )}
+    {(embed.kind === 'movie' || embed.kind === 'tv') && <TitleTile item={embed.title} />}
+    {embed.kind === 'collection' && (embed.collection ? <CollectionCard item={embed.collection} /> : (
+      <li><a href={embed.path} class="block rounded-2xl bg-surface p-4 font-semibold ring-1 ring-line hover:bg-primary-soft">{embed.name}</a></li>
+    ))}
+    {embed.kind === 'list' && (
+      <li>
+        <a href={embed.path} class="block rounded-2xl bg-surface p-4 ring-1 ring-line hover:bg-primary-soft">
+          <span class="text-xs font-semibold uppercase tracking-widest text-primary">List</span>
+          <span class="mt-0.5 block font-semibold">{embed.name}</span>
+          <span class="mt-0.5 block text-sm text-muted">{embed.description}</span>
+        </a>
+      </li>
+    )}
+  </ul>
+  {embed.caption && <figcaption class="mt-1.5 text-sm text-muted">{embed.caption}</figcaption>}
+</figure>

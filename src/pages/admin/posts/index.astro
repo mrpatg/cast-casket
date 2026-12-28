@@ -1,0 +1,77 @@
+---
+/**
+ * /admin/posts — the owner's list of blog posts: every one with its state
+ * (draft, scheduled, live, archived), date, views and problems, and a button
+ * to write a new one (/admin/posts/new). Signed-in owner only (isAdmin);
+ * 404 for everyone else. Same data as GET /api/v1/admin/posts.
+ */
+import Layout from '../../../layouts/Layout.astro';
+import { isAdmin } from '../../../lib/admin';
+import { looksSignedIn } from '../../../lib/auth';
+import { postsOverview } from '../../../lib/posts';
+
+if (!looksSignedIn(Astro.request) && !Astro.request.headers.get('authorization')) return Astro.rewrite('/404');
+if (!(await isAdmin(Astro.request))) return Astro.rewrite('/404');
+Astro.response.headers.set('cache-control', 'private, no-store');
+
+const o = await postsOverview();
+const when = (iso: string | null) => (iso ? `${iso.slice(0, 10)} ${iso.slice(11, 16)} UTC` : '—');
+const tone: Record<string, string> = {
+  live: 'bg-alive text-canvas',
+  scheduled: 'bg-primary text-primary-foreground',
+  draft: 'bg-canvas text-ink ring-1 ring-line',
+  archived: 'bg-canvas text-muted ring-1 ring-line',
+};
+---
+
+<Layout title="Blog posts" noindex>
+  <section class="mx-auto max-w-4xl pt-8" data-posts-admin>
+    <p class="text-sm font-semibold uppercase tracking-widest text-primary"><a href="/admin" class="hover:underline">Admin</a></p>
+    <div class="mt-1 flex flex-wrap items-end justify-between gap-3">
+      <h1 class="font-display text-3xl">Blog posts</h1>
+      <a href="/admin/posts/new" class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90" data-new-post>Write a post</a>
+    </div>
+    <p class="mt-1 text-sm text-muted">
+      Drafts stay private. Published posts go live at their publish time by themselves (public pages update within {Math.round(o.limits.cacheSeconds / 60)} minutes), show on the home page and <a class="text-primary hover:underline" href="/blog">/blog</a>, and appear as "Written about this" on every page they mention.
+      Same data: <a class="text-primary hover:underline" href="/api/v1/admin/posts">/api/v1/admin/posts</a>.
+    </p>
+    <dl class="mt-4 grid grid-cols-4 gap-2 text-center text-sm" data-summary>
+      {(['live', 'scheduled', 'draft', 'archived'] as const).map((s) => (
+        <div class="rounded-2xl bg-surface p-2 ring-1 ring-line"><dt class="text-muted">{s}</dt><dd class="font-display text-xl" data-count={s}>{o.summary[s]}</dd></div>
+      ))}
+    </dl>
+    {o.upcoming.length > 0 && (
+      <p class="mt-3 text-sm" data-upcoming><span class="text-muted">Next:</span> {o.upcoming.slice(0, 3).map((u) => `${u.title} goes live ${when(u.at)}`).join(' · ')}</p>
+    )}
+
+    {o.posts.length === 0 ? (
+      <p class="mt-8 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line">No posts yet. <a class="font-semibold text-primary hover:underline" href="/admin/posts/new">Write the first one.</a></p>
+    ) : (
+      <ul class="mt-6 space-y-3">
+        {o.posts.map((p) => (
+          <li class="rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line" data-admin-post={p.id} data-state={p.state}>
+            <div class="flex gap-4">
+              {p.cover ? <img src={p.cover.small} alt="" loading="lazy" class="hidden h-20 w-32 shrink-0 rounded-xl object-cover sm:block" /> : <span class="hidden h-20 w-32 shrink-0 rounded-xl bg-ink/10 sm:block"></span>}
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <a class="font-semibold hover:underline" href={`/admin/posts/${p.id}`}>{p.title}</a>
+                  <span class={`rounded-full px-2 py-0.5 text-xs font-semibold ${tone[p.state]}`} data-state-badge>{p.state}</span>
+                </div>
+                <p class="mt-1 text-sm text-muted">
+                  {p.state === 'scheduled' ? `Goes live ${when(p.date)}` : p.state === 'draft' ? (p.publishAt ? `Planned for ${when(p.publishAt)}` : `Updated ${when(p.updatedAt)}`) : `Published ${when(p.date)}`}
+                  {' · '}{p.words} words · {p.mentions.length} mentions · views 7d {p.views.last7d}, 30d {p.views.last30d}
+                </p>
+                {p.note && <p class="mt-1 line-clamp-2 text-xs text-muted">Note: {p.note}</p>}
+                {p.problems.map((x) => <p class="mt-1 text-sm text-danger" data-problem>{x}</p>)}
+                <p class="mt-2 flex flex-wrap gap-3 text-sm">
+                  <a class="font-semibold text-primary hover:underline" href={`/admin/posts/${p.id}`}>Edit</a>
+                  <a class="font-semibold text-primary hover:underline" href={p.path}>{p.public ? 'View' : 'Preview'}</a>
+                </p>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    )}
+  </section>
+</Layout>

@@ -45,6 +45,7 @@ src/
   lib/favorites.ts      # favorites (movie, tv, person); names/images always fetched from TMDB
   lib/picks.ts          # pick lists: create/rename/reorder/delete, add/remove people (max 20), getPickList(), follow others' lists (table pick_follow)
   lib/collections.ts    # special collections (tables collection, collection_item): owner-curated, drafts, schedule, featured on home, archive; /collections, /api/v1/admin/collections
+  lib/posts.ts          # blog posts (tables post, post_mention): Markdown + {{movie:603}} embeds, drafts, schedule, archive; /blog, /admin/posts, /api/v1/posts, /api/v1/admin/posts
   lib/tally.ts          # per-user alive/dead tally (header score, account page), cached; dropped on follow/pick changes (tally-key.ts)
   lib/profile.ts        # opt-in public profiles (/u/{handle}, table profile): settings, headline death stats over follows and picks
   lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
@@ -147,7 +148,7 @@ src/
   `parse`, `load` (build the item list, maybe over several runs) and
   `process` (one item). The cron's own steps (refresh, alerts, cleanup) are
   timed and recorded in `status:cron-history`; job details stay off the
-  public status. The jobs and collections endpoints are the owner APIs that also take a
+  public status. The jobs, collections and posts endpoints are the owner APIs that also take a
   signed-in owner session (`withAdmin`), so their pages can drive them.
 - **Genres, filters and pages.** Saved titles keep TMDB genre ids
   (`title.genre_ids`, "|18|35|"; null until known, filled by the `genres`
@@ -253,6 +254,19 @@ src/
   (`peopleWithStatus()`), titles show saved tallies (D1 only). Items are looked up on TMDB
   when added (at most `site.collections.lookupsPerChange` per change). Views are counted in
   `interest_day` with kind `collection` and the row id.
+- **Blog** (`lib/posts.ts`, `/blog`, `/blog/{slug}`, `/blog/rss.xml`, `/admin/posts`,
+  `/api/v1/posts`, `/api/v1/admin/posts`). Commentary about the permanent pages: facts stay on movie,
+  show, person, list and collection pages; posts embed and link them. Markdown with shortcode lines
+  (`{{movie:603}}`, `{{person:31 caption}}`, `{{list:most-gone}}`, `{{collection:slug}}`) and ref links
+  (`[x](movie:603)`); raw HTML is escaped. Rendered once on save (embeds become `<cc-embed>` tags),
+  mentions stored in `post_mention` (looked up on TMDB on save, at most `site.posts.lookupsPerChange`),
+  so a view reads D1 only (people status via one batched `peopleWithStatus()`). States (draft,
+  scheduled, live, archived) are worked out on read like collections. "Written about this"
+  (`AboutPosts`, `postsAbout()`) sits on title, person, list and collection pages: edge cached
+  (`readCacheSeconds()`), one indexed check first; never add more per-view work there. The home page
+  shows `latestPosts()`. Live posts are in `pageEntries()`. Views count in `interest_day` (kind `post`).
+  `/admin` is the owner hub (posts, collections, jobs, content, reports); `/api/v1/me/stats` returns
+  `admin` so the header menu shows it.
 - **Account page and header.** `/account` has three tabs (`?tab=`): Following
   (default: people, then movies and shows with their cast counts), Pick lists
   (yours, then ones you follow) and Settings (alerts, public profile). Sign out

@@ -555,3 +555,76 @@ export const collectionItem = sqliteTable(
   },
   (t) => [primaryKey({ columns: [t.collectionId, t.kind, t.tmdbId] })],
 );
+
+/**
+ * Blog posts (src/lib/posts.ts): the owner's commentary about movies, shows,
+ * people, lists and collections, at /blog/{slug}. Written in Markdown with
+ * embed shortcodes ({{movie:603}}) through /api/v1/admin/posts (or
+ * /admin/posts). The state is worked out from the fields, never stored:
+ * draft until published; scheduled until `publish_at`; then live; archived
+ * once archived by hand (still readable at its link, but off the blog, the
+ * home page, the feed and the sitemap).
+ */
+export const post = sqliteTable(
+  'post',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    /** Lowercase letters, digits and hyphens; unique; the page is /blog/{slug}. */
+    slug: text('slug').notNull().unique(),
+    title: text('title').notNull(),
+    /** One or two sentences: under the title, on cards, the meta description. */
+    summary: text('summary'),
+    /** The post as written (Markdown with embed shortcodes). */
+    body: text('body').notNull(),
+    /** Rendered at save time; embeds are <cc-embed ref="movie:603"> tags filled in when the page is drawn. */
+    html: text('html').notNull(),
+    /** Words in the body, for the reading time. */
+    words: integer('words').notNull().default(0),
+    /** The mention whose backdrop (or photo) is the cover, e.g. "movie:603"; null: the first one that has one. */
+    coverRef: text('cover_ref'),
+    /** TMDB image path of the cover, worked out on save. */
+    coverPath: text('cover_path'),
+    /** Byline; null: the site name. */
+    author: text('author'),
+    /** Owner-only note (e.g. why this topic, sources). Never shown publicly. */
+    note: text('note'),
+    published: integer('published', { mode: 'boolean' }).notNull().default(false),
+    /** Unix seconds; null means "as soon as it's published". */
+    publishAt: integer('publish_at'),
+    archivedAt: integer('archived_at'),
+    /** "token" (ADMIN_TOKEN) or "session" (signed-in owner). */
+    createdBy: text('created_by').notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    /** First published. */
+    publishedAt: integer('published_at'),
+  },
+  (t) => [index('post_live_idx').on(t.published, t.archivedAt, t.publishAt)],
+);
+
+/**
+ * What a post mentions (embeds and links), in order of first appearance.
+ * Names and images come from TMDB (people, movies, shows) or the site's own
+ * lists and collections when the post is saved. Feeds "Written about this"
+ * on those pages and /api/v1/posts?about=.
+ */
+export const postMention = sqliteTable(
+  'post_mention',
+  {
+    postId: integer('post_id')
+      .notNull()
+      .references(() => post.id, { onDelete: 'cascade' }),
+    /** "movie", "tv", "person", "list" or "collection". */
+    kind: text('kind').notNull(),
+    /** TMDB id for movie/tv/person, the slug for list/collection. */
+    ref: text('ref').notNull(),
+    name: text('name').notNull(),
+    /** TMDB poster or profile path, or null. */
+    imagePath: text('image_path'),
+    /** TMDB backdrop path (movies and shows), or null. */
+    backdropPath: text('backdrop_path'),
+    year: integer('year'),
+    position: integer('position').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.postId, t.kind, t.ref] }), index('post_mention_ref_idx').on(t.kind, t.ref)],
+);

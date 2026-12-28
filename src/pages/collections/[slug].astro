@@ -11,6 +11,7 @@ import ErrorState from '../../components/ErrorState.astro';
 import PersonTile from '../../components/PersonTile.astro';
 import StatusBar from '../../components/StatusBar.astro';
 import TitleTile from '../../components/TitleTile.astro';
+import AboutPosts from '../../components/AboutPosts.astro';
 import { getCollection, type Collection } from '../../lib/collections';
 import { recordView } from '../../lib/community';
 import { isAdmin } from '../../lib/admin';
@@ -123,6 +124,7 @@ const firstImage = c?.people.find((p) => p.photo)?.photo?.large ?? c?.titles.fin
       )}
 
       {!c.counts.total && <p class="mt-6 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line">Nothing in this collection yet.</p>}
+      {!preview && <AboutPosts kind="collection" ref={c.slug} class="mt-10" />}
     </section>
   ) : (
     <ErrorState title={failed ? 'Lookup failed' : 'No collection here'} message={failed ? 'Something went wrong. Please try again.' : "That link doesn't match any collection. It may have ended."} />

@@ -1,0 +1,23 @@
+---
+/**
+ * "Written about this": live blog posts that mention this movie, show,
+ * person, list or collection. One edge-cached D1 read (most pages have no
+ * posts: an indexed check, then nothing). Shows nothing when there are none.
+ */
+import PostCard from './PostCard.astro';
+import { postsAbout, type MentionKind } from '../lib/posts';
+interface Props {
+  kind: MentionKind;
+  ref: string | number;
+  class?: string;
+}
+const { kind, ref, class: cls = 'mt-8' } = Astro.props;
+const posts = await postsAbout(kind, ref);
+---
+
+{posts.length > 0 && (
+  <section class={cls} aria-labelledby={`about-posts-${kind}`} data-about-posts>
+    <h2 id={`about-posts-${kind}`} class="font-display text-xl">Written about this</h2>
+    <ul class="mt-3 grid gap-2 sm:grid-cols-2">{posts.map((p) => <PostCard item={p} compact />)}</ul>
+  </section>
+)}
