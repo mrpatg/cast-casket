@@ -619,6 +619,21 @@
       }
     },
     {
+      "id": "sign-in-google",
+      "feature": "auth",
+      "$comment": "Sent with a Google ID token, which answers with a session. Without one (the website) the same endpoint answers with a url to open.",
+      "method": "POST",
+      "path": "/api/auth/sign-in/social",
+      "external": "Better Auth; usually not in the v1 OpenAPI spec",
+      "body": [
+        "provider",
+        "idToken"
+      ],
+      "response": {
+        "$use": "AuthResult"
+      }
+    },
+    {
       "id": "sign-out",
       "feature": "auth",
       "method": "POST",
