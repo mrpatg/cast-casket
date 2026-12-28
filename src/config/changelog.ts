@@ -17,6 +17,12 @@ export interface ChangelogEntry {
 
 export const changelog: ChangelogEntry[] = [
   {
+    date: '2026-12-28',
+    pr: 98,
+    title: 'API docs cover Google sign-in from the app',
+    changes: ['The API docs now explain how the Android app signs people in with the Google account on their phone.'],
+  },
+  {
     date: '2026-12-26',
     pr: 92,
     title: 'Clearer record of list problems',
