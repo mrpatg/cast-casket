@@ -7,8 +7,11 @@
  *
  * A credit scores by how many people voted for the title on TMDB (square
  * root, so an older classic isn't buried by a recent blockbuster), less for
- * smaller parts: movies by billing, shows by number of episodes. The best
+ * smaller parts: movies by billing, shows by number of episodes (a guest spot
+ * in a hit counts for little, years on a show for nearly all of it). The best
  * credit is what they're known for; the best five added up are their fame.
+ * Only the result is kept: after changing how credits score, raise
+ * SCORING_VERSION so everyone is looked up again.
  */
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
@@ -38,13 +41,19 @@ interface Credit {
   episode_count?: number;
 }
 
+/** Raise when score() or bestKnown() changes: the next hourly run starts the lookups over, newest first (queueBestKnown() in jobs.ts). */
+export const SCORING_VERSION = 2;
+
 /** Playing themselves (talk shows, documentaries, award nights) isn't what an actor is known for. */
 const AS_SELF = /^(self|himself|herself|themselves)\b|archive footage/i;
 
 const score = (c: Credit): number => {
   const votes = c.vote_count ?? 0;
-  if (c.media_type === 'tv') return Math.sqrt(votes * 3) * Math.min(1, (c.episode_count ?? 1) / 10);
-  return Math.sqrt(votes) / (1 + ((c.order ?? 10) / 4) ** 1.5);
+  if (c.media_type === 'tv') {
+    const episodes = c.episode_count ?? 1;
+    return Math.sqrt(votes) * (episodes / (episodes + 20));
+  }
+  return Math.sqrt(votes) / (1 + ((c.order ?? 10) / 6) ** 1.5);
 };
 
 /** Works out fame and best-known title from TMDB credits. */

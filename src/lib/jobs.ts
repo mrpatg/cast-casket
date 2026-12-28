@@ -17,7 +17,7 @@
  */
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
-import { lookUpMonth, monthsToLookUp } from './best-known';
+import { lookUpMonth, monthsToLookUp, SCORING_VERSION } from './best-known';
 import { savedKeys, saveTitle, setGenres } from './lists';
 import { buildMovie, buildTv } from './titles';
 import { tmdb, UpstreamError, type TmdbMovie, type TmdbTv } from './tmdb';
@@ -328,7 +328,7 @@ const bestKnown: JobType = {
   priority: 8,
   defaultBatchSize: 2,
   params: {},
-  parse: () => ({}),
+  parse: () => ({ scoring: SCORING_VERSION }),
   async load() {
     return { items: (await monthsToLookUp()).map((m) => `deaths:${m}`), finished: true };
   },
@@ -685,9 +685,22 @@ export async function queueGenreBackfill(): Promise<number | null> {
   }
 }
 
-/** Queues the best-known lookups (hourly cron run) when someone who died hasn't been looked up and no such job is open. Never throws. */
+/**
+ * Queues the best-known lookups (hourly cron run) when someone who died hasn't been looked up and no such job is open.
+ * When the last job scored credits the old way (SCORING_VERSION), it's cancelled and everyone is looked up again. A
+ * paused job is left alone. Never throws.
+ */
 export async function queueBestKnown(): Promise<number | null> {
   try {
+    const last = await env.DB.prepare("SELECT id, params, status FROM job WHERE type = 'best-known' ORDER BY id DESC LIMIT 1").first<{ id: number; params: string; status: JobStatus }>();
+    if (last && last.status !== 'paused' && (JSON.parse(last.params) as Params).scoring !== SCORING_VERSION) {
+      // If any of this fails, the next hour tries again: the last job still has the old version.
+      await env.DB.batch([
+        env.DB.prepare("UPDATE job SET status = 'cancelled', finished_at = ? WHERE id = ? AND status IN ('queued','running')").bind(now(), last.id),
+        env.DB.prepare('UPDATE death SET fame = NULL, known_for = NULL WHERE fame IS NOT NULL'),
+      ]);
+      return (await enqueueJob({ type: 'best-known' }, 'cron')).id;
+    }
     const open = await env.DB.prepare("SELECT id FROM job WHERE type = 'best-known' AND status IN ('queued','running','paused') LIMIT 1").first();
     if (open || !(await monthsToLookUp(1)).length) return null;
     return (await enqueueJob({ type: 'best-known' }, 'cron')).id;

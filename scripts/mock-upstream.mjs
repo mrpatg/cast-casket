@@ -6,6 +6,7 @@
  * can check the D1 cache. Resend: POST /emails (needs key re_test) stores the
  * email; GET /__emails lists them, newest last. TMDB daily exports:
  * GET /p/exports/{movie_ids|tv_series_ids}_MM_DD_YYYY.json.gz (gzipped JSON lines).
+ * GET /__tmdb?busy=<n> makes TMDB answer 429 to the next n calls for ?path=.
  * GET /__wikidata?fail or ?delay=<ms> makes Wikidata refuse or answer late.
  */
 import { createServer } from 'node:http';
@@ -52,6 +53,9 @@ const send = (res, status, body) => {
 
 /** Set by GET /__wikidata?fail or ?delay=<ms> (neither: back to normal). */
 let wikidata = { fail: false, delay: 0 };
+
+/** Set by GET /__tmdb?path=/search/multi&busy=<n>: the next n calls for that path get a 429. */
+let busy = { path: '', left: 0 };
 
 /** Set by GET /__content. */
 let content = { mail: true, broken: null };
@@ -142,6 +146,10 @@ createServer((req, res) => {
   }
   if (url.pathname === '/dns-query') return send(res, 200, content.mail ? { Status: 0, Answer: [{ type: 15, data: '10 mx.example.' }] } : { Status: 0 });
   if (url.pathname === '/link') return send(res, content.broken && url.searchParams.get('url').includes(content.broken) ? 404 : 200, {});
+  if (url.pathname === '/__tmdb') {
+    busy = { path: url.searchParams.get('path') ?? '', left: Number(url.searchParams.get('busy') ?? 0) };
+    return send(res, 200, busy);
+  }
   if (url.pathname === '/__wikidata') {
     wikidata = { fail: url.searchParams.has('fail'), delay: Number(url.searchParams.get('delay') ?? 0) };
     return send(res, 200, wikidata);
@@ -166,6 +174,10 @@ createServer((req, res) => {
     if (url.searchParams.get('api_key') !== 'test-key') return send(res, 401, { status_message: 'Invalid API key' });
     const path = url.pathname.slice(2);
     calls[path] = (calls[path] ?? 0) + 1;
+    if (path === busy.path && busy.left > 0) {
+      busy.left--;
+      return send(res, 429, { status_message: 'Your request count is over the allowed limit.' });
+    }
     if (path === '/search/multi') {
       const q = (url.searchParams.get('query') ?? '').toLowerCase();
       if (q === 'many') return send(res, 200, manySearch(Number(url.searchParams.get('page') ?? '1')));
