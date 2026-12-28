@@ -38,6 +38,16 @@ function tmdbQuery(params: Record<string, string | number>): URLSearchParams {
 /** The cache key of a TMDB request, as tmdb() stores it (for forgetEdge()). */
 export const tmdbKey = (path: string, params: Record<string, string | number> = {}) => `tmdb:${path}?${tmdbQuery(params)}`;
 
+/** TMDB refuses calls (429) in short bursts, so those are tried again after these waits. */
+const RETRY_WAITS_MS = [500, 1500];
+const MAX_RETRY_WAIT_MS = 2000;
+
+/** How long to wait before trying again: what TMDB asks for, within reason, plus a little spread so calls don't all return at once. */
+function retryWait(res: Response, retry: number): number {
+  const asked = Number(res.headers.get('retry-after')) * 1000;
+  return Math.min(asked > 0 ? asked : RETRY_WAITS_MS[retry], MAX_RETRY_WAIT_MS) + Math.random() * 250;
+}
+
 /**
  * Fetches a TMDB path (e.g. "/movie/603", params without the key), cached for
  * `ttl` seconds in the edge cache (not D1: raw responses run to hundreds of KB
@@ -52,15 +62,20 @@ export async function tmdb<T>(path: string, params: Record<string, string | numb
     const bearer = key.startsWith('eyJ');
     if (!bearer) query.set('api_key', key);
     let res: Response;
-    countLookup('tmdb');
-    try {
-      res = await fetch(`${baseUrl()}${path}?${query}`, {
-        headers: { accept: 'application/json', ...(bearer ? { authorization: `Bearer ${key}` } : {}) },
-        signal: AbortSignal.timeout(10_000),
-      });
-    } catch (err) {
-      console.error('TMDB request failed', path, err);
-      throw new UpstreamError('TMDB could not be reached. Please try again.', 502);
+    for (let retry = 0; ; retry++) {
+      countLookup('tmdb');
+      try {
+        res = await fetch(`${baseUrl()}${path}?${query}`, {
+          headers: { accept: 'application/json', ...(bearer ? { authorization: `Bearer ${key}` } : {}) },
+          signal: AbortSignal.timeout(10_000),
+        });
+      } catch (err) {
+        console.error('TMDB request failed', path, err);
+        throw new UpstreamError('TMDB could not be reached. Please try again.', 502);
+      }
+      if (res.status !== 429 || retry >= RETRY_WAITS_MS.length) break;
+      await res.body?.cancel();
+      await new Promise((done) => setTimeout(done, retryWait(res, retry)));
     }
     if (res.status === 404) throw new UpstreamError('Not found on TMDB.', 404);
     if (res.status === 401) throw new UpstreamError('TMDB rejected the API key (TMDB_API_KEY).', 503);

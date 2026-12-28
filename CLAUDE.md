@@ -94,6 +94,8 @@ src/
   people, and at most `site.maxPersonFallbacks` TMDB person calls; whole
   series are capped at `site.maxSeriesCast`. Workers limit subrequests, so
   don't add per-person calls without a cap.
+- **TMDB refusals.** `tmdb()` tries a 429 twice more after a short wait (they come in bursts of a
+  second or two); then the visitor gets the error.
 - **Caching.** Raw TMDB responses live in the edge cache (`edgeCached()`,
   Cache API, per data center), never D1: they run to hundreds of KB and once
   filled the database toward D1's 10 GB cap. Person records of wanted pages
@@ -147,6 +149,7 @@ src/
   through `cachedHeavy()`. People are ranked by `death.fame` (TMDB votes × size of part,
   `lib/best-known.ts`), looked up once per person by the `best-known` job: an item is a month of
   deaths, newest first, queued hourly while anyone is missing (partial index `death_fame_missing`).
+  After changing how credits score, raise `SCORING_VERSION`: the next hourly run looks everyone up again.
   A year is `ready` (indexable, in the sitemap, shows its best known) with `minPeople` and
   `readyShare` of them looked up. The home page pins the year in December and January.
 - **Background jobs** (`lib/jobs.ts`, `/admin/jobs`, `/api/v1/admin/jobs`).

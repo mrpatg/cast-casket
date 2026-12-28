@@ -119,3 +119,33 @@ test('the best-known job looks up each person once and weighs parts, not just hi
   await request.get('/api/v1/movie/9003');
   expect(sql<{ fame: number }>('SELECT fame FROM death WHERE person_id = 21')[0].fame).toBeGreaterThan(0);
 });
+
+test('a new way of scoring credits starts the best-known lookups over', async ({ request }) => {
+  const latest = () => sql<{ id: number; status: string; params: string }>("SELECT id, status, params FROM job WHERE type = 'best-known' ORDER BY id DESC LIMIT 1")[0];
+  const before = latest();
+  // As left by an older version, halfway through, with an answer that's out of date.
+  sql(`UPDATE job SET params = '{}', status = 'running', finished_at = NULL WHERE id = ${before.id}`);
+  sql("UPDATE death SET fame = 9999, known_for = NULL WHERE person_id = 21");
+  // The first run of an hour (12:00 UTC).
+  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797120000000')).ok()).toBe(true);
+  const after = latest();
+  expect(after.id).toBeGreaterThan(before.id);
+  expect(JSON.parse(after.params).scoring).toBeGreaterThan(1);
+  expect(sql<{ status: string }>(`SELECT status FROM job WHERE id = ${before.id}`)[0].status).toBe('cancelled');
+  await request.patch(`/api/v1/admin/jobs/${after.id}`, { headers: ADMIN, data: { batchSize: 20, priority: 100 } });
+  await expect
+    .poll(
+      async () => {
+        await request.get('/cdn-cgi/handler/scheduled');
+        return (await (await request.get(`/api/v1/admin/jobs/${after.id}`, { headers: ADMIN })).json()).status;
+      },
+      { timeout: 45_000 },
+    )
+    .toBe('done');
+  const [nell] = sql<{ fame: number; known_for: string }>('SELECT fame, known_for FROM death WHERE person_id = 21');
+  expect(nell.fame).toBeLessThan(9999);
+  expect(JSON.parse(nell.known_for).title).toBe('The Lighthouse Keeper');
+  // Once is enough: the next hour leaves it alone.
+  await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797123600000');
+  expect(latest().id).toBe(after.id);
+});

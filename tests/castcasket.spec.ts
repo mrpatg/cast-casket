@@ -446,3 +446,15 @@ test('long titles and overviews stay inside fixed-size cards, desktop and phone'
     for (const r of widths) expect(r).toBeLessThanOrEqual(width);
   }
 });
+
+test('a lookup TMDB refuses as too many requests is tried again', async ({ request }) => {
+  const busy = (n: number) => request.get(`${MOCK}/__tmdb?path=/search/multi&busy=${n}`);
+  await busy(2);
+  expect((await request.get('/api/v1/search?q=busy-twice')).status()).toBe(200);
+  // Still refused after that: the visitor hears about it.
+  await busy(3);
+  const res = await request.get('/api/v1/search?q=busy-longer');
+  await busy(0);
+  expect(res.status()).toBe(502);
+  expect((await res.json()).error).toContain('429');
+});
