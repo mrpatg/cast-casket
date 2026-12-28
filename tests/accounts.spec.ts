@@ -356,6 +356,15 @@ test('Google sign-in: button on sign-in and sign-up, redirect to Google with our
   await expect(page.getByRole('alert')).toContainText('Google sign-in didn’t work');
 });
 
+test('Google sign-in from the app: an ID token is checked on the spot, with no redirect', async ({ request }) => {
+  const res = await request.post('/api/auth/sign-in/social', {
+    data: { provider: 'google', idToken: { token: 'not-a-google-token' } },
+  });
+  expect(res.status()).toBe(401);
+  expect(await res.json()).toMatchObject({ code: 'INVALID_TOKEN' });
+  expect(res.headers()['set-auth-token']).toBeUndefined();
+});
+
 test('"+ Pick" clicked before your lists have loaded waits for them', async ({ page, request }) => {
   const res = await request.post('/api/auth/sign-up/email', { data: { name: 'Quick', email: `quick-${unique()}@example.com`, password: 'correct-horse-9' }, headers: { origin: 'http://localhost:8788' } });
   expect(res.ok()).toBe(true);

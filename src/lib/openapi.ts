@@ -820,10 +820,13 @@ const paths: Record<string, Record<string, Schema>> = {
   },
   '/api/auth/sign-in/social': {
     post: {
-      tags: ['Auth'], summary: 'Start Google sign-in (website)', operationId: 'signInSocial',
-      description: 'Answers `{ url }`: send the browser there. Google returns to `/api/auth/callback/google`, which redirects to `callbackURL`. Only when Google is configured on the server. The Android app will need its own Android OAuth client and idToken sign-in.',
-      requestBody: body(obj({ provider: { type: 'string', const: 'google' }, callbackURL: str(), errorCallbackURL: str() }, { optional: ['errorCallbackURL'] })),
-      responses: { '200': ok(obj({ url: url(), redirect: bool() })) },
+      tags: ['Auth'], summary: 'Sign in with Google', operationId: 'signInSocial',
+      description: 'Two ways, both only when Google is configured on the server. **Website:** send `callbackURL`; the answer has `url`, send the browser there. Google returns to `/api/auth/callback/google`, which redirects to `callbackURL`. **App:** send `idToken` from the phone\'s Google account picker, made out to the website\'s Web client ID; the answer has `token` and `user`, with no redirect. A Google address that already has an account signs in to it if that account\'s email is confirmed, otherwise 401 `OAUTH_LINK_ERROR`.',
+      requestBody: body(obj({ provider: { type: 'string', const: 'google' }, callbackURL: str('Website only.'), errorCallbackURL: str('Website only.'), idToken: obj({ token: str('Google ID token.') }) }, { optional: ['callbackURL', 'errorCallbackURL', 'idToken'] })),
+      responses: {
+        '200': ok(obj({ redirect: bool('true with `url`, false with `token`.'), url: url('Website: where to send the browser.'), token: str('App: the session token, also in `set-auth-token`.'), user: ref('AuthUser') }, { optional: ['url', 'token', 'user'] })),
+        '401': err('Invalid ID token, or an account with this email that isn\'t confirmed.'),
+      },
     },
   },
 

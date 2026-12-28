@@ -21,7 +21,7 @@ with Drizzle, Playwright tests, Workers Builds deploying `master`.
 src/
   config/site.ts        # name, copy, colors, cache times, caps
   config/tokens.ts      # design tokens for the Android app, served at /styleguide.json (guide + Compose theme in docs/mobile/)
-  config/changelog.ts   # public changelog (/changelog, /api/v1/changelog): one entry per merged PR
+  config/changelog.ts   # public changelog (/changelog, /api/v1/changelog): combines config/changelog/{PR number}.ts, one file per merged PR
   lib/tmdb.ts           # TMDB client (TMDB_API_KEY, v3 key or v4 token), response types, image URLs
   lib/wikidata.ts       # batched SPARQL lookup by TMDB person id (P4985): dates + precision, enwiki, IMDb, Commons photo
   lib/people.ts         # person records: edge copy per page (unwanted pages) or D1 cache → Wikidata (pages wait 4 s) → expired record → TMDB /person fallback; lifeOf() decides alive/dead/unknown
@@ -359,10 +359,11 @@ src/
   `tests/slow-wikidata.spec.ts` use a second one
   (port 8790, own state) with the live rule. Add a test for every feature. In a sandbox
   with its own Chrome, set `PW_CHROMIUM_PATH`.
-- **Changelog.** Every PR adds its entry at the top of
-  `src/config/changelog.ts`: the PR number (open the PR, then add it), the
-  merge day (UTC), a short title and one to three plain bullets a visitor
-  would understand. Owner-only and behind-the-scenes changes count too; the
+- **Changelog.** Every PR adds its own file, `src/config/changelog/{PR number}.ts`
+  (open the PR, then add it; copy a recent one): the merge day (UTC), a short
+  title and one to three plain bullets a visitor would understand. The site
+  sorts them by day, then PR number. Never put entries in
+  `src/config/changelog.ts`: every open PR would conflict there. Owner-only and behind-the-scenes changes count too; the
   PR holds the detail.
 - Every schema change gets a migration (`npm run db:generate`).
 - Run `npm run check` before committing.
@@ -387,5 +388,5 @@ src/
 ## Ideas
 
 - [x] Google sign-in on the website
-- [ ] Google sign-in for the Android app (Android OAuth client, `idToken` sign-in)
+- [x] Google sign-in for the Android app (Android OAuth client, `idToken` sign-in)
 - [ ] Android app on top of `/api/v1`
