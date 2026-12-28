@@ -1,0 +1,208 @@
+---
+/**
+ * /deaths/{year}: the year in review (src/lib/years.ts): the best-known
+ * people who died, counts by month and age, titles that lost the most cast,
+ * and everyone, filtered by ?month=&age=&sort= and paged. Filtered and later
+ * pages show only the list and are noindex, as is a year whose best-known
+ * titles are still being looked up.
+ */
+import Layout from '../../layouts/Layout.astro';
+import CountBars from '../../components/CountBars.astro';
+import ErrorState from '../../components/ErrorState.astro';
+import MoreLink from '../../components/MoreLink.astro';
+import YearPerson from '../../components/YearPerson.astro';
+import { site } from '../../config/site';
+import { filterQuery, parsePaging } from '../../lib/filters';
+import { clip, formatDate } from '../../lib/format';
+import { ldScript } from '../../lib/seo';
+import { AGE_GROUPS, MONTH_NAMES, parseYear, parseYearFilters, yearAnswer, yearPath, yearPeople, yearReview, type YearPeople, type YearReview } from '../../lib/years';
+
+const year = parseYear(Astro.params.year);
+const filters = parseYearFilters(Astro.url.searchParams, false);
+const paging = parsePaging(Astro.url.searchParams, 48, 100, false);
+const filtered = filters.month !== null || filters.age !== null;
+const browsing = filtered || filters.sort !== 'known' || paging.page > 1;
+let y: YearReview | null = null;
+let people: YearPeople | null = null;
+let failed = false;
+try {
+  if (year) [y, people] = await Promise.all([yearReview(year, { titles: !browsing }), yearPeople(year, filters, paging)]);
+} catch (err) {
+  failed = true;
+  y = null;
+  console.error('year in review failed', year, err);
+}
+if (!y) Astro.response.status = failed ? 500 : 404;
+
+const base = year ? yearPath(year) : '/deaths';
+/** The list with these filters; links jump to it. */
+const listHref = (q: { month?: number | null; age?: string | null; page?: number | null }) =>
+  `${base}?${filterQuery({}, { month: q.month, age: q.age, sort: filters.sort === 'known' ? null : filters.sort, page: q.page })}`;
+const answer = y ? yearAnswer(y) : '';
+const heading = y ? `Movie and TV people who died in ${y.year}` : '';
+const today = formatDate(new Date().toISOString().slice(0, 10));
+const prev = y && parseYear(String(y.year - 1));
+const next = y && parseYear(String(y.year + 1));
+const shown = people ? Math.min(paging.offset + people.items.length, people.total) : 0;
+const select = 'rounded-xl bg-canvas px-2.5 py-1.5 text-sm font-normal text-ink ring-1 ring-line';
+const monthNote = y?.monthUnknown ? `${y.monthUnknown.toLocaleString('en-US')} more ${y.monthUnknown === 1 ? 'is' : 'are'} known only to the year.` : undefined;
+const ageNote = y?.ageUnknown ? `${y.ageUnknown.toLocaleString('en-US')} more ${y.ageUnknown === 1 ? 'has' : 'have'} no age on record.` : undefined;
+const ld = y && !browsing && y.best.length
+  ? [
+      {
+        '@context': 'https://schema.org',
+        '@type': 'ItemList',
+        name: `Best-known movie and TV people who died in ${y.year}`,
+        description: answer,
+        url: y.url,
+        numberOfItems: y.best.length,
+        itemListElement: y.best.map((p, i) => ({
+          '@type': 'ListItem',
+          position: i + 1,
+          item: { '@type': 'Person', name: p.name, url: `${site.url}${p.path}`, ...(p.diedPrecision === 'day' ? { deathDate: p.died } : {}) },
+        })),
+      },
+      {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: [['CastCasket', site.url], ['Year in review', `${site.url}/deaths`], [String(y.year), y.url]].map(([name, item], i) => ({ '@type': 'ListItem', position: i + 1, name, item })),
+      },
+    ]
+  : [];
+---
+
+<Layout
+  title={y ? `Actors who died in ${y.year}: the year in review` : failed ? 'Lookup failed' : 'Not found'}
+  description={answer || undefined}
+  image={y ? `/og/deaths/${y.year}.png` : undefined}
+  noindex={!y || !y.ready || browsing}
+>
+  {ld.map((d) => <script type="application/ld+json" slot="head" set:html={ldScript(d)} />)}
+  {y && people ? (
+    <article class="pt-8" data-year-review={y.year}>
+      <p class="text-sm font-semibold uppercase tracking-widest text-primary"><a href="/deaths" class="hover:underline">Year in review</a></p>
+      <h1 class="mt-1 font-display text-3xl sm:text-4xl">{heading}</h1>
+      <p class="mt-2 max-w-prose" data-year-answer>{answer}</p>
+      <div class="mt-4 flex flex-wrap items-center gap-3">
+        <button type="button" class="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground" data-share data-url={y.url} data-text={answer}>Share</button>
+        <span class="text-xs text-muted">{y.complete ? 'Checked' : 'As of'} {today}</span>
+      </div>
+
+      {!browsing && (
+        <>
+          {y.best.length > 0 ? (
+            <section class="mt-10" aria-labelledby="best-heading">
+              <h2 id="best-heading" class="font-display text-xl">The best known</h2>
+              <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-best>{y.best.map((p) => <YearPerson person={p} />)}</ul>
+            </section>
+          ) : (
+            !y.ready && <p class="mt-8 rounded-2xl bg-surface p-5 text-sm text-muted ring-1 ring-line" data-not-ready>We're still working out who was best known this year. Everyone is listed below.</p>
+          )}
+
+          <div class="mt-10 grid items-start gap-4 lg:grid-cols-2">
+            <CountBars title="By month" rows={y.months.map((m) => ({ label: m.name, count: m.count, href: `${listHref({ month: m.month })}#everyone` }))} note={monthNote} />
+            <CountBars title="By age" rows={y.ages.map((a) => ({ label: a.label, count: a.count, href: `${listHref({ age: a.key })}#everyone` }))} note={ageNote} />
+          </div>
+
+          {y.ready && (
+            <section class="mt-10" aria-labelledby="months-heading">
+              <h2 id="months-heading" class="font-display text-xl">Month by month</h2>
+              <dl class="mt-3 divide-y divide-line rounded-3xl bg-surface px-5 shadow-soft ring-1 ring-line" data-months>
+                {y.months.filter((m) => m.top.length > 0).map((m) => (
+                  <div class="py-3 sm:flex sm:gap-4">
+                    <dt class="w-28 shrink-0 font-semibold">{m.name}</dt>
+                    <dd class="min-w-0 text-sm sm:pt-0.5">
+                      {m.top.map((p, i) => (
+                        <>{i > 0 && ' · '}<a href={p.path} class="font-semibold hover:underline">{p.name}</a>{p.knownFor && <span class="text-muted"> ({clip(p.knownFor.title, 50)})</span>}</>
+                      ))}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
+
+          {y.titles.length > 0 && (
+            <section class="mt-10" aria-labelledby="titles-heading">
+              <h2 id="titles-heading" class="font-display text-xl">Casts that lost the most people</h2>
+              <ul class="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-hardest-hit>
+                {y.titles.map((t) => (
+                  <li class="flex min-w-0 gap-3 rounded-2xl bg-surface p-3 shadow-soft ring-1 ring-line hover:ring-primary">
+                    <a href={t.path} class="shrink-0 self-start" aria-label={t.title} tabindex="-1">
+                      {t.poster ? <img src={t.poster} alt="" loading="lazy" width="64" height="96" class="h-24 w-16 rounded-lg bg-ink/10 object-cover" /> : <span class="block h-24 w-16 rounded-lg bg-ink/10"></span>}
+                    </a>
+                    <div class="min-w-0 flex-1">
+                      <p class="line-clamp-2 font-semibold wrap-anywhere"><a href={t.path} class="hover:underline">{clip(t.title, site.cardText.title.chars)}</a></p>
+                      <p class="text-xs text-muted">{t.kind === 'tv' ? 'TV' : 'Movie'}{t.year && ` · ${t.year}`}</p>
+                      <p class="mt-1 text-sm">Lost {t.lost} of its cast</p>
+                      <p class="line-clamp-2 text-xs text-muted">{t.people.map((p) => p.name).join(', ')}{t.lost > t.people.length && ` and ${t.lost - t.people.length} more`}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
+
+      <section class="mt-10 scroll-mt-4" id="everyone" data-browse aria-labelledby="everyone-heading">
+        <h2 id="everyone-heading" class="font-display text-xl">Everyone</h2>
+        <form method="get" action={base} data-filters class="mt-3 flex flex-wrap items-end gap-x-5 gap-y-3 rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line" aria-label="Filters">
+          <label class="flex flex-col gap-1 text-xs font-semibold text-muted">
+            Month
+            <select name="month" class={select}>
+              <option value="">Any month</option>
+              {MONTH_NAMES.map((m, i) => <option value={i + 1} selected={filters.month === i + 1}>{m}</option>)}
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-muted">
+            Age
+            <select name="age" class={select}>
+              <option value="">Any age</option>
+              {AGE_GROUPS.map((g) => <option value={g.key} selected={filters.age === g.key}>{g.label}</option>)}
+            </select>
+          </label>
+          <label class="flex flex-col gap-1 text-xs font-semibold text-muted">
+            Order
+            <select name="sort" class={select}>
+              <option value="">Best known first</option>
+              <option value="date" selected={filters.sort === 'date'}>Latest first</option>
+            </select>
+          </label>
+          <div class="flex items-center gap-3 text-sm">
+            <button type="submit" data-apply class="rounded-xl bg-primary px-3 py-1.5 font-semibold text-primary-foreground hover:opacity-90">Apply</button>
+            <a href={base} data-clear-filters hidden={!filtered && filters.sort === 'known'} class="font-semibold text-primary hover:underline">Clear filters</a>
+          </div>
+        </form>
+        <div data-browse-results>
+          <p class="mt-4 text-sm text-muted" data-total>{people.total.toLocaleString('en-US')} {people.total === 1 ? 'person' : 'people'}</p>
+          {people.items.length === 0 ? (
+            <p class="mt-3 rounded-2xl bg-surface p-6 text-center text-muted ring-1 ring-line" data-empty>Nobody matches. Try another month or age.</p>
+          ) : (
+            <ul class="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3" data-items>{people.items.map((p) => <YearPerson person={p} />)}</ul>
+          )}
+          <MoreLink
+            href={people.hasMore ? listHref({ ...filters, page: paging.page + 1 }) : null}
+            note={people.total > people.items.length ? `Showing ${shown.toLocaleString('en-US')} of ${people.total.toLocaleString('en-US')}` : undefined}
+          />
+        </div>
+      </section>
+
+      <section class="mt-10 max-w-prose text-sm text-muted" aria-labelledby="how-heading">
+        <h2 id="how-heading" class="font-semibold text-ink">How we count</h2>
+        <p class="mt-1">
+          This covers people in the casts of the movies and shows saved on {site.name} whose death is on record at Wikidata or TMDB, so it isn't everyone who died. How well known someone is comes from how many people voted for their movies and shows on TMDB, and how big their parts were.
+          {!y.complete && ' Recent deaths can take a few days to appear.'} <a href="/about" class="font-semibold text-primary hover:underline">More about the data</a>
+        </p>
+      </section>
+
+      <nav class="mt-8 flex flex-wrap gap-2 text-sm" aria-label="Other years">
+        {prev && <a href={yearPath(prev)} class="rounded-lg bg-surface px-3 py-1.5 ring-1 ring-line hover:bg-primary-soft" rel="prev">← {prev}</a>}
+        {next && <a href={yearPath(next)} class="rounded-lg bg-surface px-3 py-1.5 ring-1 ring-line hover:bg-primary-soft" rel="next">{next} →</a>}
+        <a href="/deaths" class="rounded-lg bg-surface px-3 py-1.5 ring-1 ring-line hover:bg-primary-soft">All years</a>
+      </nav>
+    </article>
+  ) : (
+    <ErrorState title={failed ? 'Lookup failed' : 'Nothing here'} message={failed ? 'Something went wrong. Please try again.' : `There's no year in review for that. Years start at ${site.years.first}.`} />
+  )}
+</Layout>

@@ -29,6 +29,7 @@ Ids are TMDB ids. The most viewed and followed pages are listed in ${site.url}/s
 ## Lists
 
 ${Object.entries(LISTS).map(([k, l]) => `- [${l.heading}](${site.url}/lists/${k}): ${l.description}`).join('\n')}
+- [Year in review](${site.url}/deaths): who died each year, by month, age and best-known title; one page per year at ${site.url}/deaths/{year}
 
 ## API
 

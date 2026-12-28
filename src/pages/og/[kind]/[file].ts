@@ -1,14 +1,15 @@
 import type { APIRoute } from 'astro';
 import { formatDate } from '../../../lib/format';
 import { parseId } from '../../../lib/http';
-import { personImage, picksImage, profileImage, siteImage, titleImage } from '../../../lib/og';
+import { personImage, picksImage, profileImage, siteImage, titleImage, yearImage } from '../../../lib/og';
 import { getPublicProfile } from '../../../lib/profile';
 import { personPage } from '../../../lib/person';
 import { getPickList } from '../../../lib/picks';
+import { parseYear, yearReview } from '../../../lib/years';
 import { moviePage, tvPage, type TitlePage } from '../../../lib/titles';
 
 /**
- * GET /og/{movie|tv|person}/{id}.png, /og/picks/{id}.png, /og/profile/{handle}.png and /og/site/default.png — share images
+ * GET /og/{movie|tv|person}/{id}.png, /og/picks/{id}.png, /og/profile/{handle}.png /og/deaths/{year}.png and /og/site/default.png — share images
  * (src/lib/og.ts). Cached at the edge for a day (profiles for an hour).
  */
 const DAY = 86400;
@@ -33,6 +34,13 @@ async function draw(kind: string, id: string): Promise<Uint8Array | null> {
     const images = [...p.titles.items.map((t) => t.poster), ...p.people.items.map((f) => f.image)].filter((u): u is string => !!u);
     const line = p.score.percentDead === null ? p.score.label : `${p.score.label} · ${p.score.percentDead}% of their favorites gone`;
     return profileImage({ name: p.name, handle: p.handle, avatar: p.avatar, headline: p.headline, line, tone: p.headlineTone, stats: { alive: p.score.alive, dead: p.score.dead, unknown: 0 }, images });
+  }
+  if (kind === 'deaths') {
+    const year = parseYear(id);
+    const y = year && (await yearReview(year, { titles: false }));
+    if (!y) return null;
+    const line = `${y.total.toLocaleString('en-US')} movie and TV people ${y.complete ? 'who died' : 'lost so far'}`;
+    return yearImage({ year: y.year, line, people: y.best.map((p) => ({ name: p.name, photo: p.photo })) });
   }
   const n = parseId(id);
   if (n === null) return null;

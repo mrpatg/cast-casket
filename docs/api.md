@@ -30,6 +30,8 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
 | `GET /tv/{id}/season/{n}` | `TitlePage` with `kind: "season"`: that season's cast, `episodes`. Season 0 is Specials |
 | `GET /tv/{id}/season/{n}/episode/{e}` | `TitlePage` with `kind: "episode"`: cast plus guest stars (`guest: true`) |
 | `GET /lists/{name}?page={n}&limit={n}` | `{ name, heading, short, description, filters, page, limit, total, totalPages, hasMore, items }`, paged and filtered ([below](#filters-and-pages)). `name` is `recent-losses`, `most-gone`, `last-one-standing` or `still-here` (items are `ListTitle`, with `genres` and `lastSurvivor` when only one is left), or `recent-deaths` (items are `ListDeath`: `path` (their person page), `titles` (up to 4, biggest cast first), `latest` (most recent saved title, with `kind` and `year`) and `credits` (`{ movies, shows }` counts)). See `src/lib/lists.ts` |
+| `GET /deaths` | `{ items }`: every year in review, newest first: `{ year, path, complete, ready, total, top }` (`top`: up to 3 best-known names) |
+| `GET /deaths/{year}?month={1-12}&age={group}&sort={known\|date}&page={n}&limit={n}` | The year in review: `total`, `medianAge`, `months` (all 12, each with `count` and `top`), `ages`, `best` (the 12 best-known people), `titles` (casts that lost the most) and `people` (everyone, paged; the filters apply only here). People are `{ id, name, path, died, diedPrecision, age, photo, knownFor }`. `ready: false` means the best-known titles are still being looked up. Age groups: `under-50`, `50-64`, `65-79`, `80-89`, `90-plus`. Years start at 1950. See `src/lib/years.ts` |
 | `GET /collections?view={live\|archive}&page={n}&limit={n}` | `{ view, items, page, limit, total, totalPages, hasMore }`: special collections (hand-picked by the site owner). `live` (default) is what's live now, featured first; `archive` is ended or archived ones, most recent first. Items are `CollectionSummary`: `{ slug, name, description, path, url, state, featured, startsAt, endsAt, counts: { people, movies, shows, total }, images, updatedAt }` |
 | `GET /collections/{slug}` | `Collection`: the summary plus `people` (same shape as pick list people: status, ages, photo, links, `note`, `position`), `titles` (`{ kind, id, name, path, year, poster, note, position, tally }`, `tally` being the saved `ListTitle` or null), `stats` (people), `titleStats` (across the titles' casts), `headline`. Drafts and scheduled ones are 404. See `src/lib/collections.ts` |
 | `GET /posts?about={ref}&page={n}&limit={n}` | `{ items, about, page, limit, total, totalPages, hasMore }`: live blog posts, newest first. `about` (`movie:603`, `tv:1100`, `person:31`, `list:most-gone`, `collection:holiday-classics`) keeps the posts that mention it. Items are `PostSummary`: `{ slug, title, summary, path, url, author, date, updatedAt, readingMinutes, cover: { ref, small, large, wide } \| null, mentions: [{ kind, ref, name, path, image, year }] }` |
@@ -57,6 +59,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
   "mainCastStats": { "total": 10, "…": "…" },
   "latestDeath": { "id": 3085, "name": "…", "died": "2025-…", "age": 89 },
   "lastSurvivor": null,
+  "throughYears": { "year": 1972, "counted": 59, "averageAge": 39, "milestones": [{ "years": 10, "year": 1982, "alive": 55 }], "…": "…" },
   "cast": [
     {
       "id": 3084,
@@ -178,6 +181,8 @@ genre names in `genres` and the ids in `genreIds`.
 **Header image.** `TitlePage.backdrop` is the header image at 780px wide (for episodes, the episode still), and `backdropLarge` the same image at 1280px (the web page's link preview image). Both are `null` when TMDB has none.
 
 **Share links.** Every page has a readable, stable URL: `/movie/{id}-{slug}`, `/tv/{id}-{slug}`, `/tv/{id}-{slug}/season/{n}`, `/person/{id}-{slug}`, `/picks/{id}`. Only the id matters; any other slug redirects to the right one.
+
+**The cast through the years.** `TitlePage.throughYears` (movies and shows at least 5 years old, with dates for at least 5 of the cast; `null` otherwise, and always for seasons and episodes) has `year`, `counted` (cast members born by the release, not dead before it, and alive or with a date of death), `averageAge`, `youngest` and `oldest` at the release, `milestones` (`[{ years, year, alive }]`: still alive at the end of the year 10, 25, 50 and 75 years on, finished years only), `halfGoneYear`, `firstDeath` and `people` (top-billed 8: `{ id, name, character, ageThen, approximate }`). See `src/lib/through-years.ts`.
 
 **Last one standing.** `TitlePage.lastSurvivor` is `{ id, name, character, age, scope }` when exactly one cast member is alive and at least two have died: `scope` is `"cast"` for the whole cast on record, `"main"` for the top-billed 10. Otherwise `null`.
 

@@ -11,6 +11,7 @@ import { formatDate, onDate } from './format';
 import { personPage, type PersonPage } from './person';
 import { answer } from './seo';
 import { episodePage, moviePage, seasonPage, tvPage, type CastMember, type TitlePage } from './titles';
+import { throughYearsText } from './through-years';
 
 /** AI crawlers and agents that read pages as text. Search engines (Googlebot, Bingbot) and link previewers get the normal page. */
 export const AI_AGENT =
@@ -86,6 +87,7 @@ export function titleText(p: TitlePage): string {
     ...facts.map((f) => `- ${f}`),
     '',
     p.overview ? `${esc(p.overview)}\n` : '',
+    p.throughYears ? `## The cast through the years\n\n${throughYearsText(p.throughYears, p).map(esc).join(' ')}\n` : '',
     `## Cast (top ${shown.length} of ${p.castTotal})`,
     '',
     ...shown.map(castLine),

@@ -23,6 +23,8 @@ export const GET: APIRoute = () =>
       changelog: '/api/v1/changelog',
       collections: '/api/v1/collections?view={live|archive}&page={page}&limit={n}',
       collection: '/api/v1/collections/{slug}',
+      years: '/api/v1/deaths',
+      year: '/api/v1/deaths/{year}?month={1-12}&age={under-50|50-64|65-79|80-89|90-plus}&sort={known|date}&page={page}&limit={n}',
       lists: '/api/v1/lists/{recent-losses|recent-deaths|most-gone|last-one-standing|still-here}?page={page}&limit={n}&genre={slug}&kind={movie|tv}&deadMin={0-100}&deadMax={0-100}&yearMin={year}&yearMax={year}',
     },
     attribution: 'Data from TMDB (themoviedb.org) and Wikidata. This product uses the TMDB API but is not endorsed or certified by TMDB.',

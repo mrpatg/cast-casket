@@ -209,6 +209,15 @@ tmdb['/person/20'].combined_credits.cast = Array.from({ length: 30 }, (_, i) => 
     : { id: 9500 + i, media_type: 'movie', title: `Quill Film ${i + 1}`, character: `Lead ${i + 1}`, release_date: `${year}-05-01`, vote_count: 100 - i, genre_ids: [genre] };
 });
 
+// Nell Ostrander (21) for the best-known lookups (tests/years.spec.ts): the lead in a modest movie beats a
+// walk-on in a blockbuster, one episode of a hit show and a talk show as herself.
+tmdb['/person/21'].combined_credits.cast = [
+  { id: 9601, media_type: 'movie', title: 'Explosions Forever', character: 'Bystander', release_date: '2005-05-01', vote_count: 20000, order: 60 },
+  { id: 9602, media_type: 'movie', title: 'The Lighthouse Keeper', character: 'Marian', release_date: '1971-05-01', vote_count: 900, order: 0 },
+  { id: 9603, media_type: 'tv', name: 'Dragon Hit', character: 'Innkeeper', first_air_date: '2008-05-01', vote_count: 9000, episode_count: 1 },
+  { id: 9604, media_type: 'tv', name: 'Late Talk', character: 'Self - Guest', first_air_date: '1990-05-01', vote_count: 50000, episode_count: 40 },
+];
+
 /** /search/person: people whose name contains the query. */
 export function searchPeople(q) {
   const results = Object.entries(people)

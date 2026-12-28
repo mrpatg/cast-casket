@@ -77,7 +77,7 @@ export function landingOf(pathname: string): string {
   const first = pathname.split('/')[1] ?? '';
   if (first === '') return 'home';
   if (first === 'person' || first === 'movie' || first === 'tv' || first === 'search') return first;
-  if (first === 'lists') return 'list';
+  if (first === 'lists' || first === 'deaths') return 'list';
   if (first === 'picks') return 'picks';
   if (first === 'u') return 'profile';
   return 'other';

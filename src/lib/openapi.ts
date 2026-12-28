@@ -11,6 +11,7 @@ import { site } from '../config/site';
 import { LISTS } from './lists';
 import { GENRES } from '../config/genres';
 import { CREDIT_SORTS } from './person';
+import { AGE_GROUPS, YEAR_SORTS } from './years';
 import { REPORT_KINDS, REPORT_PROBLEMS, REPORT_STATUSES } from './reports';
 
 type Schema = Record<string, unknown>;
@@ -182,6 +183,21 @@ const schemas: Record<string, Schema> = {
     { id: tmdbId(), name: str(), character: str(), age: nullable(int()), scope: oneOf(['cast', 'main'], 'cast: the whole cast on record. main: the top-billed 10.') },
     { description: 'The one cast member still alive when at least two others have died.' },
   ),
+  AgeThen: obj({ id: tmdbId(), name: str(), character: str(), ageThen: int('Age on the release date (shows: the premiere).'), approximate: bool('The birth date is known only to the month or year.') }),
+  ThroughYears: obj(
+    {
+      year: int('Year it came out (shows: premiered).'),
+      counted: int('Cast members counted: born by the release, not dead before it, and alive or with a date of death.'),
+      averageAge: nullable(int(), 'Average age at the release. Null, like youngest and oldest, with fewer than 5 exact birth dates.'),
+      youngest: nullable(ref('AgeThen')),
+      oldest: nullable(ref('AgeThen')),
+      milestones: arr(obj({ years: int('10, 25, 50 or 75.'), year: int(), alive: int('Still alive at the end of that year.') }), 'Finished years only.'),
+      halfGoneYear: nullable(int('First year by whose end at least half of those counted had died.')),
+      firstDeath: nullable(obj({ id: tmdbId(), name: str(), died: date(), diedPrecision: precision('death'), age: nullable(int()) }), 'The first of those counted to die. Null when nobody has, or the dates are too vague to tell.'),
+      people: arr(ref('AgeThen'), 'Top-billed cast in billing order, up to 8.'),
+    },
+    { description: 'The cast through the years: ages at the release and how many were still alive later.' },
+  ),
   Accent: obj({ light: str('CSS color readable on light backgrounds.'), dark: str('CSS color readable on dark backgrounds.'), hue: num('0–360.') }, { description: 'Accent colors taken from the poster or photo.' }),
   InterestPoint: obj({ day: date(), views: int(), followers: int('Total as of that day.'), picks: int('Total as of that day.') }),
   Community: obj({
@@ -231,6 +247,7 @@ const schemas: Record<string, Schema> = {
       mainCastStats: nullable(ref('CastStats'), 'Stats for the top-billed 10, when the cast is longer than that.'),
       latestDeath: nullable(obj({ id: tmdbId(), name: str(), died: date(), diedPrecision: precision('death'), age: nullable(int()) }), 'Most recent death in the cast.'),
       lastSurvivor: nullable(ref('LastSurvivor')),
+      throughYears: nullable(ref('ThroughYears'), 'Movies and shows at least 5 years old with dates for at least 5 of the cast; null otherwise.'),
       cast: arr(ref('CastMember'), 'Episode pages add guest stars (guest: true). Whole series are capped at the top 150 by episodes.'),
       castTotal: int('Cast size before any cap.'),
       seasons: arr(obj({ number: int('0 is Specials.'), name: str(), episodeCount: int(), airDate: nullable(date()), poster: nullable(url()), path: str() }), 'TV shows only; empty otherwise.'),
@@ -352,6 +369,66 @@ const schemas: Record<string, Schema> = {
     latest: nullable(obj({ title: str(), path: str(), character: nullable(str()), kind: oneOf(['movie', 'tv']), year: nullable(int()) }), 'Most recent saved title.'),
     credits: obj({ movies: int(), shows: int() }, { description: 'Saved movies and shows they were in.' }),
   }),
+  YearDeath: obj({
+    id: tmdbId(),
+    name: str(),
+    path: str('Their person page.'),
+    died: date(),
+    diedPrecision: precision('death'),
+    age: nullable(int('Age at death.')),
+    photo: nullable(url()),
+    knownFor: nullable(
+      obj({ kind: oneOf(['movie', 'tv']), id: tmdbId(), title: str(), path: str(), year: nullable(int()), role: nullable(str()) }),
+      'The title they\'re best known for. Null until looked up, or when they have no acting credits.',
+    ),
+  }),
+  YearCount: obj({
+    year: int(),
+    path: str(),
+    complete: bool('False while the year is still going.'),
+    ready: bool('The best-known people have been worked out.'),
+    total: int('People who died that year.'),
+    top: arr(str(), 'Up to 3 best-known names; empty until ready.'),
+  }),
+  YearReview: obj(
+    {
+      year: int(),
+      path: str(),
+      url: url(),
+      complete: bool('False while the year is still going.'),
+      ready: bool('The best-known people have been worked out; until then `best` and each month\'s `top` are empty.'),
+      total: int('People who died that year.'),
+      medianAge: nullable(int()),
+      months: arr(obj({ month: int(undefined, { minimum: 1, maximum: 12 }), name: str(), count: int(), top: arr(ref('YearDeath'), 'Up to 3, best known first.') }), 'All twelve.'),
+      monthUnknown: int('Deaths known only to the year.'),
+      ages: arr(obj({ key: oneOf(AGE_GROUPS.map((g) => g.key)), label: str(), count: int() })),
+      ageUnknown: int(),
+      best: arr(ref('YearDeath'), 'The 12 best-known people.'),
+      titles: arr(
+        obj({
+          kind: oneOf(['movie', 'tv']),
+          id: tmdbId(),
+          title: str(),
+          path: str(),
+          poster: nullable(url()),
+          year: nullable(int()),
+          lost: int('Cast members who died that year.'),
+          castTotal: int(),
+          people: arr(obj({ id: tmdbId(), name: str(), path: str() }), 'Up to 4 of them, best known first.'),
+        }),
+        'Movies and shows that lost the most cast that year (at least 3).',
+      ),
+      people: obj(
+        {
+          filters: obj({ month: nullable(int()), age: nullable(oneOf(AGE_GROUPS.map((g) => g.key))), sort: oneOf([...YEAR_SORTS]) }),
+          ...pageFields,
+          items: arr(ref('YearDeath')),
+        },
+        { description: 'Everyone, filtered and paged.' },
+      ),
+    },
+    { description: 'Who died in a year, from the casts of saved titles.' },
+  ),
   List: obj(
     {
       name: oneOf(Object.keys(LISTS)),
@@ -641,6 +718,23 @@ const paths: Record<string, Record<string, Schema>> = {
       description: `${Object.entries(LISTS).map(([k, v]) => `- \`${k}\`: ${v.description}`).join('\n')}\n\nEvery list is paged (\`page\`, \`limit\`) and takes the title filters. \`recent-deaths\` takes only \`genre\` and \`kind\` (people who were in a saved title of that genre or kind); the others are ignored.`,
       parameters: [pathParam('name', 'Which list.', oneOf(Object.keys(LISTS))), ...pageParams(30), ...titleFilterParams],
       responses: { '200': ok(ref('List')), '400': err('A bad filter or page.'), '404': err('Unknown list.'), '429': lookupErrors['429'] },
+    },
+  },
+  [`${V1}/deaths`]: {
+    get: { tags: ['Lists'], summary: 'Every year in review, newest first', operationId: 'listYears', responses: { '200': ok(obj({ items: arr(ref('YearCount')) })), '429': lookupErrors['429'] } },
+  },
+  [`${V1}/deaths/{year}`]: {
+    get: {
+      tags: ['Lists'], summary: 'A year in review: who died, by month, age and best-known title', operationId: 'getYear',
+      description: 'The filters, order and paging apply only to `people`.',
+      parameters: [
+        pathParam('year', 'From 1950 to this year.', { type: 'integer', minimum: site.years.first }),
+        query('month', 'Only deaths in this month.', { type: 'integer', minimum: 1, maximum: 12 }),
+        query('age', 'Only this age group.', oneOf(AGE_GROUPS.map((g) => g.key))),
+        query('sort', 'known (best known first) or date (latest first).', { ...oneOf([...YEAR_SORTS]), default: 'known' }),
+        ...pageParams(30),
+      ],
+      responses: { '200': ok(ref('YearReview')), '400': err('A bad filter or page.'), '404': err('No such year.'), '429': lookupErrors['429'] },
     },
   },
   [`${V1}/person/{id}/credits`]: {

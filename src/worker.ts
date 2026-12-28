@@ -11,7 +11,8 @@
  * 3. jobs (src/lib/jobs.ts): a small batch of the background jobs the owner
  *    queued (seeder, TMDB changes, genre backfill), watched at /admin/jobs.
  *    The first run of each hour queues the genre backfill when a saved
- *    title is missing genres.
+ *    title is missing genres, and the best-known lookups (src/lib/best-known.ts)
+ *    when someone who died is missing theirs.
  * 4. every run, delete the expired cache rows in one slice of the table
  *    (site.cache.purgeWindow rows; the sweep goes round the whole table).
  * 5. once a day (the run at 00:00 UTC), queue the daily TMDB changes job and
@@ -29,7 +30,7 @@ import { site } from './config/site';
 import { runAlerts } from './lib/alerts';
 import { purgeExpired } from './lib/cache';
 import { dueContentChecks, runContentChecks } from './lib/content-checks';
-import { pruneJobItems, queueDailyChanges, queueGenreBackfill, runJobs, type JobRunSummary } from './lib/jobs';
+import { pruneJobItems, queueBestKnown, queueDailyChanges, queueGenreBackfill, runJobs, type JobRunSummary } from './lib/jobs';
 import { refresh } from './lib/refresh';
 import { recordCronRun, type CronStep } from './lib/status';
 
@@ -64,6 +65,7 @@ async function cron(scheduledTime: number) {
   console.log(`alerts: checked ${alerts.checked}, newly dead ${alerts.newlyDead}, emailed ${alerts.emailed}`);
   if (daily && site.jobs.dailyChanges) await step('queue-changes', queueDailyChanges, null);
   if (hourly) await step('queue-genres', queueGenreBackfill, null);
+  if (hourly) await step('queue-best-known', queueBestKnown, null);
   const jobs = await step('jobs', () => runJobs(), [] as JobRunSummary[]);
   if (jobs.length) console.log(`jobs: ${jobs.map((j) => `#${j.id} ${j.type} ${j.phase} ${j.items}`).join(', ')}`);
   const due = await dueContentChecks();
