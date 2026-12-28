@@ -1,0 +1,132 @@
+---
+/**
+ * "The cast through the years" (src/lib/through-years.ts): facts, ages then and
+ * now, and a chart of who was still alive, all in the server HTML. "Play the
+ * years" (src/scripts/years.ts) moves a line along the chart and greys out
+ * faces as people die; without JavaScript the button isn't shown.
+ */
+import type { TitlePage } from '../lib/titles';
+import { countedCast, throughYearsText, type ThroughYears } from '../lib/through-years';
+import { formatDate } from '../lib/format';
+import { personPath } from '../lib/person';
+import { site } from '../config/site';
+interface Props {
+  page: TitlePage;
+  years: ThroughYears;
+}
+const { page, years } = Astro.props;
+const released = page.released!;
+const byId = new Map(page.cast.map((c) => [c.id, c]));
+const rows = years.people.map((p) => ({ then: p, now: byId.get(p.id)! }));
+const facts = throughYearsText(years, page);
+
+const start = Date.parse(`${released}T00:00:00Z`);
+const today = Date.parse(`${new Date().toISOString().slice(0, 10)}T00:00:00Z`);
+/** Where a date sits along the chart, 0–100; a year-only date is at the start of its year (never before the release). */
+const at = (date: string) => Math.min(100, Math.max(0, ((Date.parse(`${date}T00:00:00Z`) - start) / (today - start)) * 100));
+const counted = countedCast(page.cast, released);
+const deaths = counted
+  .filter((c) => c.died)
+  .map((c) => ({ id: c.id, name: c.name, character: c.character, age: c.age, on: formatDate(c.died, c.diedPrecision), at: Number(at(c.died!).toFixed(2)) }))
+  .sort((a, b) => a.at - b.at);
+const height = (alive: number) => 100 - (alive / counted.length) * 100;
+let line = 'M0 0';
+deaths.forEach((d, i) => (line += ` L${d.at} ${height(counted.length - i).toFixed(2)} L${d.at} ${height(counted.length - i - 1).toFixed(2)}`));
+line += ` L100 ${height(counted.length - deaths.length).toFixed(2)}`;
+const faces = counted.slice(0, site.throughYears.faces);
+const marks = years.milestones.map((m) => ({ ...m, at: at(`${m.year}-12-31`) }));
+const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('');
+const event = page.kind === 'tv' ? 'premiere' : 'release';
+---
+
+<section class="mt-8" aria-labelledby="years-heading" data-years data-released={released} data-counted={counted.length} data-deaths={JSON.stringify(deaths)}>
+  <h2 id="years-heading" class="font-display text-xl">The cast through the years</h2>
+  <div class="mt-3 rounded-3xl bg-surface p-4 shadow-soft ring-1 ring-line sm:p-5">
+    <ul class="grid gap-x-6 gap-y-2 text-sm leading-relaxed sm:grid-cols-2" data-years-facts>
+      {facts.map((f) => <li class="border-l-2 border-primary/40 pl-3">{f}</li>)}
+    </ul>
+
+    <div class="mt-5 grid gap-6 lg:grid-cols-2">
+      <div class="min-w-0">
+      <figure>
+        <figcaption class="flex flex-wrap items-center justify-between gap-2 text-sm">
+          <span class="font-semibold">Still alive, {years.year} to today</span>
+          <button type="button" hidden data-years-play class="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:opacity-90">Play the years</button>
+        </figcaption>
+        <div class="relative mt-3 h-36 border-b border-line" data-years-chart>
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" class="absolute inset-0 h-full w-full" role="img" aria-label={`${counted.length} cast members alive at the ${event} in ${years.year}, ${counted.length - deaths.length} today`}>
+            <path d={`${line} L100 100 L0 100 Z`} class="fill-alive/20" />
+            <path d={line} fill="none" class="stroke-alive" stroke-width="2" vector-effect="non-scaling-stroke" />
+          </svg>
+          {marks.map((m) => (
+            <span class="absolute inset-y-0 border-l border-dashed border-ink/30" style={`left:${m.at}%`} data-years-mark={m.years}>
+              <span class={`absolute bottom-1 whitespace-nowrap rounded bg-surface/80 px-1 text-xs ${m.at > 80 ? 'right-1' : 'left-1'}`}><strong>{m.alive}</strong> alive</span>
+            </span>
+          ))}
+          <span hidden class="absolute inset-y-0 w-0.5 -translate-x-1/2 bg-primary" style="left:0" data-years-line></span>
+        </div>
+        <div class="relative mt-1 h-4 text-xs text-muted">
+          <span class="absolute left-0">{years.year}</span>
+          {marks.filter((m) => m.at > 14 && m.at < 86).map((m) => <span class="absolute -translate-x-1/2" style={`left:${m.at}%`}>{m.year}</span>)}
+          <span class="absolute right-0">Today</span>
+        </div>
+      </figure>
+        <div hidden class="mt-4" data-years-stage>
+          <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+            <p class="font-display text-5xl tabular-nums text-primary" data-years-now>{years.year}</p>
+            <p class="text-sm">
+              <strong class="text-lg text-alive tabular-nums" data-years-alive>{counted.length}</strong> still here ·{' '}
+              <strong class="text-lg text-dead tabular-nums" data-years-dead>0</strong> gone
+            </p>
+          </div>
+          <p class="mt-2 min-h-11 text-sm" data-years-caption></p>
+          <input type="range" min="0" max="100" step="0.1" value="0" class="h-11 w-full accent-primary" aria-label="Year" data-years-range />
+          <ul class="mt-2 flex flex-wrap gap-2">
+            {faces.map((c) => (
+              <li class="group w-16 text-center" data-years-face={c.id} data-at={c.died ? at(c.died).toFixed(2) : undefined}>
+                <span class="mx-auto block h-12 w-12 overflow-hidden rounded-full bg-ink/10 ring-2 ring-alive transition group-data-gone:opacity-60 group-data-gone:ring-dead group-data-gone:grayscale">
+                  {c.photo ? (
+                    <img src={c.photo.small} alt="" loading="lazy" width="48" height="48" class="h-12 w-12 object-cover" />
+                  ) : (
+                    <span class="flex h-12 items-center justify-center text-xs font-semibold text-muted" aria-hidden="true">{initials(c.name)}</span>
+                  )}
+                </span>
+                <span class="mt-1 block truncate text-xs group-data-gone:text-dead" title={c.name}>{c.name}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+
+      {rows.length > 0 && (
+        <table class="w-full self-start text-sm">
+          <caption class="sr-only">Ages of the top-billed cast at the {event} and now</caption>
+          <thead>
+            <tr class="border-b border-line text-left text-muted">
+              <th scope="col" class="py-1.5 pr-2 font-normal">Age</th>
+              <th scope="col" class="whitespace-nowrap px-2 py-1.5 text-right font-normal">In {years.year}</th>
+              <th scope="col" class="py-1.5 pl-2 text-right font-normal">Now</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ then, now }) => (
+              <tr class="border-b border-line last:border-0" data-years-person={then.id}>
+                <th scope="row" class="max-w-0 truncate py-1.5 pr-2 text-left font-semibold" style="width:55%">
+                  <a href={personPath(now.id, now.name)} class="hover:underline">{now.name}</a>
+                </th>
+                <td class="whitespace-nowrap px-2 py-1.5 text-right tabular-nums">{then.approximate && 'about '}{then.ageThen}</td>
+                <td class={`whitespace-nowrap py-1.5 pl-2 text-right tabular-nums ${now.status === 'dead' ? 'text-dead' : ''}`}>
+                  {now.status === 'dead' ? `died ${now.died!.slice(0, 4)}${now.age !== null ? ` at ${now.ageApproximate ? 'about ' : ''}${now.age}` : ''}` : `${now.ageApproximate ? 'about ' : ''}${now.age}`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  </div>
+</section>
+
+<script>
+  import '../scripts/years';
+</script>

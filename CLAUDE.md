@@ -50,6 +50,7 @@ src/
   lib/person.ts         # person search API and person pages (/person/{id}, "Is X still alive?")
   lib/email.ts          # Resend sender (RESEND_API_KEY; skips without it), branded template, message texts
   lib/alerts.ts         # opt-in death alert emails (cron): followed people, pending alerts, unsubscribe tokens
+  lib/through-years.ts  # "The cast through the years" (movie and show pages, API, text pages): ages at release, survivors by year; no lookups
   lib/embed.ts          # embeds for other sites: /embed/v1.js loader + /api/v1/embed?items= batch (main), /embed/{kind}/{id} iframe fallback, /badge/…svg, /widgets pages; refresh tiers (site.embed)
   lib/og.ts             # share images: SVG cards rasterized by resvg (wasm), served at /og/{kind}/{id}.png
   lib/community.ts      # followers ("follow" = favorite), picks, daily interest log (table interest_day), personCommunity()/titleCommunity()
@@ -201,6 +202,12 @@ src/
 - **Last one standing.** `lastSurvivor` on a title: exactly one alive and at
   least two dead (whole cast, else top-billed 10). Saved on `title` for the
   `last-one-standing` list.
+- **The cast through the years** (`lib/through-years.ts`, `CastYears.astro`,
+  `scripts/years.ts`). Facts and chart are server HTML (search engines must see
+  them); the script only adds "Play the years". Counts use whole finished years,
+  so year-only deaths are never guessed, and leave out people born after the
+  release or dead before it. Shown only with enough dates (`site.throughYears`):
+  don't lower it to fill thin pages.
 - **Share images.** Hand-laid-out SVG + resvg, no satori (newer satori
   compiles wasm at runtime, which Workers forbid). Fonts are TTF in
   `src/assets/og` imported as `.bin`; wasm is imported with `?module`.

@@ -26,6 +26,7 @@ import {
   type TmdbSeason,
   type TmdbTv,
 } from './tmdb';
+import { throughYears, type ThroughYears } from './through-years';
 import { wikipediaVia } from './wikidata';
 import { watchProviders, type WatchInfo } from './watch';
 
@@ -125,6 +126,8 @@ export interface TitlePage {
    * died ("cast"), or the same within the top-billed 10 ("main"). Null otherwise.
    */
   lastSurvivor: LastSurvivor | null;
+  /** Ages at the release and how many were still alive 10, 25 and 50 years on. Null for seasons, episodes, recent titles and casts with few dates. */
+  throughYears: ThroughYears | null;
   cast: CastMember[];
   /** Cast size before any cap (whole series lists are capped at site.maxSeriesCast). */
   castTotal: number;
@@ -494,6 +497,7 @@ export async function buildMovie(id: number, wanted: Wanted = true, waitMs?: num
     mainCastStats,
     latestDeath,
     lastSurvivor,
+    throughYears: throughYears({ kind: 'movie', released: m.release_date || null, cast }),
     cast,
     castTotal: cast.length,
     seasons: [],
@@ -593,6 +597,7 @@ export async function buildTv(id: number, wanted: Wanted = true, waitMs?: number
     mainCastStats,
     latestDeath,
     lastSurvivor,
+    throughYears: throughYears({ kind: 'tv', released: t.first_air_date || null, cast }),
     cast,
     castTotal: all.length,
     seasons: seasonList(t, base),
@@ -652,6 +657,7 @@ async function buildSeason(id: number, seasonNumber: number): Promise<TitlePage>
     mainCastStats,
     latestDeath,
     lastSurvivor,
+    throughYears: null,
     cast,
     castTotal: all.length,
     seasons: seasonList(t, base),
@@ -706,6 +712,7 @@ async function buildEpisode(id: number, seasonNumber: number, episodeNumber: num
     mainCastStats,
     latestDeath,
     lastSurvivor,
+    throughYears: null,
     cast,
     castTotal: cast.length,
     seasons: [],

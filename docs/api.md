@@ -55,6 +55,7 @@ v1 but never renamed or removed; a breaking change gets `/api/v2`.
   "mainCastStats": { "total": 10, "…": "…" },
   "latestDeath": { "id": 3085, "name": "…", "died": "2025-…", "age": 89 },
   "lastSurvivor": null,
+  "throughYears": { "year": 1972, "counted": 59, "averageAge": 39, "milestones": [{ "years": 10, "year": 1982, "alive": 55 }], "…": "…" },
   "cast": [
     {
       "id": 3084,
@@ -176,6 +177,8 @@ genre names in `genres` and the ids in `genreIds`.
 **Header image.** `TitlePage.backdrop` is the header image at 780px wide (for episodes, the episode still), and `backdropLarge` the same image at 1280px (the web page's link preview image). Both are `null` when TMDB has none.
 
 **Share links.** Every page has a readable, stable URL: `/movie/{id}-{slug}`, `/tv/{id}-{slug}`, `/tv/{id}-{slug}/season/{n}`, `/person/{id}-{slug}`, `/picks/{id}`. Only the id matters; any other slug redirects to the right one.
+
+**The cast through the years.** `TitlePage.throughYears` (movies and shows at least 5 years old, with dates for at least 5 of the cast; `null` otherwise, and always for seasons and episodes) has `year`, `counted` (cast members born by the release, not dead before it, and alive or with a date of death), `averageAge`, `youngest` and `oldest` at the release, `milestones` (`[{ years, year, alive }]`: still alive at the end of the year 10, 25, 50 and 75 years on, finished years only), `halfGoneYear`, `firstDeath` and `people` (top-billed 8: `{ id, name, character, ageThen, approximate }`). See `src/lib/through-years.ts`.
 
 **Last one standing.** `TitlePage.lastSurvivor` is `{ id, name, character, age, scope }` when exactly one cast member is alive and at least two have died: `scope` is `"cast"` for the whole cast on record, `"main"` for the top-billed 10. Otherwise `null`.
 
