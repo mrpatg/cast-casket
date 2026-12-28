@@ -1,7 +1,7 @@
 /**
  * "Last one standing" callouts and list, share images and the status page.
  */
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 
@@ -272,12 +272,13 @@ test('changelog page and API', async ({ page, request }) => {
   const api = await (await request.get('/api/v1/changelog')).json();
   expect(api.build).toHaveProperty('version');
   expect(api.items.length).toBeGreaterThan(10);
-  // Newest first: PR numbers only go down (entries from before PRs have none).
-  const prs = api.items.map((i: { pr: number | null }) => i.pr).filter((n: number | null) => n !== null);
-  expect(prs).toEqual([...prs].sort((a: number, b: number) => b - a));
-  expect(prs).toContain(16);
-  const dates = api.items.map((i: { date: string }) => i.date);
-  expect(dates).toEqual([...dates].sort().reverse());
+  // Every file in src/config/changelog/ is listed; only original.ts has no PR number.
+  const files = readdirSync('src/config/changelog').map((f) => f.replace(/\.ts$/, ''));
+  const items: { date: string; pr: number | null }[] = api.items;
+  expect(items.map((i) => String(i.pr ?? 'original')).sort()).toEqual(files.sort());
+  for (const i of items) expect(i.date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  // Newest first by day merged, then PR number (an older PR can merge on a later day).
+  expect(items).toEqual([...items].sort((a, b) => b.date.localeCompare(a.date) || (b.pr ?? 0) - (a.pr ?? 0)));
   expect(api.items.find((i: { pr: number | null }) => i.pr === 11).url).toBe('https://github.com/mrpatg/cast-casket/pull/11');
   expect((await (await request.get('/api/v1')).json()).endpoints.changelog).toBe('/api/v1/changelog');
   expect(await (await request.get('/sitemaps/pages.xml')).text()).toContain('/changelog</loc>');
