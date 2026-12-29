@@ -529,6 +529,33 @@
       }
     },
     {
+      "id": "me-stats",
+      "feature": "score",
+      "method": "GET",
+      "path": "/api/v1/me/stats",
+      "auth": true,
+      "response": {
+        "tally": "object?",
+        "tally.alive": "integer?",
+        "tally.dead": "integer?",
+        "tally.percentDead": "integer?",
+        "tally.label": "string?",
+        "tally.people": "object?",
+        "tally.people.count": "integer?",
+        "tally.people.alive": "integer?",
+        "tally.people.dead": "integer?",
+        "tally.titles": "object?",
+        "tally.titles.count": "integer?",
+        "tally.titles.checked": "integer?",
+        "tally.titles.alive": "integer?",
+        "tally.titles.dead": "integer?",
+        "tally.picks": "object?",
+        "tally.picks.lists": "integer?",
+        "tally.picks.alive": "integer?",
+        "tally.picks.dead": "integer?"
+      }
+    },
+    {
       "id": "me-picks",
       "feature": "picks",
       "method": "GET",
