@@ -18,6 +18,7 @@
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { lookUpMonth, monthsToLookUp, SCORING_VERSION } from './best-known';
+import { changedPeople, dayAfter, findNewDeaths } from './new-deaths';
 import { savedKeys, saveTitle, setGenres } from './lists';
 import { buildMovie, buildTv } from './titles';
 import { tmdb, UpstreamError, type TmdbMovie, type TmdbTv } from './tmdb';
@@ -238,14 +239,14 @@ interface ChangesPage {
   total_pages: number;
 }
 
-const STAGES = ['movie', 'tv', 'person'] as const;
+const STAGES = ['movie', 'tv'] as const;
 /** Change-feed pages read per run (100 ids each). */
 const CHANGE_PAGES_PER_RUN = 10;
 
 const changes: JobType = {
   label: 'TMDB changes',
   description:
-    "Reads TMDB's change feeds for the last `days` days. Saved movies and shows that changed are looked up again; changed people have their cached record dropped, so the next lookup reads them fresh (new deaths show up sooner).",
+    "Reads TMDB's change feeds for the last `days` days. Saved movies and shows that changed are looked up again. A busy day takes several days to work through; new deaths have their own job.",
   priority: 10,
   defaultBatchSize: 10,
   params: { days: 'How many days back, 1–14 (default 1).' },
@@ -258,33 +259,22 @@ const changes: JobType = {
     const range = { start_date: startDay.toISOString().slice(0, 10), end_date: end.toISOString().slice(0, 10) };
     let stage = (cursor.stage as (typeof STAGES)[number]) ?? 'movie';
     let page = (cursor.page as number) ?? 1;
-    let forgotten = (cursor.forgotten as number) ?? 0;
     const items: string[] = [];
     for (let read = 0; read < CHANGE_PAGES_PER_RUN; read++) {
       const data = await tmdb<ChangesPage>(`/${stage}/changes`, { ...range, page }, 60 * 30);
       const ids = data.results.filter((r) => !r.adult).map((r) => r.id);
-      if (stage === 'person') {
-        for (let i = 0; i < ids.length; i += 90) {
-          const part = ids.slice(i, i + 90);
-          const res = await env.DB.prepare(`DELETE FROM cache WHERE key IN (${part.map(() => '?').join(',')})`)
-            .bind(...part.map((id) => `person:${id}`))
-            .run();
-          forgotten += res.meta.changes ?? 0;
-        }
-      } else {
-        const keys = ids.map((id) => `${stage}:${id}`);
-        for (let i = 0; i < keys.length; i += 90) items.push(...(await savedKeys(keys.slice(i, i + 90))));
-      }
+      const keys = ids.map((id) => `${stage}:${id}`);
+      for (let i = 0; i < keys.length; i += 90) items.push(...(await savedKeys(keys.slice(i, i + 90))));
       if (page < Math.min(data.total_pages, 500)) {
         page++;
         continue;
       }
       const next = STAGES.indexOf(stage) + 1;
-      if (next >= STAGES.length) return { items, finished: true, cursor: { stage: 'done', forgotten } };
+      if (next >= STAGES.length) return { items, finished: true, cursor: { stage: 'done' } };
       stage = STAGES[next];
       page = 1;
     }
-    return { items, finished: false, cursor: { stage, page, forgotten } };
+    return { items, finished: false, cursor: { stage, page } };
   },
   process: lookUpAndSave,
 };
@@ -337,7 +327,66 @@ const bestKnown: JobType = {
   },
 };
 
-export const JOB_TYPES: Record<string, JobType> = { seed, changes, genres, 'best-known': bestKnown };
+/* ---------- New deaths: the people TMDB changed, day by day ---------- */
+
+const today = () => new Date().toISOString().slice(0, 10);
+
+function dayParam(value: unknown, name: string, fallback: string): string {
+  if (value === undefined || value === null || value === '') return fallback;
+  const earliest = dayAfter(today(), -site.jobs.deathsLookBack);
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value)) || value < earliest || value >= today()) {
+    throw new JobInputError(`${name} must be a day from ${earliest} to yesterday (YYYY-MM-DD).`);
+  }
+  return value;
+}
+
+const deaths: JobType = {
+  label: 'New deaths',
+  description:
+    "Reads the people TMDB changed each day and asks again about everyone on record as alive. New deaths are recorded at once; then those people's best-known saved titles are looked up again (the items here). Queued by itself every day from the last day read, so a missed day is caught up.",
+  priority: 12,
+  defaultBatchSize: 5,
+  params: { from: 'First day to read, YYYY-MM-DD, up to 14 days back (default: yesterday).', to: 'Last day to read (default: yesterday).' },
+  parse(raw) {
+    const yesterday = dayAfter(today(), -1);
+    const to = dayParam(raw.to, 'to', yesterday);
+    const from = dayParam(raw.from, 'from', to);
+    if (from > to) throw new JobInputError("from can't be after to.");
+    return { from, to };
+  },
+  async load(params, cursor) {
+    let day = (cursor.day as string) ?? (params.from as string);
+    let page = (cursor.page as number) ?? 1;
+    let checked = (cursor.checked as number) ?? 0;
+    let died = (cursor.died as number) ?? 0;
+    const items: string[] = [];
+    const started = Date.now();
+    for (let read = 0; read < site.jobs.changePages && Date.now() - started < site.jobs.changeBudgetMs; read++) {
+      try {
+        const { ids, pages } = await changedPeople(day, page);
+        const found = await findNewDeaths(ids);
+        checked += found.checked;
+        died += found.died;
+        items.push(...found.titles);
+        if (page < pages) page++;
+        else {
+          day = dayAfter(day);
+          page = 1;
+        }
+      } catch (err) {
+        // Keep the pages read so far; the next run tries this one again.
+        if (!read) throw err;
+        console.error('jobs: reading changed people stopped early', day, page, err);
+        break;
+      }
+      if (day > (params.to as string)) return { items, finished: true, cursor: { day, checked, died } };
+    }
+    return { items, finished: false, cursor: { day, page, checked, died } };
+  },
+  process: lookUpAndSave,
+};
+
+export const JOB_TYPES: Record<string, JobType> = { seed, changes, deaths, genres, 'best-known': bestKnown };
 
 /* ---------- Queue operations ---------- */
 
@@ -654,6 +703,30 @@ export async function runJobs(opts: { maxItems?: number; timeBudgetMs?: number }
     console.error('jobs: runner failed', err);
   }
   return out;
+}
+
+/**
+ * Queues the new-deaths job (hourly cron run) when there's a finished day it hasn't read, unless one is still
+ * reading (its titles may still be going). It starts at the last day read, once more, because Wikidata can hear
+ * of a death a day after TMDB. Hourly, so a missed midnight run doesn't lose a day. Never throws.
+ */
+export async function queueNewDeaths(): Promise<number | null> {
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT MAX(CASE WHEN phase = 'process' THEN json_extract(params, '$.to') END) AS readTo,
+         MAX(phase = 'load' AND status IN ('queued','running','paused')) AS reading
+       FROM job WHERE type = 'deaths'`,
+    ).all<{ readTo: string | null; reading: number | null }>();
+    const { readTo, reading } = results[0];
+    const yesterday = dayAfter(today(), -1);
+    if (reading || (readTo && readTo >= yesterday)) return null;
+    const earliest = dayAfter(today(), -site.jobs.deathsLookBack);
+    const from = readTo && readTo > earliest ? readTo : earliest;
+    return (await enqueueJob({ type: 'deaths', params: { from, to: yesterday } }, 'cron')).id;
+  } catch (err) {
+    console.error('jobs: queueing the new-deaths job failed', err);
+    return null;
+  }
 }
 
 /** Queues the daily changes job (the 00:00 UTC cron run) unless one is already queued or running. */

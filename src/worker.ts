@@ -10,6 +10,8 @@
  *    and email opted-in users about new deaths.
  * 3. jobs (src/lib/jobs.ts): a small batch of the background jobs the owner
  *    queued (seeder, TMDB changes, genre backfill), watched at /admin/jobs.
+ *    The first run of each hour queues the new-deaths job (src/lib/new-deaths.ts)
+ *    when there's a finished day it hasn't read.
  *    The first run of each hour queues the genre backfill when a saved
  *    title is missing genres, and the best-known lookups (src/lib/best-known.ts)
  *    when someone who died is missing theirs.
@@ -30,7 +32,7 @@ import { site } from './config/site';
 import { runAlerts } from './lib/alerts';
 import { purgeExpired } from './lib/cache';
 import { dueContentChecks, runContentChecks } from './lib/content-checks';
-import { pruneJobItems, queueBestKnown, queueDailyChanges, queueGenreBackfill, runJobs, type JobRunSummary } from './lib/jobs';
+import { pruneJobItems, queueBestKnown, queueDailyChanges, queueGenreBackfill, queueNewDeaths, runJobs, type JobRunSummary } from './lib/jobs';
 import { refresh } from './lib/refresh';
 import { recordCronRun, type CronStep } from './lib/status';
 
@@ -64,6 +66,7 @@ async function cron(scheduledTime: number) {
   const alerts = await step('alerts', runAlerts, { checked: 0, newlyDead: 0, emailed: 0 });
   console.log(`alerts: checked ${alerts.checked}, newly dead ${alerts.newlyDead}, emailed ${alerts.emailed}`);
   if (daily && site.jobs.dailyChanges) await step('queue-changes', queueDailyChanges, null);
+  if (hourly && site.jobs.dailyChanges) await step('queue-deaths', queueNewDeaths, null);
   if (hourly) await step('queue-genres', queueGenreBackfill, null);
   if (hourly) await step('queue-best-known', queueBestKnown, null);
   const jobs = await step('jobs', () => runJobs(), [] as JobRunSummary[]);

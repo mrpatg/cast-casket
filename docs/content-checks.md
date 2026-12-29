@@ -17,7 +17,7 @@ Results are kept for good in the `content_check` table and shown to the owner at
 | `examples` | The home page "Try" examples | one opens a different title, or none |
 | `contact` | The address on `/privacy` and `/terms` | its domain has no mail records |
 | `links` | Outside pages the site links to (`site.contentChecks.links`) | one is broken |
-| `updates` | The daily TMDB changes job | none started for two days (the last one may still be working through a backlog) |
+| `updates` | The daily new-deaths job | none started for two days |
 | `review` | The read-through below | the last one is over 45 days old |
 
 "Not checked" (`skipped`) means it couldn't be checked, not that it passed. The site tries it again every hour until it can. The accuracy rate is a

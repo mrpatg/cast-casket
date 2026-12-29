@@ -138,11 +138,18 @@ export const site = {
    * run that's up to 2,880 titles a day; raise it only with an eye on
    * /api/v1/admin/usage.
    * `dailyChanges` queues the TMDB changes job in the 00:00 UTC run.
+   * The new-deaths job reads at most `changePages` pages of changed people a
+   * run (100 each, stopping after `changeBudgetMs`), looks back at most
+   * `deathsLookBack` days, and re-checks `titlesPerDeath` titles per death.
    */
   jobs: {
     maxItemsPerRun: 20,
     timeBudgetMs: 90_000,
     dailyChanges: true,
+    changePages: 6,
+    changeBudgetMs: 40_000,
+    deathsLookBack: 14,
+    titlesPerDeath: 10,
   },
   /**
    * Year in review (/deaths/{year}, src/lib/years.ts): one page per year from
