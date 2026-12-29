@@ -14,6 +14,7 @@
  */
 import { env } from 'cloudflare:workers';
 import { site } from '../config/site';
+import { PENDING_ALERTS } from './alerts-query';
 import { getOne, setMany } from './cache';
 import { renderEmail, sendEmail } from './email';
 import { formatSavedDate } from './format';
@@ -131,27 +132,7 @@ interface Pending {
 /** Recent deaths each opted-in user follows and hasn't been emailed about. */
 async function pendingAlerts(): Promise<Pending[]> {
   const since = new Date(Date.now() - site.alerts.recentDays * 86400 * 1000).toISOString().slice(0, 10);
-  const { results } = await db()
-    .prepare(
-      `WITH follows AS (
-         SELECT f.user_id, f.tmdb_id AS person_id, 'a favorite of yours' AS reason FROM favorite f WHERE f.kind = 'person'
-         UNION ALL
-         SELECT l.user_id, i.person_id, 'in your picks "' || l.name || '"' FROM pick_item i JOIN pick_list l ON l.id = i.list_id
-         UNION ALL
-         SELECT f.user_id, c.person_id, 'in ' || f.name FROM favorite f JOIN death_credit c ON c.title_key = f.kind || ':' || f.tmdb_id WHERE f.kind IN ('movie', 'tv')
-       )
-       SELECT u.id AS userId, u.email, u.name AS userName, p.unsubscribe_token AS token, d.person_id AS personId, d.name, d.died, d.age, MIN(fl.reason) AS reason
-       FROM follows fl
-       JOIN alert_pref p ON p.user_id = fl.user_id AND p.death_alerts = 1
-       JOIN user u ON u.id = fl.user_id AND u.email_verified = 1
-       JOIN death d ON d.person_id = fl.person_id
-       LEFT JOIN alert_sent s ON s.user_id = fl.user_id AND s.person_id = d.person_id
-       WHERE s.user_id IS NULL AND d.died >= ? AND d.died <= date('now', '+1 day') AND d.died >= date(p.updated_at / 1000 - 14 * 86400, 'unixepoch')
-       GROUP BY u.id, d.person_id
-       ORDER BY u.id, d.died DESC`,
-    )
-    .bind(since)
-    .all<Pending>();
+  const { results } = await db().prepare(PENDING_ALERTS).bind(since).all<Pending>();
   return results;
 }
 
