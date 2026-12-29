@@ -218,6 +218,9 @@ src/
   capped by `site.alerts` (people checked, emails sent). Only deaths within
   `recentDays` and not from before the user opted in; `alert_sent` makes
   sure nobody hears twice. Every alert has a one-click unsubscribe link.
+  The query (`lib/alerts-query.ts`) goes from recent deaths to followers:
+  `death_credit` is indexed by person only, so never look up a title's cast
+  there (`WHERE title_key = …` reads all 1.6 million rows).
 - **Last one standing.** `lastSurvivor` on a title: exactly one alive and at
   least two dead (whole cast, else top-billed 10). Saved on `title` for the
   `last-one-standing` list.

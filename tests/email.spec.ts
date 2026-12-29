@@ -3,10 +3,17 @@
  * from /__emails): welcome + confirm email, password reset, death alerts
  * with one-click unsubscribe.
  */
+import { execSync } from 'node:child_process';
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { PENDING_ALERTS } from '../src/lib/alerts-query';
 
 const MOCK = `http://127.0.0.1:${process.env.MOCK_UPSTREAM_PORT ?? '8799'}`;
 const unique = () => `${Date.now()}${Math.floor(Math.random() * 1e6)}`;
+
+function sql<T>(query: string): T[] {
+  const out = execSync('npx wrangler d1 execute DB --local --json --persist-to .wrangler/test-state --command "$SQL"', { env: { ...process.env, SQL: query }, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+  return (JSON.parse(out) as { results: T[] }[]).pop()!.results;
+}
 
 interface SentEmail {
   to: string[];
@@ -127,6 +134,38 @@ test('death alerts: opt in, the cron emails about a followed person, one-click u
   expect((await request.post('/api/v1/alerts/unsubscribe?token=bogus', { form: { 'List-Unsubscribe': 'One-Click' } })).status()).toBe(404);
   expect((await request.post(unsub.pathname + unsub.search, { form: { 'List-Unsubscribe': 'One-Click' } })).ok()).toBe(true);
   expect(await (await request.get('/api/v1/me/alerts', { headers: auth })).json()).toMatchObject({ deathAlerts: false });
+});
+
+test('death alerts cover the cast of followed titles and people in picks', async ({ request }) => {
+  const { email, auth } = await signUp(request, 'Fern');
+  const verify = linkIn((await waitForEmail(request, email, /^Welcome/)).text, '/api/auth/verify-email');
+  await request.get(verify.pathname + verify.search, { maxRedirects: 0 });
+  await request.put('/api/v1/me/alerts', { headers: auth, data: { deathAlerts: true } });
+  expect((await request.post('/api/v1/me/favorites', { headers: auth, data: { kind: 'movie', id: 9003 } })).ok()).toBe(true);
+  const list = await (await request.post('/api/v1/me/picks', { headers: auth, data: { name: 'Old hands' } })).json();
+  // 910001: in the followed movie. 910002: picked. 910003: in the movie, but died long ago. 910004: only in a show with the same number.
+  try {
+    sql(`INSERT INTO death (person_id, name, died, died_precision, age, first_seen_at) VALUES (910001, 'Cast Member', date('now', '-20 days'), 'day', 80, 1),
+        (910002, 'Picked Person', date('now', '-21 days'), 'day', 81, 1), (910003, 'Long Gone', '1990-05-05', 'day', 70, 1), (910004, 'Someone Else', date('now', '-22 days'), 'day', 60, 1);
+      INSERT INTO death_credit (person_id, title_key) VALUES (910001, 'movie:9003'), (910003, 'movie:9003'), (910004, 'tv:9003');
+      INSERT INTO pick_item (list_id, person_id, name, position, added_at) VALUES ('${list.id}', 910002, 'Picked Person', 1, 1);
+      UPDATE alert_pref SET updated_at = (unixepoch() - 10 * 86400) * 1000`);
+    await request.get('/cdn-cgi/handler/scheduled');
+    const alert = await waitForEmail(request, email, /have died$/);
+    expect(alert.subject).toBe('2 people you follow have died');
+    expect(alert.text).toMatch(/Cast Member[\s\S]*aged 80 · in /);
+    expect(alert.text).toContain('in your picks "Old hands"');
+    expect(alert.text).not.toMatch(/Long Gone|Someone Else/);
+  } finally {
+    sql('DELETE FROM death_credit WHERE person_id > 910000 AND person_id < 910005; DELETE FROM death WHERE person_id > 910000 AND person_id < 910005');
+  }
+});
+
+test('looking for alerts to send never reads a whole table', () => {
+  // It runs every ten minutes; reading all credits for each followed title took D1 down (Dec 2026).
+  const plan = sql<{ detail: string }>(`EXPLAIN QUERY PLAN ${PENDING_ALERTS.replace('?', "'2026-10-30'")}`).map((r) => r.detail);
+  expect(plan.filter((d) => /^SEARCH c USING .*\(person_id=\?\)/.test(d)), plan.join('\n')).toHaveLength(1);
+  expect(plan.filter((d) => /^SCAN (?!(d|fl|recent|follows)\b)/.test(d))).toEqual([]);
 });
 
 test('unsubscribe page turns alerts off with a button', async ({ request, page }) => {
