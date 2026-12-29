@@ -47,7 +47,7 @@ test('content checks: owner only, and the read-only token cannot run them', asyn
 
 test('content checks: the cron job runs them when a week has passed, and emails new problems once', async ({ request }) => {
   const emails = async () => ((await (await request.get(`${MOCK}/__emails`)).json()) as { to: string[]; subject: string; text: string }[]).filter((e) => e.subject.startsWith('Content check:') && e.text.includes('Contact address'));
-  const cron = async () => expect((await request.get('/cdn-cgi/handler/scheduled')).ok()).toBe(true);
+  const cron = async () => expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000')).ok()).toBe(true);
   // Last run eight days ago, all fine.
   sql("DELETE FROM content_check; DELETE FROM cache WHERE key = 'content-checks:attempt'; INSERT INTO content_check VALUES (date('now', '-8 days'), 'contact', 'ok', 1, 0, 'Fine', '[]', unixepoch() - 8 * 86400)");
   await request.get(`${MOCK}/__content`); // no mail records
@@ -115,11 +115,11 @@ test('content checks: a skipped check is tried again an hour later, as part of t
   // Not within the hour: this cron run is recorded, and the check is still skipped.
   const lastCron = async () => (await (await request.get('/api/v1/status')).json()).lastCronRun?.at;
   const at = await lastCron();
-  await request.get('/cdn-cgi/handler/scheduled');
+  await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
   await expect.poll(lastCron, { timeout: 30_000 }).not.toBe(at);
   expect(find(await read(request), 'accuracy').status).toBe('skipped');
   sql("DELETE FROM cache WHERE key = 'content-checks:attempt'");
-  await request.get('/cdn-cgi/handler/scheduled');
+  await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
   await expect.poll(async () => find(await read(request), 'accuracy').status, { timeout: 30_000 }).toBe('ok');
   const after = await read(request);
   expect(after.accuracy).toBe(100);

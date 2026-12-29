@@ -369,7 +369,7 @@ test('looked-up titles fill the lists, home page and sitemap', async ({ page, re
 });
 
 test('the scheduled refresh adds popular titles nobody has looked up', async ({ request }) => {
-  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*')).ok()).toBe(true);
+  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000')).ok()).toBe(true);
   await expect
     .poll(async () => (await (await request.get('/api/v1/lists/still-here')).json()).items.map((i: { title: string }) => i.title), { timeout: 15_000 })
     .toEqual(['Quiet Harbor']);

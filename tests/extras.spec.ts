@@ -97,7 +97,7 @@ test('share images: PNG cards for titles, people and picks', async ({ page, requ
 });
 
 test('status page and API', async ({ page, request }) => {
-  await request.get('/cdn-cgi/handler/scheduled');
+  await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
   await expect
     .poll(async () => (await (await request.get('/api/v1/status')).json()).lastCronRun !== null, { timeout: 15_000 })
     .toBe(true);

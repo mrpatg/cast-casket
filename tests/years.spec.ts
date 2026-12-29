@@ -108,7 +108,7 @@ test('the best-known job looks up each person once and weighs parts, not just hi
   await expect
     .poll(
       async () => {
-        await request.get('/cdn-cgi/handler/scheduled');
+        await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
         return (await (await request.get(`/api/v1/admin/jobs/${job.id}`, { headers: ADMIN })).json()).status;
       },
       { timeout: 45_000 },
@@ -139,7 +139,7 @@ test('a new way of scoring credits starts the best-known lookups over', async ({
   await expect
     .poll(
       async () => {
-        await request.get('/cdn-cgi/handler/scheduled');
+        await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
         return (await (await request.get(`/api/v1/admin/jobs/${after.id}`, { headers: ADMIN })).json()).status;
       },
       { timeout: 45_000 },

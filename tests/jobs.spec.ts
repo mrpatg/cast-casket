@@ -56,7 +56,8 @@ const patch = (request: APIRequestContext, id: number, data: unknown) => request
 /** Runs the cron job and waits until it has been recorded. */
 async function cron(request: APIRequestContext) {
   const before = ((await (await request.get('/api/v1/admin/jobs', { headers: ADMIN })).json()).runs[0]?.at as string | undefined) ?? '';
-  expect((await request.get('/cdn-cgi/handler/scheduled')).ok()).toBe(true);
+  // 01:30: with no time of its own, a run in the first ten minutes of a real hour would queue the hourly jobs too.
+  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000')).ok()).toBe(true);
   await expect
     .poll(async () => ((await (await request.get('/api/v1/admin/jobs', { headers: ADMIN })).json()).runs[0]?.at ?? '') !== before, { timeout: 30_000 })
     .toBe(true);

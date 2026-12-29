@@ -38,7 +38,7 @@ test('read-only token: every owner GET works, changes answer 403', async ({ requ
 
 test('site report: one call with checks, costs, limits, metrics, series, jobs and links', async ({ request }) => {
   await request.post('/api/v1/admin/jobs', { headers: ADMIN, data: { type: 'seed', params: { kind: 'tv', limit: 1 } } });
-  await request.get('/cdn-cgi/handler/scheduled');
+  await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
   const res = await request.get('/api/v1/admin/report', { headers: READ });
   expect(res.status()).toBe(200);
   const r = await res.json();

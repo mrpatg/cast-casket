@@ -111,7 +111,7 @@ test('death alerts: opt in, the cron emails about a followed person, one-click u
 
   // Pearl Dunmore died ten days ago (tests/fixtures/data.mjs); Cora Pennington is alive.
   for (const id of [23, 3]) expect((await request.post('/api/v1/me/favorites', { headers: auth, data: { kind: 'person', id } })).ok()).toBe(true);
-  expect((await request.get('/cdn-cgi/handler/scheduled')).ok()).toBe(true);
+  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000')).ok()).toBe(true);
 
   const alert = await waitForEmail(request, email, /has died$/);
   expect(alert.subject).toBe('Pearl Dunmore has died');
@@ -121,7 +121,7 @@ test('death alerts: opt in, the cron emails about a followed person, one-click u
   expect(alert.headers?.['List-Unsubscribe-Post']).toBe('List-Unsubscribe=One-Click');
 
   // Nobody hears twice.
-  await request.get('/cdn-cgi/handler/scheduled');
+  await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
   await new Promise((r) => setTimeout(r, 2000));
   expect((await emailsTo(request, email)).filter((e) => /has died/.test(e.subject))).toHaveLength(1);
 
@@ -150,7 +150,7 @@ test('death alerts cover the cast of followed titles and people in picks', async
       INSERT INTO death_credit (person_id, title_key) VALUES (910001, 'movie:9003'), (910003, 'movie:9003'), (910004, 'tv:9003');
       INSERT INTO pick_item (list_id, person_id, name, position, added_at) VALUES ('${list.id}', 910002, 'Picked Person', 1, 1);
       UPDATE alert_pref SET updated_at = (unixepoch() - 10 * 86400) * 1000`);
-    await request.get('/cdn-cgi/handler/scheduled');
+    await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
     const alert = await waitForEmail(request, email, /have died$/);
     expect(alert.subject).toBe('2 people you follow have died');
     expect(alert.text).toMatch(/Cast Member[\s\S]*aged 80 · in /);
@@ -175,7 +175,7 @@ test('unsubscribe page turns alerts off with a button', async ({ request, page }
   await request.get(verify.pathname + verify.search, { maxRedirects: 0 });
   await request.put('/api/v1/me/alerts', { headers: auth, data: { deathAlerts: true } });
   await request.post('/api/v1/me/favorites', { headers: auth, data: { kind: 'person', id: 23 } });
-  await request.get('/cdn-cgi/handler/scheduled');
+  await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
   const alert = await waitForEmail(request, email, /has died$/);
   const link = linkIn(alert.text, '/unsubscribe?token=');
   await page.goto(link.pathname + link.search);
