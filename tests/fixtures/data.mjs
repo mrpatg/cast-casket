@@ -134,6 +134,19 @@ tmdb['/movie/9003'] = {
   credits: { cast: [1, 10, 21, 3].map((id, i) => ({ ...person(id, people[id].name), character: `Lead ${id}`, order: i })) },
   external_ids: {},
 };
+// Nobody in it has a birth or death date anywhere: noindex (tests/search-pages.spec.ts).
+tmdb['/movie/9011'] = {
+  id: 9011,
+  title: 'Nobody Knows',
+  overview: 'No records of anyone.',
+  release_date: '1930-03-03',
+  runtime: 60,
+  status: 'Released',
+  poster_path: null,
+  genres: [{ id: 18, name: 'Drama' }],
+  credits: { cast: [{ ...person(8, people[8].name), character: 'Stranger', order: 0 }] },
+  external_ids: {},
+};
 // People with bad dates on record (tests/dates.spec.ts).
 tmdb['/movie/9010'] = {
   id: 9010,

@@ -460,7 +460,7 @@ export const mistakeReport = sqliteTable(
 );
 
 /**
- * People with a page worth listing in the sitemap: the credited cast of
+ * People the sitemap picks from (src/lib/sitemap.ts): the credited cast of
  * saved titles whose status is known (filled by saveTitle(), capped per
  * title by site.sitemap.peoplePerTitle). Names come from TMDB via the title.
  */
@@ -473,6 +473,8 @@ export const personIndex = sqliteTable(
     status: text('status').notNull(),
     /** Unix seconds, when a saved title last listed them. */
     checkedAt: integer('checked_at').notNull(),
+    /** 1 once a saved title listing them had a known death: then the sitemap lists them (the dead always are). Never goes back to 0. */
+    withDead: integer('with_dead').notNull().default(0),
   },
   (t) => [index('person_index_checked_idx').on(t.checkedAt)],
 );

@@ -5,7 +5,7 @@ import TitleView from './TitleView.astro';
 import ErrorState from './ErrorState.astro';
 import type { Loaded } from '../lib/page-load';
 import type { TitlePage } from '../lib/titles';
-import { answer, jsonLd, ldScript, seoTitle } from '../lib/seo';
+import { answer, jsonLd, ldScript, noLifeRecords, seoTitle } from '../lib/seo';
 import { BACKDROP_SIZE } from '../lib/og-meta';
 interface Props {
   result: Loaded<TitlePage>;
@@ -25,7 +25,7 @@ const ogType = page ? { movie: 'video.movie', tv: 'video.tv_show', season: 'vide
 const imageAlt = page ? [page.title, page.subtitle].filter(Boolean).join(': ') : undefined;
 ---
 
-<Layout fullTitle={page ? seoTitle(page) : undefined} title={result.ok ? undefined : result.title} description={page ? answer(page) : undefined} {...preview} imageAlt={imageAlt} ogType={ogType} noindex={!page}>
+<Layout fullTitle={page ? seoTitle(page) : undefined} title={result.ok ? undefined : result.title} description={page ? answer(page) : undefined} {...preview} imageAlt={imageAlt} ogType={ogType} noindex={!page || noLifeRecords(page)}>
   {page && <link rel="alternate" type="text/markdown" href={`${page.path}.md`} slot="head" />}
   {page && jsonLd(page).map((d) => <script type="application/ld+json" slot="head" set:html={ldScript(d)} />)}
   {page ? <TitleView page={page} /> : !result.ok && <ErrorState title={result.title} message={result.message} />}

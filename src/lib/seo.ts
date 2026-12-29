@@ -19,6 +19,14 @@ export function seoTitle(p: TitlePage): string {
   return `${p.title}${y ? ` (${y})` : ''} cast: who's still alive? · ${site.name}`;
 }
 
+/**
+ * Pages with no birth or death record for anyone say nothing TMDB doesn't, so they're
+ * noindex. Only after a full lookup: when a source didn't answer (a warning), the page
+ * may just be missing its records for now, and must not drop out of search for it.
+ */
+export const noLifeRecords = (p: { warnings: string[] } & ({ stats: { percentDead: number | null } } | { status: string; born: string | null })) =>
+  !p.warnings.length && ('stats' in p ? p.stats.percentDead === null : p.status === 'unknown' && !p.born);
+
 /** A plain-language answer, used as the meta description and shown on the page. */
 export function answer(p: TitlePage): string {
   const name = p.subtitle ? `${p.title} ${p.subtitle}` : p.title;

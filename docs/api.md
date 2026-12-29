@@ -356,7 +356,7 @@ worth posting about. Aggregates only, live from D1. Shape: `GrowthReport` in `sr
 - **Activation**: an account is activated when it follows 3+ people or titles within 24 hours of signing
   up (`site.growth`). `activation.last7d`/`last30d` are cohorts at least a day old (created 1–8 and
   1–31 days ago); the per-source `activated30d` counts every signup of the last 30 days.
-- `sitemap`: URL counts per section (`pages`, `titles`, `people`), the files the index lists, alive/dead
+- `sitemap`: URL counts per section (`pages`, `titles` with a known death, `people` in them), the files the index lists, alive/dead
   people, newest `lastmod`, titles first saved this week.
 - `reports`: open mistake reports (and how many submissions are behind them), the last 7 days, the oldest open one.
 - `newsMoments`: people who died in the last 14 days, most followed then most viewed (with how many

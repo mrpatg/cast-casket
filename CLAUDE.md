@@ -183,10 +183,13 @@ src/
   swaps results in place). Filtered or paged views are `noindex`.
 - **SEO.** Title pages use `seoTitle()`, `answer()` (also shown on the page
   with the checked date) and `jsonLd()`. Only day-precision dates go in
-  JSON-LD. New public pages go in `pageEntries()` (`lib/sitemap.ts`); titles
-  and people (`person_index`: the cast of saved titles with a known status,
-  `site.sitemap.peoplePerTitle` each, written by `saveTitle()`) are listed
-  automatically, in files of `site.sitemap.perFile`.
+  JSON-LD. New public pages go in `pageEntries()` (`lib/sitemap.ts`); the
+  sitemap lists only titles with a known death and the people in them, in files of
+  `site.sitemap.perFile`. `person_index` holds the cast of saved titles with a known
+  status (`site.sitemap.peoplePerTitle` each, written by `saveTitle()`); its `with_dead`
+  marks people seen in a title with a death. It started at 0 for everyone on Dec 29 2026, so
+  living people join as their titles are saved again. Pages with no life records are `noindex`
+  (`noLifeRecords()`), but never when a lookup failed (`warnings`).
 - **AI crawlers** (`lib/ai-text.ts`, middleware). Known AI agents (`AI_AGENT`;
   not Googlebot or Bingbot), clients preferring `Accept: text/markdown`, and
   anyone at a movie/show/season/episode/person URL plus `.md` get a few KB of

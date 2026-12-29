@@ -3,9 +3,12 @@
  *
  * /sitemap.xml is an index pointing at:
  * - /sitemaps/pages.xml: home, lists and the other public pages (pageEntries)
- * - /sitemaps/titles-N.xml: every saved movie and show, with when it was checked
- * - /sitemaps/people-N.xml: the cast of saved titles whose status is known
- *   (person_index, filled by saveTitle()), the "Is X still alive?" pages
+ * - /sitemaps/titles-N.xml: saved movies and shows with a known death, with when they were checked
+ * - /sitemaps/people-N.xml: the "Is X still alive?" pages of the people in them:
+ *   everyone who has died, and the living once a title with a known death was
+ *   saved with them in it (person_index.with_dead, set by saveTitle())
+ * Other pages stay out: Google read about 21,000 pages in December 2026 and kept
+ * few, so it's pointed at the ones with the most to say.
  * Each file holds at most site.sitemap.perFile URLs, in a stable order, so
  * new pages land in the last file; where files start is set once a day. sitemapSummary() feeds the growth report.
  */
@@ -72,8 +75,8 @@ export async function pageEntries(): Promise<SitemapEntry[]> {
 }
 
 const TABLES = {
-  titles: { table: 'title', key: 'key', select: 'path, checked_at AS checkedAt' },
-  people: { table: 'person_index', key: 'person_id', select: 'person_id AS id, name, checked_at AS checkedAt' },
+  titles: { table: 'title', key: 'key', select: 'path, checked_at AS checkedAt', listed: 'dead > 0' },
+  people: { table: 'person_index', key: 'person_id', select: 'person_id AS id, name, checked_at AS checkedAt', listed: "(status = 'dead' OR with_dead = 1)" },
 } as const;
 
 /** Where a section's files start (the first key of each) and how many rows it has. */
@@ -88,11 +91,11 @@ interface Bounds {
  * the file their key belongs to.
  */
 async function bounds(section: 'titles' | 'people'): Promise<Bounds> {
-  const { table, key } = TABLES[section];
+  const { table, key, listed } = TABLES[section];
   const b = await cachedHeavy<Bounds>(`sitemap:${section}`, site.cache.sitemap, async () => {
     const [starts, total] = await env.DB.batch<{ k: string | number; n: number }>([
-      env.DB.prepare(`SELECT k FROM (SELECT ${key} AS k, ROW_NUMBER() OVER (ORDER BY ${key}) AS n FROM ${table}) WHERE (n - 1) % ? = 0`).bind(site.sitemap.perFile),
-      env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`),
+      env.DB.prepare(`SELECT k FROM (SELECT ${key} AS k, ROW_NUMBER() OVER (ORDER BY ${key}) AS n FROM ${table} WHERE ${listed}) WHERE (n - 1) % ? = 0`).bind(site.sitemap.perFile),
+      env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${listed}`),
     ]);
     return { starts: starts.results.map((r) => r.k), total: total.results[0]?.n ?? 0 };
   });
@@ -127,14 +130,14 @@ export async function sectionEntries(section: SitemapSection, page: number): Pro
 }
 
 async function savedEntries(section: 'titles' | 'people', page: number): Promise<SitemapEntry[]> {
-  const { table, key, select } = TABLES[section];
+  const { table, key, select, listed } = TABLES[section];
   const { starts } = await bounds(section);
   if (page > Math.max(1, starts.length)) return [];
   // The first file has no lower bound and the last no upper one, so rows saved since the bounds were set are in them.
   const from = page > 1 ? starts[page - 1] : null;
   const to = starts[page] ?? null;
-  const where = [from !== null && `${key} >= ?`, to !== null && `${key} < ?`].filter(Boolean).join(' AND ');
-  const r = await env.DB.prepare(`SELECT ${select} FROM ${table} ${where && `WHERE ${where}`} ORDER BY ${key} LIMIT ?`)
+  const where = [listed, from !== null && `${key} >= ?`, to !== null && `${key} < ?`].filter(Boolean).join(' AND ');
+  const r = await env.DB.prepare(`SELECT ${select} FROM ${table} WHERE ${where} ORDER BY ${key} LIMIT ?`)
     .bind(...[from, to].filter((v) => v !== null), site.sitemap.maxPerFile)
     .all<{ id: number; name: string; path: string; checkedAt: number }>();
   return r.results.map((x) => ({ path: section === 'titles' ? x.path : personPath(x.id, x.name), lastmod: day(x.checkedAt) }));
@@ -185,7 +188,7 @@ export async function sitemapSummary(): Promise<SitemapSummary> {
   const status = await cachedHeavy('sitemap:summary', site.cache.sitemap, async () => {
     const week = Math.floor(Date.now() / 1000) - 7 * 86400;
     const [status, newest] = await env.DB.batch<{ alive: number; dead: number; newest: number | null; fresh: number }>([
-      env.DB.prepare(`SELECT COALESCE(SUM(status = 'alive'), 0) AS alive, COALESCE(SUM(status = 'dead'), 0) AS dead FROM person_index`),
+      env.DB.prepare(`SELECT COALESCE(SUM(status = 'alive'), 0) AS alive, COALESCE(SUM(status = 'dead'), 0) AS dead FROM person_index WHERE ${TABLES.people.listed}`),
       env.DB.prepare('SELECT MAX(m) AS newest, (SELECT COUNT(*) FROM title WHERE first_seen_at >= ?1) AS fresh FROM (SELECT MAX(checked_at) AS m FROM title UNION ALL SELECT MAX(checked_at) FROM person_index)').bind(week),
     ]);
     return { alive: status.results[0]?.alive ?? 0, dead: status.results[0]?.dead ?? 0, newest: newest.results[0]?.newest ?? null, fresh: newest.results[0]?.fresh ?? 0 };
