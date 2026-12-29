@@ -201,13 +201,15 @@ test('new deaths: people TMDB changed are asked about again, day by day, and no 
   await request.get(hour);
   expect(latest().id).toBe(next.id);
 
-  // Wikidata down: nothing is counted as read, and the job tries again.
+  // Wikidata down: nothing is counted as read or dropped, and the job tries again.
+  await quiet(request);
   const again = (await (await queue(request, { type: 'deaths' })).json()) as Job;
   sql("UPDATE person_index SET status = 'alive' WHERE person_id = 1");
   await request.get(`${MOCK}/__wikidata?fail`);
   await cron(request);
   await request.get(`${MOCK}/__wikidata`);
   expect(await getJob(request, again.id)).toMatchObject({ status: 'running', phase: 'load' });
+  expect(sql("SELECT key FROM cache WHERE key = 'person:1'")).toHaveLength(1);
   await cron(request);
   expect(await getJob(request, again.id)).toMatchObject({ phase: 'process', cursor: { died: 1 } });
   await quiet(request);

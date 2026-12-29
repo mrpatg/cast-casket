@@ -36,8 +36,8 @@ export async function changedPeople(day: string, page: number): Promise<{ ids: n
 }
 
 /**
- * Drops these people's cached records, then records every death among those on
- * record as alive. Returns how many were asked about, how many had died, and
+ * Asks again about those on record as alive and records every death, and drops
+ * all these people's cached records. Returns how many were asked about, how many had died, and
  * the saved titles to look up again ("movie:603").
  */
 export async function findNewDeaths(ids: number[]): Promise<{ checked: number; died: number; titles: string[] }> {
@@ -45,18 +45,20 @@ export async function findNewDeaths(ids: number[]): Promise<{ checked: number; d
   for (let i = 0; i < ids.length; i += PEOPLE_PER_LOOKUP) {
     const part = ids.slice(i, i + PEOPLE_PER_LOOKUP);
     const marks = part.map(() => '?').join(',');
-    const [, alive] = await env.DB.batch<{ id: number; name: string }>([
-      env.DB.prepare(`DELETE FROM cache WHERE key IN (${marks})`).bind(...part.map((id) => `person:${id}`)),
-      env.DB.prepare(`SELECT person_id AS id, name FROM person_index WHERE status = 'alive' AND person_id IN (${marks})`).bind(...part),
-    ]);
-    if (!alive.results.length) continue;
+    const { results: alive } = await env.DB.prepare(`SELECT person_id AS id, name FROM person_index WHERE status = 'alive' AND person_id IN (${marks})`)
+      .bind(...part)
+      .all<{ id: number; name: string }>();
     const records = await personRecords(
-      alive.results.map((p) => p.id),
+      alive.map((p) => p.id),
       [],
       { fresh: true },
     );
-    out.checked += alive.results.length;
-    for (const p of alive.results) {
+    // Only once Wikidata has answered: until then pages can still use what's on record.
+    await env.DB.prepare(`DELETE FROM cache WHERE key IN (${marks})`)
+      .bind(...part.map((id) => `person:${id}`))
+      .run();
+    out.checked += alive.length;
+    for (const p of alive) {
       const r = records.get(p.id);
       const life = lifeOf(r);
       if (life.status !== 'dead') continue;
