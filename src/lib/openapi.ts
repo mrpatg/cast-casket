@@ -1121,7 +1121,7 @@ const adminPaths: Record<string, Record<string, Schema>> = {
   [`${V1}/admin/content`]: {
     get: {
       tags: ['Admin'], summary: 'Content checks: is what the site says still true, with history', operationId: 'adminContent', security: adminReadSession,
-      description: `Run by the cron job every ${site.contentChecks.everyDays} days: saved people sampled against Wikidata, impossible dates, home page examples, the contact address, outside links, the daily changes job and the read-through by hand. Reads D1 only. Also shown at /admin/content.`,
+      description: `Run by the cron job every ${site.contentChecks.everyDays} days: saved people sampled against Wikidata, impossible dates, home page examples, the contact address, outside links, the daily new-deaths job and the read-through by hand. Reads D1 only. Also shown at /admin/content.`,
       responses: { '200': ok(ref('ContentReport')), ...adminErrors, ...adminLimited, ...adminFailed },
     },
     post: {
@@ -1139,8 +1139,8 @@ const adminPaths: Record<string, Record<string, Schema>> = {
     },
     post: {
       tags: ['Admin'], summary: 'Queue a background job', operationId: 'adminQueueJob', security: adminSession,
-      description: 'The cron job works through it a batch per run. Types and their params are listed by GET (`types`). Seeder: `{"type": "seed", "params": {"kind": "movie", "limit": 10000}}`. TMDB changes: `{"type": "changes", "params": {"days": 1}}` (also queued daily by itself). Genre backfill: `{"type": "genres"}` (also queued hourly by itself while a saved title has no genres).',
-      requestBody: body(obj({ type: oneOf(['seed', 'changes', 'genres']), params: map({}, 'Depends on the type.'), batchSize: int('Items per cron run (default per type, at most the run limit).', { minimum: 1 }), priority: int('-100 to 100; higher runs first (default per type).', { minimum: -100, maximum: 100 }) }, { optional: ['params', 'batchSize', 'priority'] }), { type: 'seed', params: { kind: 'movie', limit: 10000 } }),
+      description: 'The cron job works through it a batch per run. Types and their params are listed by GET (`types`). Seeder: `{"type": "seed", "params": {"kind": "movie", "limit": 10000}}`. TMDB changes: `{"type": "changes", "params": {"days": 1}}` (also queued daily by itself). New deaths: `{"type": "deaths", "params": {"from": "YYYY-MM-DD", "to": "YYYY-MM-DD"}}`, up to 14 days back (also queued daily by itself, from the last day read). Genre backfill: `{"type": "genres"}` (also queued hourly by itself while a saved title has no genres).',
+      requestBody: body(obj({ type: oneOf(['seed', 'changes', 'deaths', 'genres', 'best-known']), params: map({}, 'Depends on the type.'), batchSize: int('Items per cron run (default per type, at most the run limit).', { minimum: 1 }), priority: int('-100 to 100; higher runs first (default per type).', { minimum: -100, maximum: 100 }) }, { optional: ['params', 'batchSize', 'priority'] }), { type: 'seed', params: { kind: 'movie', limit: 10000 } }),
       responses: { '200': ok(ref('JobDetail')), '400': err('Unknown type, bad params, a value out of range, or invalid JSON.'), '415': err('Not JSON.'), ...readOnly, ...adminErrors, ...adminFailed },
     },
   },
@@ -1300,7 +1300,7 @@ const counts = (description?: string) => map(num(), description);
 const followed = obj({ kind: ref('FavoriteKind'), id: tmdbId(), name: str(), path: nullable(str()), followers: int() });
 const jobProps: Record<string, Schema> = {
     id: int(),
-    type: str('"seed", "changes" or "genres".'),
+    type: str('"seed", "changes", "deaths", "genres" or "best-known".'),
     label: str(),
     params: map({}, 'As queued.'),
     status: oneOf(['queued', 'running', 'paused', 'done', 'cancelled', 'failed']),

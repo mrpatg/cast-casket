@@ -3,6 +3,7 @@
  * popularity seeder reading TMDB's daily export, the TMDB changes job,
  * pause/resume/cancel/retry, and the cron run history with timed steps.
  */
+import { execSync } from 'node:child_process';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 const MOCK = `http://127.0.0.1:${process.env.MOCK_UPSTREAM_PORT ?? '8799'}`;
@@ -10,6 +11,11 @@ const ORIGIN = { origin: 'http://localhost:8788' };
 const ADMIN = { authorization: 'Bearer test-admin-token' };
 const OWNER_EMAIL = 'owner-jobs@example.com'; // ADMIN_EMAILS in scripts/test-server.mjs
 test.use({ extraHTTPHeaders: { 'cf-connecting-ip': '203.0.113.52' } });
+
+function sql<T>(query: string): T[] {
+  const out = execSync('npx wrangler d1 execute DB --local --json --persist-to .wrangler/test-state --command "$SQL"', { env: { ...process.env, SQL: query }, stdio: ['ignore', 'pipe', 'ignore'] }).toString();
+  return (JSON.parse(out) as { results: T[] }[]).pop()!.results;
+}
 
 type Job = {
   id: number;
@@ -74,7 +80,7 @@ test('jobs API: owner only, JSON only, checks its input', async ({ request }) =>
   expect(res.status()).toBe(200);
   expect(res.headers()['cache-control']).toContain('no-store');
   const o = await res.json();
-  expect(o.types.map((t: { type: string }) => t.type).sort()).toEqual(['best-known', 'changes', 'genres', 'seed']);
+  expect(o.types.map((t: { type: string }) => t.type).sort()).toEqual(['best-known', 'changes', 'deaths', 'genres', 'seed']);
   expect(o.limits).toMatchObject({ cronEveryMinutes: 10, maxItemsPerRun: 20 });
 
   expect((await request.post('/api/v1/admin/jobs', { headers: { ...ADMIN, 'content-type': 'text/plain' }, data: 'type=seed' })).status()).toBe(415);
@@ -148,20 +154,65 @@ test('jobs can be paused, resumed, resized and cancelled', async ({ request }) =
   expect(await getJob(request, job.id)).toMatchObject({ status: 'cancelled', runs: 1 });
 });
 
-test('changes job: re-checks saved titles that changed, forgets changed people', async ({ request }) => {
+test('changes job: re-checks saved titles that changed', async ({ request }) => {
   await quiet(request);
   await request.get('/api/v1/movie/9001');
   const job = (await (await queue(request, { type: 'changes', params: { days: 2 } })).json()) as Job;
   await cron(request);
   let j = await getJob(request, job.id);
-  // 9001 is saved, 4242 never was; people 1 and 2 had cached records.
+  // 9001 is saved, 4242 never was.
   expect(j).toMatchObject({ phase: 'process', cursor: { stage: 'done' } });
   expect(j.progress.total).toBeGreaterThanOrEqual(1);
-  expect(Number(j.cursor!.forgotten)).toBeGreaterThanOrEqual(1);
   await cron(request);
   j = await getJob(request, job.id);
   expect(j).toMatchObject({ status: 'done', progress: { failed: 0, skipped: 0, remaining: 0 } });
   expect(j.progress.done).toBe(j.progress.total);
+});
+
+test('new deaths: people TMDB changed are asked about again, day by day, and no day is skipped', async ({ request }) => {
+  await quiet(request);
+  await request.get('/api/v1/movie/9001');
+  await expect.poll(() => sql('SELECT person_id FROM death WHERE person_id = 1').length, { timeout: 15_000 }).toBe(1);
+  // As if Ada (1) had just died: still on record as alive. Her movie was checked two hours ago, so nothing else re-checks it.
+  const checkedAt = Math.floor(Date.now() / 1000) - 7200;
+  sql(`DELETE FROM job WHERE type = 'deaths'; DELETE FROM death WHERE person_id = 1; UPDATE person_index SET status = 'alive' WHERE person_id = 1; UPDATE title SET checked_at = ${checkedAt} WHERE key = 'movie:9001'`);
+  const day = (back: number) => new Date(Date.now() - back * 86400_000).toISOString().slice(0, 10);
+  for (const params of [{ from: day(20) }, { to: day(0) }, { from: day(1), to: day(2) }, { from: 'soon' }]) expect((await queue(request, { type: 'deaths', params })).status(), JSON.stringify(params)).toBe(400);
+  const job = (await (await queue(request, { type: 'deaths', params: { from: day(3), to: day(2) } })).json()) as Job;
+  await cron(request);
+  // Two days, one page each: she's found once.
+  expect(await getJob(request, job.id)).toMatchObject({ phase: 'process', cursor: { died: 1 }, progress: { total: 1 } });
+  expect(sql("SELECT name, photo IS NOT NULL AS photo FROM death WHERE person_id = 1")).toEqual([{ name: 'Ada Whitlock', photo: 1 }]);
+  expect(sql('SELECT status FROM person_index WHERE person_id = 1')).toEqual([{ status: 'dead' }]);
+  await cron(request);
+  expect(await getJob(request, job.id)).toMatchObject({ status: 'done', progress: { done: 1, failed: 0 } });
+  expect(sql<{ n: number }>("SELECT checked_at AS n FROM title WHERE key = 'movie:9001'")[0].n).toBeGreaterThan(checkedAt);
+
+  // The first run of an hour queues the days not read yet, from the last one read, whatever the changes job is doing.
+  const changes = (await (await queue(request, { type: 'changes' })).json()) as Job;
+  const hour = '/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797120000000';
+  const latest = () => sql<{ id: number; params: string }>("SELECT id, params FROM job WHERE type = 'deaths' ORDER BY id DESC LIMIT 1")[0];
+  expect((await request.get(hour)).ok()).toBe(true);
+  const next = latest();
+  expect(next.id).toBeGreaterThan(changes.id);
+  expect(JSON.parse(next.params)).toEqual({ from: day(2), to: day(1) });
+  // Yesterday has been read: nothing more until tomorrow.
+  await request.get(hour);
+  await request.get(hour);
+  expect(latest().id).toBe(next.id);
+
+  // Wikidata down: nothing is counted as read or dropped, and the job tries again.
+  await quiet(request);
+  const again = (await (await queue(request, { type: 'deaths' })).json()) as Job;
+  sql("UPDATE person_index SET status = 'alive' WHERE person_id = 1");
+  await request.get(`${MOCK}/__wikidata?fail`);
+  await cron(request);
+  await request.get(`${MOCK}/__wikidata`);
+  expect(await getJob(request, again.id)).toMatchObject({ status: 'running', phase: 'load' });
+  expect(sql("SELECT key FROM cache WHERE key = 'person:1'")).toHaveLength(1);
+  await cron(request);
+  expect(await getJob(request, again.id)).toMatchObject({ phase: 'process', cursor: { died: 1 } });
+  await quiet(request);
 });
 
 test('genre backfill: a job type of its own, finishes at once when no title is missing genres', async ({ request }) => {

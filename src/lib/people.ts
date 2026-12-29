@@ -117,6 +117,8 @@ export interface LookupOptions {
   edgeKey?: string;
   /** Use records that expired up to `site.cache.personReuse` ago without asking again. */
   reuse?: boolean;
+  /** Ask about everyone again and keep nothing in the cache; throws when Wikidata doesn't answer. */
+  fresh?: boolean;
   /** Give up on Wikidata after this many ms; its answer is still kept when it comes. Default: wait for it. */
   waitMs?: number;
 }
@@ -156,7 +158,7 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<T> {
  * Expired records are used for the dead (a death doesn't change), with
  * `reuse`, and for anyone Wikidata doesn't answer about.
  */
-export async function personRecords(ids: number[], warnings: string[], { edgeKey, reuse = false, waitMs }: LookupOptions = {}): Promise<Map<number, PersonRecord>> {
+export async function personRecords(ids: number[], warnings: string[], { edgeKey, reuse = false, fresh = false, waitMs }: LookupOptions = {}): Promise<Map<number, PersonRecord>> {
   const unique = [...new Set(ids)];
   const records = new Map<number, PersonRecord>();
   const t = Math.floor(Date.now() / 1000);
@@ -169,7 +171,7 @@ export async function personRecords(ids: number[], warnings: string[], { edgeKey
     for (const id of unique) if (page.records[id]) records.set(id, page.records[id]);
   }
   const unread = unique.filter((id) => !records.has(id));
-  const saved = await getManyAged<PersonRecord>(unread.map((id) => `person:${id}`), site.cache.personKeep);
+  const saved = fresh ? new Map<string, { value: PersonRecord; expiresAt: number }>() : await getManyAged<PersonRecord>(unread.map((id) => `person:${id}`), site.cache.personKeep);
   const expired = new Map<number, PersonRecord>();
   for (const id of unread) {
     const hit = saved.get(`person:${id}`);
@@ -181,7 +183,7 @@ export async function personRecords(ids: number[], warnings: string[], { edgeKey
   if (!missing.length) return records;
 
   const keep = async (found: Map<number, PersonRecord>): Promise<void> => {
-    if (!found.size) return;
+    if (!found.size || fresh) return;
     const rows = [...found].filter(([id]) => !edgeKey || expired.has(id));
     await setMany(rows.map(([id, r]) => ({ key: `person:${id}`, value: r, ttl: ttlFor(r) })));
     if (!edgeKey) return;
@@ -203,6 +205,7 @@ export async function personRecords(ids: number[], warnings: string[], { edgeKey
     notInWikidata = missing.filter((id) => !known.has(id));
   } catch (err) {
     console.error('Wikidata lookup failed', err);
+    if (fresh) throw err;
     late = true;
     for (const [id, r] of expired) records.set(id, r);
     notInWikidata = missing.filter((id) => !expired.has(id));

@@ -37,6 +37,7 @@ src/
   config/genres.ts      # one genre list for movies and shows (slug → TMDB movie and TV ids), /api/v1/genres
   lib/refresh.ts        # scheduled job: adds popular titles (TMDB trending/top rated), re-checks stale ones
   lib/jobs.ts           # background job queue (tables job, job_item): seeder (TMDB daily export), TMDB changes, genre backfill; runJobs() each cron run
+  lib/new-deaths.ts     # the "deaths" job: people TMDB changed each day, asked about again; new deaths recorded at once
   lib/jobs-overview.ts  # what /api/v1/admin/jobs and /admin/jobs show: jobs, types, limits, recent cron runs
   lib/admin-api.ts      # withAdmin(): owner endpoints the /admin pages call (bearer or signed-in owner, JSON for changes)
   lib/ai-text.ts        # Markdown versions of title/person pages for AI agents (UA, Accept: text/markdown, or URL + .md); /llms.txt
@@ -164,6 +165,10 @@ src/
   timed and recorded in `status:cron-history`; job details stay off the
   public status. The jobs, collections and posts endpoints are the owner APIs that also take a
   signed-in owner session (`withAdmin`), so their pages can drive them.
+- **New deaths** (`lib/new-deaths.ts`, "deaths" job). Queued hourly when a finished day hasn't been
+  read, starting at the last day read (up to `site.jobs.deathsLookBack` days back), so no day is
+  skipped. It never waits for the "changes" job, whose titles can take days. Days are read one at a
+  time: TMDB stops at 500 pages.
 - **Genres, filters and pages.** Saved titles keep TMDB genre ids
   (`title.genre_ids`, "|18|35|"; null until known, filled by the `genres`
   job, which queues itself hourly while any are missing). Every list and search take the same filters

@@ -213,9 +213,9 @@ async function links(): Promise<Result> {
   );
 }
 
-/** "Records can lag by a day or so" (/about) holds only while the daily TMDB changes job runs. */
+/** "Records can lag by a day or so" (/about) holds only while the daily new-deaths job runs. */
 async function updates(): Promise<Result> {
-  const row = await env.DB.prepare("SELECT MAX(created_at) AS at FROM job WHERE type = 'changes'").first<{ at: number | null }>();
+  const row = await env.DB.prepare("SELECT MAX(created_at) AS at FROM job WHERE type = 'deaths'").first<{ at: number | null }>();
   const last = row?.at ? formatDate(new Date(row.at * 1000).toISOString().slice(0, 10)) : null;
   const late = !row?.at || now() - row.at > 2 * DAY;
   const text = last ? `Last one started ${last}` : 'None has ever started';
