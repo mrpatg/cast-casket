@@ -10,7 +10,7 @@ import { CREDIT_SORTS, personCredits, personPage, type CreditSort, type PersonCr
 import { NO_FILTERS, filterQuery, parseFilters, parsePaging } from '../../lib/filters';
 import MoreLink from '../../components/MoreLink.astro';
 import { formatDate, onDate } from '../../lib/format';
-import { ldScript } from '../../lib/seo';
+import { ldScript, noLifeRecords } from '../../lib/seo';
 import { site } from '../../config/site';
 import InterestChart from '../../components/InterestChart.astro';
 import { accentStyle } from '../../lib/accent';
@@ -77,7 +77,7 @@ const ld = p && {
 };
 ---
 
-<Layout fullTitle={p ? `${question} ${p.name} age and status · ${site.name}` : undefined} title={result.ok ? undefined : result.title} description={answerText || undefined} image={p ? `/og/person/${p.id}.png` : undefined} ogType={p ? 'profile' : undefined} noindex={!p || browsing}>
+<Layout fullTitle={p ? `${question} ${p.name} age and status · ${site.name}` : undefined} title={result.ok ? undefined : result.title} description={answerText || undefined} image={p ? `/og/person/${p.id}.png` : undefined} ogType={p ? 'profile' : undefined} noindex={!p || browsing || noLifeRecords(p)}>
   {ld && <script type="application/ld+json" slot="head" set:html={ldScript(ld)} />}
   {p && <link rel="alternate" type="text/markdown" href={`${p.path}.md`} slot="head" />}
   {p ? (

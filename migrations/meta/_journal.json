@@ -120,6 +120,13 @@
       "when": 1798489430288,
       "tag": "0016_blog",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1798575863266,
+      "tag": "0017_sitemap_people",
+      "breakpoints": true
     }
   ]
 }

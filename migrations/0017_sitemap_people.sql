@@ -1,0 +1,1 @@
+ALTER TABLE `person_index` ADD `with_dead` integer DEFAULT 0 NOT NULL;

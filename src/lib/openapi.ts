@@ -1609,7 +1609,7 @@ adminSchemas.GrowthReport = obj({
   sitemap: obj({
     url: url(),
     files: arr(str(), 'Files the index lists, under /sitemaps/.'),
-    urls: obj({ pages: int(), titles: int(), people: int(), total: int() }),
+    urls: obj({ pages: int(), titles: int('Saved titles with a known death.'), people: int('People who have died, and living people in those titles.'), total: int() }),
     people: obj({ alive: int(), dead: int() }),
     lastUpdated: nullable(date()),
     newTitles7d: int('Titles first saved in the last 7 days.'),

@@ -111,7 +111,7 @@ export const site = {
   /**
    * Sitemaps (src/lib/sitemap.ts): /sitemap.xml is an index of files of at
    * most `perFile` URLs (the protocol allows 50,000). Each saved title adds
-   * up to `peoplePerTitle` of its cast (status known) to the people sitemap.
+   * up to `peoplePerTitle` of its cast (status known) to the people the sitemap picks from.
    */
   sitemap: { perFile: 40_000, maxPerFile: 50_000, peoplePerTitle: 40 },
   /**

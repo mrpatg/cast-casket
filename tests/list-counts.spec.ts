@@ -103,11 +103,11 @@ test("a failed list keeps the database's own reason for the owner", async ({ req
 });
 
 test('each sitemap file reads only its own rows, and people saved since are in it', async ({ request }) => {
-  const row = (id: number) => `(${id}, 'Sitemap ${id}', 'alive', ${now()})`;
-  sql(`INSERT OR REPLACE INTO person_index (person_id, name, status, checked_at) VALUES ${[990010, 990020, 990030].map(row).join(', ')}`);
+  const row = (id: number) => `(${id}, 'Sitemap ${id}', 'alive', ${now()}, 1)`;
+  sql(`INSERT OR REPLACE INTO person_index (person_id, name, status, checked_at, with_dead) VALUES ${[990010, 990020, 990030].map(row).join(', ')}`);
   // Two files, the second starting at 990020.
   sql(`INSERT OR REPLACE INTO cache (key, value, expires_at) VALUES ('heavy:sitemap:people', '{\\"starts\\":[1,990020],\\"total\\":3}', ${now() + 600})`);
-  sql(`INSERT INTO person_index (person_id, name, status, checked_at) VALUES ${[990015, 990040].map(row).join(', ')}`);
+  sql(`INSERT INTO person_index (person_id, name, status, checked_at, with_dead) VALUES ${[990015, 990040].map(row).join(', ')}`);
   try {
     const ids = async (n: number) => [...(await (await request.get(`/sitemaps/people-${n}.xml`)).text()).matchAll(/person\/(9900\d\d)/g)].map((m) => Number(m[1]));
     expect(await ids(1)).toEqual([990010, 990015]);

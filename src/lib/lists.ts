@@ -178,7 +178,8 @@ export async function saveTitle(page: TitlePage, opts: { force?: boolean; wanted
  * Upserts for the people sitemap (person_index): the top-billed cast whose
  * status is known, up to site.sitemap.peoplePerTitle, 20 rows a statement
  * (D1 allows 100 bound values per statement). People already there with the
- * same name and status are left alone until REINDEX_AFTER.
+ * same name and status are left alone until REINDEX_AFTER, unless this is the
+ * first title with a known death they're in (`with_dead`: the sitemap lists them from then on).
  */
 function indexPeople(page: TitlePage, t: number) {
   const db = getDb();
@@ -186,7 +187,7 @@ function indexPeople(page: TitlePage, t: number) {
   const rows = page.cast
     .filter((c) => (c.status === 'alive' || c.status === 'dead') && c.name && !seen.has(c.id) && seen.add(c.id))
     .slice(0, site.sitemap.peoplePerTitle)
-    .map((c) => ({ personId: c.id, name: c.name, status: c.status, checkedAt: t }));
+    .map((c) => ({ personId: c.id, name: c.name, status: c.status, checkedAt: t, withDead: page.stats.dead > 0 ? 1 : 0 }));
   const out = [];
   for (let i = 0; i < rows.length; i += 20) {
     out.push(
@@ -195,8 +196,8 @@ function indexPeople(page: TitlePage, t: number) {
         .values(rows.slice(i, i + 20))
         .onConflictDoUpdate({
           target: personIndex.personId,
-          set: { name: sql`excluded.name`, status: sql`excluded.status`, checkedAt: sql`excluded.checked_at` },
-          setWhere: sql`${personIndex.name} is not excluded.name or ${personIndex.status} is not excluded.status or ${personIndex.checkedAt} <= excluded.checked_at - ${REINDEX_AFTER}`,
+          set: { name: sql`excluded.name`, status: sql`excluded.status`, checkedAt: sql`excluded.checked_at`, withDead: sql`max(${personIndex.withDead}, excluded.with_dead)` },
+          setWhere: sql`${personIndex.name} is not excluded.name or ${personIndex.status} is not excluded.status or ${personIndex.checkedAt} <= excluded.checked_at - ${REINDEX_AFTER} or ${personIndex.withDead} < excluded.with_dead`,
         }),
     );
   }

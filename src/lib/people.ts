@@ -17,7 +17,7 @@
 import { waitUntil } from 'cloudflare:workers';
 import { site } from '../config/site';
 import { edgeGet, edgePut, getManyAged, setMany } from './cache';
-import { tmdb, type TmdbPerson } from './tmdb';
+import { tmdb, UpstreamError, type TmdbPerson } from './tmdb';
 import { wikidataPeople, type Precision, type WikidataPerson } from './wikidata';
 
 export type LifeStatus = 'alive' | 'dead' | 'unknown';
@@ -215,9 +215,13 @@ export async function personRecords(ids: number[], warnings: string[], { edgeKey
   // TMDB fallback for the top-billed people Wikidata doesn't know (ids are in billing order).
   const fallback = notInWikidata.slice(0, site.maxPersonFallbacks);
   const results = await Promise.allSettled(fallback.map((id) => tmdb<TmdbPerson>(`/person/${id}`, { append_to_response: 'external_ids' })));
+  let unanswered = 0;
   results.forEach((res, i) => {
     const id = fallback[i];
-    if (res.status !== 'fulfilled') return;
+    if (res.status !== 'fulfilled') {
+      if (!(res.reason instanceof UpstreamError && res.reason.status === 404)) unanswered++;
+      return;
+    }
     const p = res.value;
     const r: PersonRecord = {
       ...emptyRecord(p.birthday || p.deathday ? 'tmdb' : 'none'),
@@ -231,6 +235,7 @@ export async function personRecords(ids: number[], warnings: string[], { edgeKey
     records.set(id, r);
     found.set(id, r);
   });
+  if (unanswered && !late) warnings.push("TMDB couldn't be reached, so some alive/dead details may be missing. Try again in a minute.");
   if (notInWikidata.length > fallback.length) {
     warnings.push(`${notInWikidata.length - fallback.length} lesser-billed cast members haven't been checked yet. Reload in a moment to check more.`);
   }

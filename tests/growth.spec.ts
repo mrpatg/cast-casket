@@ -92,7 +92,7 @@ test('signups keep their source; following 3 things counts as activated', async 
   await visitor.dispose();
 });
 
-test('sitemap index lists pages, titles and the people of saved titles', async ({ request }) => {
+test('sitemap index lists pages, titles with a known death and the people in them', async ({ request }) => {
   await request.get('/movie/9001-midnight-ferry');
   await expect.poll(async () => (await (await request.get('/sitemaps/people-1.xml')).text()).includes('/person/3-cora-pennington</loc>')).toBe(true);
   const people = await (await request.get('/sitemaps/people-1.xml')).text();

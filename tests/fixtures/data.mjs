@@ -32,6 +32,8 @@ export const people = {
   33: { name: 'Tess Yearling', tmdb: { birthday: '1920-01-01', deathday: '1999-01-01' } },
   34: { name: 'Orla Ancient', wd: { born: '1074-05-05', died: '2010-05-17' } },
   35: { name: 'Nico Vague', wd: { born: '2000-01-01', bornP: 7 } },
+  // Only for tests/search-pages.spec.ts, so no other test has looked them up.
+  36: { name: 'Rhea Unasked', wd: { born: '1961-02-02' } },
   22: { name: 'Otto Brisk', wd: { born: '1935-11-11', died: '2015-06-06', image: 'http://commons.wikimedia.org/wiki/Special:FilePath/Otto%20Brisk.jpg' } },
 };
 
@@ -132,6 +134,19 @@ tmdb['/movie/9003'] = {
   poster_path: '/last.jpg',
   genres: [{ id: 37, name: 'Western' }],
   credits: { cast: [1, 10, 21, 3].map((id, i) => ({ ...person(id, people[id].name), character: `Lead ${id}`, order: i })) },
+  external_ids: {},
+};
+// Nobody in it has a birth or death date anywhere: noindex (tests/search-pages.spec.ts).
+tmdb['/movie/9011'] = {
+  id: 9011,
+  title: 'Nobody Knows',
+  overview: 'No records of anyone.',
+  release_date: '1930-03-03',
+  runtime: 60,
+  status: 'Released',
+  poster_path: null,
+  genres: [{ id: 18, name: 'Drama' }],
+  credits: { cast: [{ ...person(8, people[8].name), character: 'Stranger', order: 0 }] },
   external_ids: {},
 };
 // People with bad dates on record (tests/dates.spec.ts).
