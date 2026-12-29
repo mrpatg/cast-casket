@@ -32,6 +32,8 @@ export const people = {
   33: { name: 'Tess Yearling', tmdb: { birthday: '1920-01-01', deathday: '1999-01-01' } },
   34: { name: 'Orla Ancient', wd: { born: '1074-05-05', died: '2010-05-17' } },
   35: { name: 'Nico Vague', wd: { born: '2000-01-01', bornP: 7 } },
+  // Only for tests/search-pages.spec.ts, so no other test has looked them up.
+  36: { name: 'Rhea Unasked', wd: { born: '1961-02-02' } },
   22: { name: 'Otto Brisk', wd: { born: '1935-11-11', died: '2015-06-06', image: 'http://commons.wikimedia.org/wiki/Special:FilePath/Otto%20Brisk.jpg' } },
 };
 

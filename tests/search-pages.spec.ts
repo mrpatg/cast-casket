@@ -53,8 +53,8 @@ test('pages with no life records are noindex; the rest, all-alive casts included
 test("a page isn't noindex just because a source didn't answer", async ({ request }) => {
   await request.get(`${MOCK}/__wikidata?fail`);
   try {
-    // Lou Feather (12) has a record, but this server has never looked them up.
-    const page = await request.get(`${DEMAND}/person/12-lou-feather`);
+    // Rhea Unasked (36) has a record, but nothing has looked them up before.
+    const page = await request.get(`${DEMAND}/person/36-rhea-unasked`);
     expect(page.status()).toBe(200);
     const html = await page.text();
     expect(html).toContain('No birth or death record found');
