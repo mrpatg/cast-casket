@@ -70,6 +70,6 @@ test('a slow Wikidata holds a page up for 4 seconds at most, and its answer is k
 test('the cleanup keeps expired person records for 30 days', async ({ request }) => {
   only(row(1, '1990-05-03', -29 * DAY), row(3, null, -31 * DAY));
   sql(`DELETE FROM cache WHERE key = 'cache:purge-cursor'; INSERT INTO cache (key, value, expires_at) VALUES ('old:thing', '1', ${now() - 60})`);
-  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*')).ok()).toBe(true);
+  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000')).ok()).toBe(true);
   await expect.poll(() => sql("SELECT key FROM cache WHERE key IN ('old:thing', 'person:1', 'person:3')"), { timeout: 20_000 }).toEqual([{ key: 'person:1' }]);
 });

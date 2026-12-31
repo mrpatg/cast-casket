@@ -46,7 +46,10 @@ test('a year in review: best known, months, ages, titles, and everyone filtered 
   await expect(page.locator('[data-hardest-hit]')).toContainText('Lost 5 of its cast');
   await expect(page.locator('[data-hardest-hit]')).toContainText('and 1 more');
   // Known only to the year: not a January death.
-  await expect(page.locator('[data-count-bars="By month"]')).toContainText('1 more is known only to the year.');
+  await expect(page.locator('[data-count-bars="1987 deaths by month"]')).toContainText('1 more is known only to the year.');
+  // The charts count everyone that year: they say so, and sit right above the list of everyone.
+  await expect(page.locator('[data-counts-note]')).toHaveText('All 60 people on record who died in 1987, not only the best known. Choose a month or an age to see who.');
+  await expect(page.locator('[data-year-review] h2')).toHaveText(['The best known', 'Best known by month', 'Casts that lost the most people', '1987 in numbers', 'Everyone who died in 1987', 'How we count']);
   await expect(page.locator('[data-months] dt')).toHaveText(['January', 'February', 'March', 'April', 'May', 'June']);
 
   const people = page.locator('#everyone [data-items] li');
@@ -105,7 +108,7 @@ test('the best-known job looks up each person once and weighs parts, not just hi
   await expect
     .poll(
       async () => {
-        await request.get('/cdn-cgi/handler/scheduled');
+        await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
         return (await (await request.get(`/api/v1/admin/jobs/${job.id}`, { headers: ADMIN })).json()).status;
       },
       { timeout: 45_000 },
@@ -136,7 +139,7 @@ test('a new way of scoring credits starts the best-known lookups over', async ({
   await expect
     .poll(
       async () => {
-        await request.get('/cdn-cgi/handler/scheduled');
+        await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000');
         return (await (await request.get(`/api/v1/admin/jobs/${after.id}`, { headers: ADMIN })).json()).status;
       },
       { timeout: 45_000 },

@@ -104,6 +104,6 @@ test('following a title saves it right away', async ({ playwright }) => {
 
 test('the scheduled job saves what it looks up', async ({ request }) => {
   const before = stored().titles;
-  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*')).ok()).toBe(true);
+  expect((await request.get('/cdn-cgi/handler/scheduled?cron=*/10+*+*+*+*&time=1797125400000')).ok()).toBe(true);
   await expect.poll(() => stored().titles, { timeout: 15_000 }).toBeGreaterThan(before);
 });
